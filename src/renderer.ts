@@ -1,4 +1,4 @@
-import { MarkdownRenderChild, setIcon } from "obsidian";
+import { MarkdownRenderChild, setIcon, Notice } from "obsidian";
 import type { Task, DueDate } from "./types";
 import type { SyncEngine } from "./sync";
 import { parseFilter, type FilterNode } from "./filter/parser";
@@ -472,7 +472,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         } else {
           await this.engine.pushCompleteTask(task.id);
         }
-      } catch { /* will refresh on next sync */ }
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
+        new Notice(tf("update-failed")(msg));
+        // Re-enable so the user can retry without waiting for a re-render
+        checkBtn.removeAttribute("disabled");
+      }
     });
 
     const body = row.createDiv({ cls: "ot-task-body" });

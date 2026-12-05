@@ -145,6 +145,22 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   async saveSettings() {
     await this.saveData(this.settings);
   }
+
+  /**
+   * Debounced save for text inputs: onChange fires on every keystroke, and
+   * writing data.json to disk per character is wasteful. Coalesces bursts
+   * of edits into a single write. The timer is flushed by saveSettings()
+   * (used by all non-debounced paths: connect, disconnect…).
+   */
+  private settingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  saveSettingsDebounced(): void {
+    if (this.settingsSaveTimer) clearTimeout(this.settingsSaveTimer);
+    this.settingsSaveTimer = setTimeout(() => {
+      this.settingsSaveTimer = null;
+      void this.saveSettings();
+    }, 400);
+  }
 }
 
 class OpenTodoSettingsTab extends PluginSettingTab {
@@ -200,7 +216,7 @@ class OpenTodoSettingsTab extends PluginSettingTab {
           .setValue(this.plugin.settings.defaultProjectId ?? "")
           .onChange(async (value) => {
             this.plugin.settings.defaultProjectId = value || null;
-            await this.plugin.saveSettings();
+            this.plugin.saveSettingsDebounced();
           }),
       );
   }
@@ -215,7 +231,7 @@ class OpenTodoSettingsTab extends PluginSettingTab {
           .setValue(this.plugin.settings.serverUrl)
           .onChange(async (value) => {
             this.plugin.settings.serverUrl = value;
-            await this.plugin.saveSettings();
+            this.plugin.saveSettingsDebounced();
           }),
       );
 
@@ -228,7 +244,7 @@ class OpenTodoSettingsTab extends PluginSettingTab {
           .setValue(this.plugin.settings.apiToken)
           .onChange(async (value) => {
             this.plugin.settings.apiToken = value;
-            await this.plugin.saveSettings();
+            this.plugin.saveSettingsDebounced();
           });
         text.inputEl.type = "password";
       });

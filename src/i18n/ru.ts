@@ -41,6 +41,7 @@ export const templates: typeof frTemplates = {
   "filter-error": (msg) => `Ошибка фильтра: ${msg}`,
   "task-created": (title) => `Задача создана: ${title}`,
   "create-failed": (msg) => `Не удалось создать: ${msg}`,
+  "update-failed": (msg) => `Не удалось обновить: ${msg}`,
   "connect-failed": (msg) => `Не удалось подключиться: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: не удалось подключиться — ${msg}`,
   "load-error": (msg) => `Не удалось загрузить задачи: ${msg}`,

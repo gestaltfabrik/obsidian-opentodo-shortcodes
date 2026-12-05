@@ -30,6 +30,7 @@ export const templates = {
   "filter-error": (msg: string) => `Erreur de filtre : ${msg}`,
   "task-created": (title: string) => `Tâche créée : ${title}`,
   "create-failed": (msg: string) => `Échec de création : ${msg}`,
+  "update-failed": (msg: string) => `Échec de mise à jour : ${msg}`,
   "connect-failed": (msg: string) => `Échec de connexion : ${msg}`,
   "sync-failed": (msg: string) => `OpenTodo Shortcodes : échec de connexion — ${msg}`,
   "load-error": (msg: string) => `Impossible de charger les tâches : ${msg}`,

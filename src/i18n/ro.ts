@@ -38,6 +38,7 @@ export const templates: typeof frTemplates = {
   "filter-error": (msg) => `Eroare de filtru: ${msg}`,
   "task-created": (title) => `Sarcină creată: ${title}`,
   "create-failed": (msg) => `Creare eșuată: ${msg}`,
+  "update-failed": (msg) => `Actualizare eșuată: ${msg}`,
   "connect-failed": (msg) => `Conexiune eșuată: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune eșuată — ${msg}`,
   "load-error": (msg) => `Nu s-au putut încărca sarcinile: ${msg}`,

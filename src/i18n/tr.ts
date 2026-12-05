@@ -32,6 +32,7 @@ export const templates: typeof frTemplates = {
   "filter-error": (msg) => `Filtre hatası: ${msg}`,
   "task-created": (title) => `Görev oluşturuldu: ${title}`,
   "create-failed": (msg) => `Oluşturma başarısız: ${msg}`,
+  "update-failed": (msg) => `Güncelleme başarısız: ${msg}`,
   "connect-failed": (msg) => `Bağlantı başarısız: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: bağlantı başarısız — ${msg}`,
   "load-error": (msg) => `Görevler yüklenemedi: ${msg}`,

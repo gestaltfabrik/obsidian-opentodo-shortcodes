@@ -256,7 +256,8 @@ var SyncEngine = class {
         this.cursor = next.cursor;
         hasMore = next.hasMore;
       }
-    } catch {
+    } catch (e) {
+      console.warn("[opentodo-shortcodes] initial sync exchange failed:", e);
     }
     this.loaded = true;
     this.notifyListeners();
@@ -324,7 +325,8 @@ var SyncEngine = class {
         } else {
           this.cursor = resp.cursor;
         }
-      } catch {
+      } catch (e) {
+        console.warn("[opentodo-shortcodes] sync exchange failed:", e);
       } finally {
         this.syncInFlight = null;
       }
@@ -1364,6 +1366,7 @@ var templates = {
   "filter-error": (msg) => `Erreur de filtre : ${msg}`,
   "task-created": (title) => `T\xE2che cr\xE9\xE9e : ${title}`,
   "create-failed": (msg) => `\xC9chec de cr\xE9ation : ${msg}`,
+  "update-failed": (msg) => `\xC9chec de mise \xE0 jour : ${msg}`,
   "connect-failed": (msg) => `\xC9chec de connexion : ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes : \xE9chec de connexion \u2014 ${msg}`,
   "load-error": (msg) => `Impossible de charger les t\xE2ches : ${msg}`,
@@ -1403,6 +1406,7 @@ var templates2 = {
   "filter-error": (msg) => `Filter error: ${msg}`,
   "task-created": (title) => `Task created: ${title}`,
   "create-failed": (msg) => `Creation failed: ${msg}`,
+  "update-failed": (msg) => `Update failed: ${msg}`,
   "connect-failed": (msg) => `Connection failed: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: connection failed \u2014 ${msg}`,
   "load-error": (msg) => `Could not load tasks: ${msg}`,
@@ -1442,6 +1446,7 @@ var templates3 = {
   "filter-error": (msg) => `Filterfehler: ${msg}`,
   "task-created": (title) => `Aufgabe erstellt: ${title}`,
   "create-failed": (msg) => `Erstellung fehlgeschlagen: ${msg}`,
+  "update-failed": (msg) => `Aktualisierung fehlgeschlagen: ${msg}`,
   "connect-failed": (msg) => `Verbindung fehlgeschlagen: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: Verbindung fehlgeschlagen \u2014 ${msg}`,
   "load-error": (msg) => `Aufgaben konnten nicht geladen werden: ${msg}`,
@@ -1481,6 +1486,7 @@ var templates4 = {
   "filter-error": (msg) => `Error de filtro: ${msg}`,
   "task-created": (title) => `Tarea creada: ${title}`,
   "create-failed": (msg) => `Error al crear: ${msg}`,
+  "update-failed": (msg) => `Error al actualizar: ${msg}`,
   "connect-failed": (msg) => `Error de conexi\xF3n: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: error de conexi\xF3n \u2014 ${msg}`,
   "load-error": (msg) => `No se pudieron cargar las tareas: ${msg}`,
@@ -1520,6 +1526,7 @@ var templates5 = {
   "filter-error": (msg) => `Errore di filtro: ${msg}`,
   "task-created": (title) => `Attivit\xE0 creata: ${title}`,
   "create-failed": (msg) => `Creazione fallita: ${msg}`,
+  "update-failed": (msg) => `Aggiornamento non riuscito: ${msg}`,
   "connect-failed": (msg) => `Connessione fallita: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: connessione fallita \u2014 ${msg}`,
   "load-error": (msg) => `Impossibile caricare le attivit\xE0: ${msg}`,
@@ -1559,6 +1566,7 @@ var templates6 = {
   "filter-error": (msg) => `Filterfout: ${msg}`,
   "task-created": (title) => `Taak aangemaakt: ${title}`,
   "create-failed": (msg) => `Aanmaken mislukt: ${msg}`,
+  "update-failed": (msg) => `Bijwerken mislukt: ${msg}`,
   "connect-failed": (msg) => `Verbinding mislukt: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: verbinding mislukt \u2014 ${msg}`,
   "load-error": (msg) => `Kon taken niet laden: ${msg}`,
@@ -1598,6 +1606,7 @@ var templates7 = {
   "filter-error": (msg) => `B\u0142\u0105d filtra: ${msg}`,
   "task-created": (title) => `Zadanie utworzone: ${title}`,
   "create-failed": (msg) => `Tworzenie nie powiod\u0142o si\u0119: ${msg}`,
+  "update-failed": (msg) => `Aktualizacja nie powiod\u0142a si\u0119: ${msg}`,
   "connect-failed": (msg) => `Po\u0142\u0105czenie nie powiod\u0142o si\u0119: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: po\u0142\u0105czenie nie powiod\u0142o si\u0119 \u2014 ${msg}`,
   "load-error": (msg) => `Nie uda\u0142o si\u0119 za\u0142adowa\u0107 zada\u0144: ${msg}`,
@@ -1637,6 +1646,7 @@ var templates8 = {
   "filter-error": (msg) => `Erro de filtro: ${msg}`,
   "task-created": (title) => `Tarefa criada: ${title}`,
   "create-failed": (msg) => `Falha ao criar: ${msg}`,
+  "update-failed": (msg) => `Falha ao atualizar: ${msg}`,
   "connect-failed": (msg) => `Falha na conex\xE3o: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: falha na conex\xE3o \u2014 ${msg}`,
   "load-error": (msg) => `N\xE3o foi poss\xEDvel carregar as tarefas: ${msg}`,
@@ -1676,6 +1686,7 @@ var templates9 = {
   "filter-error": (msg) => `Filtre hatas\u0131: ${msg}`,
   "task-created": (title) => `G\xF6rev olu\u015Fturuldu: ${title}`,
   "create-failed": (msg) => `Olu\u015Fturma ba\u015Far\u0131s\u0131z: ${msg}`,
+  "update-failed": (msg) => `G\xFCncelleme ba\u015Far\u0131s\u0131z: ${msg}`,
   "connect-failed": (msg) => `Ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z \u2014 ${msg}`,
   "load-error": (msg) => `G\xF6revler y\xFCklenemedi: ${msg}`,
@@ -1724,6 +1735,7 @@ var templates10 = {
   "filter-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u0444\u0438\u043B\u044C\u0442\u0440\u0430: ${msg}`,
   "task-created": (title) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430: ${title}`,
   "create-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C: ${msg}`,
+  "update-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C: ${msg}`,
   "connect-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u2014 ${msg}`,
   "load-error": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438: ${msg}`,
@@ -1769,6 +1781,7 @@ var templates11 = {
   "filter-error": (msg) => `Eroare de filtru: ${msg}`,
   "task-created": (title) => `Sarcin\u0103 creat\u0103: ${title}`,
   "create-failed": (msg) => `Creare e\u0219uat\u0103: ${msg}`,
+  "update-failed": (msg) => `Actualizare e\u0219uat\u0103: ${msg}`,
   "connect-failed": (msg) => `Conexiune e\u0219uat\u0103: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune e\u0219uat\u0103 \u2014 ${msg}`,
   "load-error": (msg) => `Nu s-au putut \xEEnc\u0103rca sarcinile: ${msg}`,
@@ -1808,6 +1821,7 @@ var templates12 = {
   "filter-error": (msg) => `\u30D5\u30A3\u30EB\u30BF\u30FC\u30A8\u30E9\u30FC\uFF1A${msg}`,
   "task-created": (title) => `\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${title}`,
   "create-failed": (msg) => `\u4F5C\u6210\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
+  "update-failed": (msg) => `\u66F4\u65B0\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "connect-failed": (msg) => `\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F \u2014 ${msg}`,
   "load-error": (msg) => `\u30BF\u30B9\u30AF\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${msg}`,
@@ -1847,6 +1861,7 @@ var templates13 = {
   "filter-error": (msg) => `\u7BE9\u9078\u932F\u8AA4\uFF1A${msg}`,
   "task-created": (title) => `\u5DF2\u5EFA\u7ACB\u4EFB\u52D9\uFF1A${title}`,
   "create-failed": (msg) => `\u5EFA\u7ACB\u5931\u6557\uFF1A${msg}`,
+  "update-failed": (msg) => `\u66F4\u65B0\u5931\u6557\uFF1A${msg}`,
   "connect-failed": (msg) => `\u9023\u7DDA\u5931\u6557\uFF1A${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u9023\u7DDA\u5931\u6557 \u2014 ${msg}`,
   "load-error": (msg) => `\u7121\u6CD5\u8F09\u5165\u4EFB\u52D9\uFF1A${msg}`,
@@ -2283,7 +2298,10 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
         } else {
           await this.engine.pushCompleteTask(task.id);
         }
-      } catch {
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        new import_obsidian2.Notice(tf("update-failed")(msg));
+        checkBtn.removeAttribute("disabled");
       }
     });
     const body = row.createDiv({ cls: "ot-task-body" });
@@ -2489,6 +2507,20 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
   async saveSettings() {
     await this.saveData(this.settings);
   }
+  /**
+   * Debounced save for text inputs: onChange fires on every keystroke, and
+   * writing data.json to disk per character is wasteful. Coalesces bursts
+   * of edits into a single write. The timer is flushed by saveSettings()
+   * (used by all non-debounced paths: connect, disconnect…).
+   */
+  settingsSaveTimer = null;
+  saveSettingsDebounced() {
+    if (this.settingsSaveTimer) clearTimeout(this.settingsSaveTimer);
+    this.settingsSaveTimer = setTimeout(() => {
+      this.settingsSaveTimer = null;
+      void this.saveSettings();
+    }, 400);
+  }
 };
 var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
   plugin;
@@ -2521,7 +2553,7 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
     new import_obsidian3.Setting(containerEl).setName(t("settings.default-project")).setDesc(t("settings.default-project-desc")).addText(
       (text) => text.setPlaceholder("Inbox").setValue(this.plugin.settings.defaultProjectId ?? "").onChange(async (value) => {
         this.plugin.settings.defaultProjectId = value || null;
-        await this.plugin.saveSettings();
+        this.plugin.saveSettingsDebounced();
       })
     );
   }
@@ -2529,13 +2561,13 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
     new import_obsidian3.Setting(containerEl).setName(t("settings.server-url")).setDesc(t("settings.server-url-desc")).addText(
       (text) => text.setPlaceholder("todo.example.com").setValue(this.plugin.settings.serverUrl).onChange(async (value) => {
         this.plugin.settings.serverUrl = value;
-        await this.plugin.saveSettings();
+        this.plugin.saveSettingsDebounced();
       })
     );
     new import_obsidian3.Setting(containerEl).setName(t("settings.api-token")).setDesc(t("settings.api-token-desc")).addText((text) => {
       text.setPlaceholder("ot_\u2026").setValue(this.plugin.settings.apiToken).onChange(async (value) => {
         this.plugin.settings.apiToken = value;
-        await this.plugin.saveSettings();
+        this.plugin.saveSettingsDebounced();
       });
       text.inputEl.type = "password";
     });

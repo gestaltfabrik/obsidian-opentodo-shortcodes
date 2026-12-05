@@ -144,8 +144,10 @@ export class SyncEngine {
         this.cursor = next.cursor;
         hasMore = next.hasMore;
       }
-    } catch {
-      // If sync exchange fails, we still have REST data
+    } catch (e: unknown) {
+      // If sync exchange fails, we still have REST data; log for diagnosis
+      // (recurring exchange failures are visible in doSyncExchange's catch)
+      console.warn("[opentodo-shortcodes] initial sync exchange failed:", e);
     }
     this.loaded = true;
     this.notifyListeners();
@@ -217,8 +219,9 @@ export class SyncEngine {
         } else {
           this.cursor = resp.cursor;
         }
-      } catch {
-        // Will retry on next poll or SSE event
+      } catch (e: unknown) {
+        // Will retry on next poll or SSE event; log for diagnosis
+        console.warn("[opentodo-shortcodes] sync exchange failed:", e);
       } finally {
         this.syncInFlight = null;
       }
