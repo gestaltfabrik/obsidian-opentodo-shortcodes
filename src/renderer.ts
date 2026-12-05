@@ -1,0 +1,545 @@
+import { MarkdownRenderChild, setIcon } from "obsidian";
+import type { Task, DueDate } from "./types";
+import type { SyncEngine } from "./sync";
+import { parseFilter, type FilterNode } from "./filter/parser";
+import { evaluateFilter } from "./filter/evaluator";
+import { extractDefaults } from "./filter/defaults";
+import { parseQuickAdd } from "./quickadd";
+
+type SortMode = "priority" | "due" | "created" | "title";
+
+interface BlockOptions {
+  filterSource: string;
+  sortMode: SortMode | null;
+  limit: number | null;
+  more: number | null;
+  subtasks: boolean;
+  sections: boolean;
+}
+
+function parseBlockOptions(source: string): BlockOptions {
+  const lines = source.split("\n");
+  let sortMode: SortMode | null = null;
+  let limit: number | null = null;
+  let more: number | null = null;
+  let subtasks = false;
+  let sections = false;
+  const filterLines: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim().toLowerCase();
+    if (trimmed === "subtasks") {
+      subtasks = true;
+      continue;
+    }
+    if (trimmed === "sections") {
+      sections = true;
+      continue;
+    }
+    const sortMatch = line.trim().match(/^sort:\s*(.+)$/i);
+    if (sortMatch) {
+      const val = sortMatch[1].trim().toLowerCase();
+      if (val === "priority" || val === "due" || val === "created" || val === "title") {
+        sortMode = val;
+      }
+      continue;
+    }
+    const limitMatch = line.trim().match(/^limit:\s*(\d+)$/i);
+    if (limitMatch) {
+      limit = parseInt(limitMatch[1]);
+      continue;
+    }
+    const moreMatch = line.trim().match(/^more:\s*(\d+)$/i);
+    if (moreMatch) {
+      more = parseInt(moreMatch[1]);
+      continue;
+    }
+    filterLines.push(line);
+  }
+
+  return { filterSource: filterLines.join("\n").trim(), sortMode, limit, more, subtasks, sections };
+}
+
+const PRIORITY_COLORS: Record<number, string> = {
+  1: "#ef4444", // red
+  2: "#f97316", // orange
+  3: "#3b82f6", // blue
+  4: "#6b7280", // gray (default)
+};
+
+function formatDueLabel(dateStr: string): string {
+  const today = new Date();
+  const todayStr = today.toISOString().slice(0, 10);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowStr = tomorrow.toISOString().slice(0, 10);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayStr = yesterday.toISOString().slice(0, 10);
+
+  const lang = navigator.language ?? "fr-FR";
+
+  if (dateStr === todayStr) {
+    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
+  }
+  if (dateStr === tomorrowStr) {
+    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(1, "day");
+  }
+  if (dateStr === yesterdayStr) {
+    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-1, "day");
+  }
+
+  const d = new Date(dateStr + "T00:00:00");
+  const diffDays = Math.round((d.getTime() - today.getTime()) / 86400000);
+  if (diffDays > 0 && diffDays <= 6) {
+    return d.toLocaleDateString(lang, { weekday: "long" });
+  }
+
+  return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
+}
+
+export class ShortcodeRenderer extends MarkdownRenderChild {
+  private filter: FilterNode | null = null;
+  private parseError: string | null = null;
+  private unsubscribe: (() => void) | null = null;
+  private sortMode: SortMode | null = null;
+  private limit: number | null = null;
+  private more: number | null = null;
+  private showSubtasks = false;
+  private showSections = false;
+  private visibleCount = 0;
+  private sectionVisibleCounts: Map<string, number> = new Map();
+
+  constructor(
+    containerEl: HTMLElement,
+    private source: string,
+    private engine: SyncEngine,
+    private serverUrl: string,
+    private onCreateTask: (title: string, defaults: { projectId: string | null; due: DueDate | null }, labels?: string[], priority?: number | null) => Promise<Task | null>,
+    private sourcePath: string,
+    private vaultName: string,
+  ) {
+    super(containerEl);
+    try {
+      const opts = parseBlockOptions(source);
+      this.sortMode = opts.sortMode;
+      this.limit = opts.limit;
+      this.more = opts.more;
+      this.showSubtasks = opts.subtasks;
+      this.showSections = opts.sections;
+      this.visibleCount = this.more ?? 0;
+      this.filter = parseFilter(opts.filterSource);
+    } catch (e: unknown) {
+      this.parseError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  onload() {
+    this.render();
+    const cb = () => this.render();
+    this.engine.addListener(cb);
+    this.unsubscribe = () => this.engine.removeListener(cb);
+  }
+
+  onunload() {
+    this.unsubscribe?.();
+  }
+
+  private render() {
+    const el = this.containerEl;
+    el.empty();
+    el.addClass("opentodo-shortcode");
+    try {
+      this.renderInner(el);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      el.createDiv({ cls: "opentodo-error", text: `Erreur de rendu : ${msg}` });
+    }
+  }
+
+  private renderInner(el: HTMLElement) {
+    if (this.parseError) {
+      el.createDiv({ cls: "opentodo-error", text: `Erreur de filtre : ${this.parseError}` });
+      return;
+    }
+
+    if (!this.filter) return;
+
+    if (!this.engine.loaded) {
+      el.createDiv({ cls: "opentodo-loading", text: "Chargement…" });
+      return;
+    }
+
+    const allTasks = Array.from(this.engine.tasks.values());
+    let matched = evaluateFilter(this.filter, allTasks, this.engine);
+
+    matched = matched.filter((t) => !t.parent_id);
+
+    if (this.showSubtasks) {
+      const matchedIds = new Set(matched.map((t) => t.id));
+      const subtasks = allTasks.filter(
+        (t) => t.parent_id && matchedIds.has(t.parent_id) && !t.deleted_at,
+      );
+      matched = [...matched, ...subtasks];
+    }
+
+    matched.sort((a, b) => {
+      if (a.completed_at && !b.completed_at) return 1;
+      if (!a.completed_at && b.completed_at) return -1;
+
+      switch (this.sortMode) {
+        case "due":
+          if (a.due && b.due) return a.due.date.localeCompare(b.due.date);
+          if (a.due && !b.due) return -1;
+          if (!a.due && b.due) return 1;
+          return 0;
+        case "created":
+          return a.created_at - b.created_at;
+        case "title":
+          return a.title.localeCompare(b.title, "fr");
+        case "priority":
+        default:
+          if ((a.priority ?? 4) !== (b.priority ?? 4)) return (a.priority ?? 4) - (b.priority ?? 4);
+          if (a.due && b.due) return a.due.date.localeCompare(b.due.date);
+          if (a.due && !b.due) return -1;
+          if (!a.due && b.due) return 1;
+          return 0;
+      }
+    });
+
+    // Header: count + refresh
+    const header = el.createDiv({ cls: "ot-header" });
+    const openCount = matched.filter((t) => !t.completed_at).length;
+    const doneCount = matched.filter((t) => t.completed_at).length;
+    const countEl = header.createSpan({ cls: "ot-count" });
+    let countText = `${openCount} tâche${openCount !== 1 ? "s" : ""}`;
+    if (doneCount > 0) countText += ` · ${doneCount} terminée${doneCount !== 1 ? "s" : ""}`;
+    countEl.setText(countText);
+
+    const sep = header.createSpan({ cls: "ot-header-sep", text: "·" });
+    const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
+    setIcon(refreshBtn, "refresh-cw");
+    refreshBtn.setAttribute("aria-label", "Rafraîchir");
+    refreshBtn.addEventListener("click", () => this.render());
+
+    // New task input
+    this.renderNewTaskInput(el);
+
+    // Task list
+    if (matched.length === 0) {
+      el.createDiv({ cls: "ot-empty", text: "Aucune tâche ne correspond à ce filtre." });
+    } else if (this.showSections) {
+      this.renderWithSections(el, matched);
+    } else {
+      this.renderTaskList(el, matched);
+    }
+  }
+
+  private renderTaskList(el: HTMLElement, tasks: Task[]) {
+    let displayTasks: Task[];
+    let showMoreBtn = false;
+
+    if (this.limit !== null) {
+      displayTasks = tasks.slice(0, this.limit);
+    } else if (this.more !== null) {
+      if (this.visibleCount <= 0) this.visibleCount = this.more;
+      displayTasks = tasks.slice(0, this.visibleCount);
+      showMoreBtn = this.visibleCount < tasks.length;
+    } else {
+      displayTasks = tasks;
+    }
+
+    const listEl = el.createDiv({ cls: "ot-task-list" });
+    this.renderTaskItems(listEl, displayTasks);
+
+    if (showMoreBtn) {
+      const remaining = tasks.length - this.visibleCount;
+      const btn = el.createEl("button", {
+        cls: "ot-more-btn",
+        text: `Voir plus (${remaining})`,
+      });
+      btn.addEventListener("click", () => {
+        this.visibleCount += this.more!;
+        this.render();
+      });
+    }
+  }
+
+  private renderWithSections(el: HTMLElement, tasks: Task[]) {
+    const sectionMap = new Map<string, Task[]>();
+    const noSection: Task[] = [];
+    const sectionOrder: string[] = [];
+
+    for (const task of tasks) {
+      if (task.parent_id) continue;
+      const sid = task.section_id ?? "";
+      if (!sid) {
+        noSection.push(task);
+      } else {
+        if (!sectionMap.has(sid)) {
+          sectionMap.set(sid, []);
+          sectionOrder.push(sid);
+        }
+        sectionMap.get(sid)!.push(task);
+      }
+    }
+
+    const subtasksByParent = new Map<string, Task[]>();
+    if (this.showSubtasks) {
+      for (const task of tasks) {
+        if (!task.parent_id) continue;
+        const list = subtasksByParent.get(task.parent_id) ?? [];
+        list.push(task);
+        subtasksByParent.set(task.parent_id, list);
+      }
+    }
+
+    if (noSection.length > 0) {
+      this.renderSectionBlock(el, null, noSection, subtasksByParent);
+    }
+    for (const sid of sectionOrder) {
+      const sectionTasks = sectionMap.get(sid)!;
+      this.renderSectionBlock(el, sid, sectionTasks, subtasksByParent);
+    }
+  }
+
+  private renderSectionBlock(
+    el: HTMLElement,
+    sectionId: string | null,
+    tasks: Task[],
+    subtasksByParent: Map<string, Task[]>,
+  ) {
+    const sectionKey = sectionId ?? "__none__";
+    const sectionName = sectionId ? (this.engine.getSectionName(sectionId) ?? sectionId) : null;
+
+    const wrapper = el.createDiv({ cls: "ot-section" });
+
+    if (sectionName) {
+      wrapper.createDiv({ cls: "ot-section-header", text: sectionName });
+    }
+
+    let displayTasks: Task[];
+    let showMoreBtn = false;
+
+    if (this.limit !== null) {
+      displayTasks = tasks.slice(0, this.limit);
+    } else if (this.more !== null) {
+      const visible = this.sectionVisibleCounts.get(sectionKey) ?? this.more;
+      displayTasks = tasks.slice(0, visible);
+      showMoreBtn = visible < tasks.length;
+    } else {
+      displayTasks = tasks;
+    }
+
+    const listEl = wrapper.createDiv({ cls: "ot-task-list" });
+
+    if (this.showSubtasks) {
+      for (const task of displayTasks) {
+        const children = subtasksByParent.get(task.id);
+        this.renderTask(listEl, task, 0, children);
+        if (children) {
+          const subList = listEl.createDiv({ cls: "ot-subtask-group" });
+          for (const child of children) {
+            this.renderTask(subList, child, 1);
+          }
+        }
+      }
+    } else {
+      for (const task of displayTasks) {
+        this.renderTask(listEl, task, 0);
+      }
+    }
+
+    if (showMoreBtn) {
+      const visible = this.sectionVisibleCounts.get(sectionKey) ?? this.more!;
+      const remaining = tasks.length - visible;
+      const btn = wrapper.createEl("button", {
+        cls: "ot-more-btn",
+        text: `Voir plus (${remaining})`,
+      });
+      btn.addEventListener("click", () => {
+        const cur = this.sectionVisibleCounts.get(sectionKey) ?? this.more!;
+        this.sectionVisibleCounts.set(sectionKey, cur + this.more!);
+        this.render();
+      });
+    }
+  }
+
+  private renderTaskItems(listEl: HTMLElement, displayTasks: Task[]) {
+    if (this.showSubtasks) {
+      const parentIds = new Set(displayTasks.filter((t) => !t.parent_id).map((t) => t.id));
+      const childrenOf = new Map<string, Task[]>();
+      const roots: Task[] = [];
+      for (const task of displayTasks) {
+        if (task.parent_id && parentIds.has(task.parent_id)) {
+          const list = childrenOf.get(task.parent_id) ?? [];
+          list.push(task);
+          childrenOf.set(task.parent_id, list);
+        } else if (!task.parent_id) {
+          roots.push(task);
+        } else {
+          roots.push(task);
+        }
+      }
+      for (const task of roots) {
+        const children = childrenOf.get(task.id);
+        this.renderTask(listEl, task, 0, children);
+        if (children) {
+          const subList = listEl.createDiv({ cls: "ot-subtask-group" });
+          for (const child of children) {
+            this.renderTask(subList, child, 1);
+          }
+        }
+      }
+    } else {
+      for (const task of displayTasks) {
+        this.renderTask(listEl, task, 0);
+      }
+    }
+  }
+
+  private renderTask(listEl: HTMLElement, task: Task, depth = 0, children?: Task[], isLastChild = false) {
+    const row = listEl.createDiv({ cls: "ot-task" });
+    if (depth > 0) {
+      row.addClass("ot-task--subtask");
+    }
+    if (children && children.length > 0) {
+      row.addClass("ot-task--has-subtasks");
+    }
+    if (task.completed_at) row.addClass("ot-task--done");
+
+    const prio = task.priority ?? 4;
+    const color = PRIORITY_COLORS[prio] ?? PRIORITY_COLORS[4];
+
+    // Checkbox (round, colored by priority)
+    const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
+    const checkBtn = checkWrap.createEl("button", { cls: "ot-check" });
+    checkBtn.style.setProperty("--ot-prio-color", color);
+    if (task.completed_at) {
+      checkBtn.addClass("ot-check--done");
+      setIcon(checkBtn, "check");
+    }
+    checkBtn.addEventListener("click", async () => {
+      checkBtn.setAttribute("disabled", "true");
+      try {
+        if (task.completed_at) {
+          await this.engine.pushReopenTask(task.id);
+        } else {
+          await this.engine.pushCompleteTask(task.id);
+        }
+      } catch { /* will refresh on next sync */ }
+    });
+
+    const body = row.createDiv({ cls: "ot-task-body" });
+
+    // Line 1: title
+    const titleEl = body.createEl("a", {
+      cls: "ot-title",
+      text: task.title,
+      href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
+    });
+    titleEl.setAttribute("target", "_blank");
+    titleEl.setAttribute("rel", "noopener");
+
+    // Line 2: metadata
+    const hasChildren = children && children.length > 0;
+    const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0 || hasChildren;
+    if (hasMeta) {
+      const meta = body.createDiv({ cls: "ot-meta" });
+
+      // Due date
+      if (task.due) {
+        const dueEl = meta.createSpan({ cls: "ot-due" });
+        const today = new Date().toISOString().slice(0, 10);
+        if (task.due.date < today && !task.completed_at) {
+          dueEl.addClass("ot-due--overdue");
+        } else if (task.due.date === today) {
+          dueEl.addClass("ot-due--today");
+        }
+        const icon = dueEl.createSpan({ cls: "ot-due-icon" });
+        setIcon(icon, "calendar");
+        const label = formatDueLabel(task.due.date);
+        dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
+      }
+
+      // Priority
+      if (prio < 4) {
+        const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
+        const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
+        setIcon(prioIcon, "bar-chart-2");
+        prioEl.createSpan({ text: `P${prio}` });
+      }
+
+      // Project
+      if (task.project_id) {
+        const projName = this.engine.getProjectName(task.project_id);
+        if (projName) {
+          const projEl = meta.createSpan({ cls: "ot-project" });
+          const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
+          setIcon(projIcon, "folder");
+          projEl.createSpan({ text: projName });
+        }
+      }
+
+      // Subtask count
+      if (hasChildren) {
+        const done = children!.filter((c) => c.completed_at).length;
+        const total = children!.length;
+        const subEl = meta.createSpan({ cls: "ot-subtask-count" });
+        const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
+        setIcon(subIcon, "git-merge");
+        subEl.createSpan({ text: `${done}/${total}` });
+      }
+
+      // Labels
+      for (const lid of task.labels ?? []) {
+        const lname = this.engine.getLabelName(lid);
+        if (lname) {
+          meta.createSpan({ cls: "ot-label", text: lname });
+        }
+      }
+    }
+  }
+
+  private renderNewTaskInput(el: HTMLElement) {
+    const row = el.createDiv({ cls: "ot-new-task" });
+
+    const plusIcon = row.createSpan({ cls: "ot-new-plus" });
+    setIcon(plusIcon, "plus");
+
+    const input = row.createEl("input", {
+      type: "text",
+      cls: "ot-new-input",
+      placeholder: "Ajouter une tâche…",
+    });
+
+    input.addEventListener("keydown", async (e: KeyboardEvent) => {
+      if (e.key === "Enter" && input.value.trim()) {
+        input.disabled = true;
+
+        const qa = parseQuickAdd(input.value.trim(), this.engine);
+
+        const filterDefaults = this.filter
+          ? extractDefaults(this.filter, this.engine)
+          : { projectId: null, due: null };
+
+        const merged = {
+          projectId: qa.projectId ?? filterDefaults.projectId,
+          due: qa.due ?? filterDefaults.due,
+        };
+
+        const created = await this.onCreateTask(
+          qa.title,
+          merged,
+          qa.labels,
+          qa.priority,
+        );
+        if (created) {
+          input.value = "";
+        }
+        input.disabled = false;
+        input.focus();
+      }
+    });
+  }
+}

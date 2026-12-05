@@ -1,0 +1,405 @@
+/* ── OpenTodo Shortcodes ── */
+
+.opentodo-shortcode {
+  padding: 4px 0;
+}
+
+/* ── Errors & states ── */
+
+.opentodo-error {
+  color: var(--text-error);
+  padding: 6px 10px;
+  border-left: 3px solid var(--text-error);
+  background: var(--background-modifier-error);
+  border-radius: 4px;
+  font-size: var(--font-ui-small);
+}
+
+.ot-loading {
+  color: var(--text-muted);
+  font-style: italic;
+  padding: 8px 0;
+}
+
+.ot-empty {
+  color: var(--text-muted);
+  font-style: italic;
+  padding: 8px 0;
+}
+
+/* ── Header: count + refresh ── */
+
+.ot-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.ot-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-refresh-btn {
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--text-faint);
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.ot-refresh-btn:hover,
+.ot-refresh-btn:focus {
+  background: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--text-muted);
+}
+
+.ot-refresh-btn .svg-icon {
+  width: 11px;
+  height: 11px;
+}
+
+/* ── New task input ── */
+
+.ot-new-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 15px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: none;
+  transition: border-color 0.15s;
+}
+
+.ot-new-task:focus-within {
+  border-color: var(--text-accent);
+}
+
+.ot-new-plus {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  color: var(--text-faint);
+  transition: color 0.15s;
+}
+
+.ot-new-task:focus-within .ot-new-plus {
+  color: var(--text-accent);
+}
+
+.ot-new-plus .svg-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ot-new-input {
+  flex: 1;
+  border: none !important;
+  background: none !important;
+  background-color: transparent !important;
+  color: var(--text-normal);
+  font-size: var(--font-text-size);
+  outline: none !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  margin: 0;
+}
+
+.ot-new-input:focus {
+  border: none !important;
+  background: none !important;
+  background-color: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.ot-new-input::placeholder {
+  color: var(--text-faint);
+}
+
+/* ── Task list ── */
+
+.ot-task-list {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Single task row ── */
+
+.ot-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+
+/* ── Sous-tâches ── */
+
+.ot-task--has-subtasks {
+  border-bottom: none;
+}
+
+.ot-subtask-group {
+  padding-left: 28px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.ot-task--subtask {
+  font-size: calc(var(--font-text-size) - 1px);
+  border-bottom: none;
+  border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 50%, transparent);
+}
+
+.ot-task--subtask:first-child {
+  border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 50%, transparent);
+}
+
+.ot-task--subtask .ot-check {
+  width: 15px;
+  height: 15px;
+}
+
+/* Subtask count on parent */
+
+.ot-subtask-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-muted);
+}
+
+.ot-subtask-icon .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* ── Round checkbox ── */
+
+.ot-check-wrap {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: calc(var(--font-text-size) * 1.4);
+}
+
+.ot-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--ot-prio-color, var(--text-muted));
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background-color 0.15s, border-color 0.15s;
+  color: transparent;
+}
+
+.ot-check:hover {
+  background: color-mix(in srgb, var(--ot-prio-color, var(--text-muted)) 15%, transparent);
+}
+
+.ot-check--done {
+  background: var(--ot-prio-color, var(--text-muted));
+  color: var(--background-primary);
+}
+
+.ot-check--done:hover {
+  opacity: 0.8;
+}
+
+.ot-check--done .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.ot-check[disabled] {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* ── Task body (title + meta) ── */
+
+.ot-task-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Title */
+
+.ot-title {
+  color: var(--text-normal);
+  text-decoration: none;
+  font-size: var(--font-text-size);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.ot-title:hover {
+  color: var(--text-accent);
+}
+
+.ot-task--done .ot-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+/* ── Metadata line ── */
+
+.ot-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+}
+
+/* Due date */
+
+.ot-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-muted);
+}
+
+.ot-due-icon .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.ot-due--overdue {
+  color: #ef4444;
+}
+
+.ot-due--today {
+  color: #818cf8;
+}
+
+/* Priority */
+
+.ot-prio {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+
+.ot-prio-icon {
+  display: inline-flex;
+}
+
+.ot-prio-icon .svg-icon {
+  width: 12px;
+  height: 12px;
+  transform: scaleX(-1);
+}
+
+.ot-prio--1 {
+  color: #ef4444;
+}
+
+.ot-prio--1 .ot-prio-icon .svg-icon {
+  color: #ef4444;
+}
+
+.ot-prio--2 {
+  color: #f97316;
+}
+
+.ot-prio--2 .ot-prio-icon .svg-icon {
+  color: #f97316;
+}
+
+.ot-prio--3 {
+  color: #3b82f6;
+}
+
+.ot-prio--3 .ot-prio-icon .svg-icon {
+  color: #3b82f6;
+}
+
+/* Project */
+
+.ot-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-muted);
+}
+
+.ot-project-icon .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* Labels */
+
+.ot-label {
+  color: var(--text-muted);
+  background: var(--background-modifier-hover);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: calc(var(--font-ui-smaller) - 1px);
+}
+
+/* ── Sections ── */
+
+.ot-section {
+  margin-top: 8px;
+}
+
+.ot-section:first-child {
+  margin-top: 0;
+}
+
+.ot-section-header {
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 6px 0 2px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* ── Voir plus ── */
+
+.ot-more-btn {
+  display: block;
+  width: 100%;
+  padding: 8px 0;
+  margin-top: 4px;
+  border: none !important;
+  background: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+  text-align: center;
+}
+
+.ot-more-btn:hover {
+  text-decoration: underline;
+  background: none !important;
+}

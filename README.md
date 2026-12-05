@@ -1,0 +1,216 @@
+# OpenTodo Shortcodes
+
+Plugin Obsidian pour afficher et gérer des tâches [OpenTodo](https://open-todo.app/) directement dans vos notes, via des blocs de code filtrés.
+
+## Pourquoi ?
+
+Vous utilisez OpenTodo pour gérer vos tâches et Obsidian pour vos notes. Ce plugin fait le lien : intégrez un bloc `opentodo` dans n'importe quelle note pour afficher une liste de tâches filtrée, les compléter d'un clic et en créer de nouvelles, le tout synchronisé en temps réel.
+
+Cas d'usage typiques :
+
+- **Note quotidienne :** afficher les tâches du jour avec `due = today` ou `overdue | due = {{date:DD/MM/YYYY}}`
+- **Page projet :** lister les tâches d'un projet avec `#MonProjet`, groupées par section
+- **Tableau de bord :** combiner plusieurs blocs avec des filtres différents (urgent, en retard, cette semaine…)
+
+## Installation
+
+### Depuis une release (recommandé)
+
+1. Aller sur la [page des releases](https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/releases)
+2. Télécharger les trois fichiers de la dernière version : `main.js`, `manifest.json` et `styles.css`
+3. Créer le dossier `<vault>/.obsidian/plugins/opentodo-shortcodes/`
+4. Y copier les trois fichiers
+5. Dans Obsidian : Réglages → Modules complémentaires → Activer « OpenTodo Shortcodes »
+
+> Les releases sont générées automatiquement par GitHub Actions à chaque nouveau tag. Pour mettre à jour, remplacer les trois fichiers par ceux de la dernière release.
+
+### Depuis les sources
+
+```bash
+git clone https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes.git
+cd obsidian-opentodo-shortcodes
+npm install
+npm run build
+```
+
+Copier `main.js`, `manifest.json` et `styles.css` dans le dossier du plugin.
+
+
+## Configuration
+
+1. Ouvrir **Réglages → OpenTodo Shortcodes**
+2. Renseigner l'**adresse du serveur** (ex. : `todo.example.com`)
+3. Renseigner le **jeton API** (depuis OpenTodo : Réglages → Intégrations → Jetons API)
+4. Cliquer sur **Connecter**
+
+Une fois connecté, l'écran affiche le nom d'utilisateur et la version du serveur. Vous pouvez aussi définir un **projet par défaut** pour les tâches créées sans filtre de projet.
+
+## Utilisation
+
+Insérer un bloc de code avec le langage `opentodo` :
+
+````markdown
+```opentodo
+due = today
+```
+````
+
+Le bloc affiche :
+
+- un compteur de tâches (ouvertes / terminées) ;
+- un champ de saisie pour créer une tâche ;
+- la liste des tâches correspondant au filtre.
+
+Chaque tâche montre son titre (lien vers OpenTodo), sa date, sa priorité, son projet et ses étiquettes.
+
+## Syntaxe des filtres
+
+Les filtres utilisent la syntaxe de requête d'OpenTodo. Ils sont évalués côté client sur l'ensemble des tâches synchronisées.
+
+### Opérateurs logiques
+
+| Syntaxe | Description |
+|---------|-------------|
+| `&` | ET |
+| `\|` | OU |
+| `!` | NON |
+| `(…)` | Groupement |
+
+### Filtres disponibles
+
+| Filtre | Exemple | Description |
+|--------|---------|-------------|
+| `#projet` | `#Travail` | Tâches du projet |
+| `##projet` | `##Travail` | Tâches du projet et de ses sous-projets |
+| `@étiquette` | `@urgent` | Tâches avec l'étiquette |
+| `p1` à `p4` | `p1` | Tâches de priorité 1 (haute) à 4 (normale) |
+| `due = …` | `due = today` | Date d'échéance |
+| `deadline = …` | `deadline <= friday` | Date limite |
+| `created = …` | `created = this week` | Date de création |
+| `start = …` | `start > today` | Date de début |
+| `overdue` | `overdue` | Tâches en retard |
+| `today` | `today` | Tâches du jour |
+| `tomorrow` | `tomorrow` | Tâches de demain |
+| `no date` | `no date` | Tâches sans date |
+| `no project` | `no project` | Tâches sans projet |
+| `no labels` | `no labels` | Tâches sans étiquette |
+| `someday` | `someday` | Tâches « un jour » |
+| `blocked` | `blocked` | Tâches bloquées |
+| `completed` | `completed` | Tâches terminées |
+| `search:texte` | `search:facture` | Recherche dans le titre et les notes |
+| `section:nom` | `section:En cours` | Tâches d'une section |
+| `energy:niveau` | `energy:deep` | Niveau d'énergie (`deep`, `medium`, `low`) |
+
+### Valeurs de date
+
+| Valeur | Exemple |
+|--------|---------|
+| `today`, `tomorrow`, `yesterday` | Dates relatives |
+| Jours de la semaine | `monday`, `friday` |
+| `DD/MM/YYYY` | `05/12/2026` |
+| `YYYY-MM-DD` | `2026-12-05` |
+| `N days` / `N days ago` | `3 days`, `7 days ago` |
+| `this/last/next week/month/quarter` | `this week`, `next month` |
+
+### Opérateurs de comparaison
+
+`<`, `<=`, `=`, `>=`, `>`, `before`, `after`
+
+### Exemples
+
+```
+overdue | due = today
+```
+
+```
+#Travail & p1
+```
+
+```
+due >= today & due <= friday & !completed
+```
+
+```
+##Projets & @urgent
+```
+
+## Options du bloc
+
+Les options se placent sur des lignes séparées dans le bloc, en plus du filtre :
+
+````markdown
+```opentodo
+#MonProjet
+sections
+subtasks
+sort: due
+more: 10
+```
+````
+
+### Tableau des options
+
+| Option | Description | Combinable avec |
+|--------|-------------|-----------------|
+| `sort: priority` | Tri par priorité puis par date (par défaut) | toutes |
+| `sort: due` | Tri par date d'échéance | toutes |
+| `sort: created` | Tri par date de création | toutes |
+| `sort: title` | Tri alphabétique | toutes |
+| `limit: N` | Affiche uniquement les N premières tâches | `sort`, `sections`, `subtasks` |
+| `more: N` | Affiche N tâches puis un bouton « Voir plus » qui en charge N de plus | `sort`, `sections`, `subtasks` |
+| `subtasks` | Affiche les sous-tâches indentées sous leur parent | `sort`, `limit`, `more`, `sections` |
+| `sections` | Groupe les tâches par section avec en-têtes | `sort`, `limit`, `more`, `subtasks` |
+
+> **Note :** `limit` et `more` sont mutuellement exclusifs. Si les deux sont présents, `limit` a priorité.
+>
+> Avec `sections`, `limit` et `more` s'appliquent **par section**.
+
+## Création rapide de tâches
+
+Le champ de saisie en haut du bloc permet de créer des tâches avec une syntaxe rapide :
+
+| Syntaxe | Effet |
+|---------|-------|
+| `#Projet` | Assigne au projet (s'il existe dans OpenTodo) |
+| `#"Nom avec espaces"` | Projet dont le nom contient des espaces |
+| `@Étiquette` | Ajoute l'étiquette |
+| `@"Nom avec espaces"` | Étiquette avec espaces |
+| `p1`, `p2`, `p3` | Définit la priorité |
+| `demain`, `lundi`, `vendredi`… | Date relative (français et anglais) |
+| `aujourd'hui`, `après-demain` | Dates en français |
+| `05/12/2026` | Date absolue DD/MM/YYYY |
+| `2026-12-05` | Date absolue YYYY-MM-DD |
+
+Les éléments reconnus sont retirés du titre de la tâche. Si un `#projet` ou une `@étiquette` n'existe pas dans OpenTodo, le texte reste dans le titre.
+
+Les valeurs saisies ont priorité sur les défauts extraits du filtre. Par exemple, dans un bloc filtré par `#Travail & due = today`, une tâche créée sans `#` ni date héritera du projet « Travail » et de la date du jour.
+
+**Exemple :** `Appeler le client #Travail @urgent p2 demain` crée une tâche « Appeler le client » avec le projet Travail, l'étiquette urgent, la priorité 2 et l'échéance à demain.
+
+## Intégration avec les modèles
+
+Le plugin fonctionne avec le module **Modèles** d'Obsidian. Dans un modèle de note quotidienne :
+
+````markdown
+## Tâches du jour
+
+```opentodo
+overdue | due = {{date:DD/MM/YYYY}}
+```
+````
+
+La variable `{{date:DD/MM/YYYY}}` est remplacée par la date du jour (ex. : `05/12/2026`) au moment de la création de la note. Le plugin reçoit la date résolue.
+
+## Synchronisation
+
+Le plugin utilise le même protocole de synchronisation que l'application OpenTodo :
+
+- **SSE (Server-Sent Events)** pour les mises à jour en temps réel ;
+- **Sync exchange** incrémental par curseur pour rattraper les changements manqués ;
+- **Polling** de secours : toutes les 30 secondes si le SSE est déconnecté, toutes les 5 minutes sinon.
+
+Les tâches créées depuis Obsidian portent une origine `obsidian` avec un lien `obsidian://` qui permet de retrouver la note source depuis OpenTodo.
+
+## Licence
+
+MIT
