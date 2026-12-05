@@ -211,6 +211,3 @@ Le plugin utilise le même protocole de synchronisation que l'application OpenTo
 
 Les tâches créées depuis Obsidian portent une origine `obsidian` avec un lien `obsidian://` qui permet de retrouver la note source depuis OpenTodo.
 
-## Licence
-
-MIT
