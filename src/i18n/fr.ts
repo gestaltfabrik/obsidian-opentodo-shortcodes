@@ -3,6 +3,17 @@ export const strings = {
   "empty": "Aucune tâche ne correspond à ce filtre.",
   "retry": "Réessayer",
   "refresh": "Rafraîchir",
+  "edit-title": "Modifier le titre",
+  "delete-task": "Supprimer la tâche",
+  "add-subtask": "Ajouter une sous-tâche…",
+  "due-today": "Pour aujourd'hui",
+  "due-tomorrow": "Pour demain",
+  "due-next-week": "Dans une semaine",
+  "clear-due": "Retirer la date",
+  "priority": "Priorité",
+  "subtask-created": "Sous-tâche créée : {title}",
+  "task-deleted": "Tâche supprimée",
+  "title-saved": "Titre modifié",
   "add-task": "Ajouter une tâche…",
   "settings.connected": "Connecté",
   "settings.disconnect": "Déconnexion",
@@ -21,6 +32,15 @@ export const strings = {
 
 export const templates = {
   "show-more": (n: number) => `Voir plus (${n})`,
+  "parse-error": {
+    "expected-name": "Nom attendu",
+    "unterminated-quote": "Guillemet non fermé",
+    "unexpected-text": (pos: number) => `Texte inattendu à la position ${pos}`,
+    "expected-closing-paren": "Parenthèse fermante attendue",
+    "invalid-energy": (val: string) => `Niveau d'énergie invalide : ${val} (deep, medium ou low)`,
+    "unknown-term": (pos: number) => `Terme inconnu à la position ${pos}`,
+    "expected-date": (pos: number) => `Valeur de date attendue à la position ${pos}`,
+  },
   "task-count": (open: number, done: number) => {
     let s = `${open} tâche${open !== 1 ? "s" : ""}`;
     if (done > 0) s += ` · ${done} terminée${done !== 1 ? "s" : ""}`;
@@ -31,6 +51,7 @@ export const templates = {
   "task-created": (title: string) => `Tâche créée : ${title}`,
   "create-failed": (msg: string) => `Échec de création : ${msg}`,
   "update-failed": (msg: string) => `Échec de mise à jour : ${msg}`,
+  "delete-confirm": (title: string) => `Supprimer « ${title} » ?`,
   "connect-failed": (msg: string) => `Échec de connexion : ${msg}`,
   "sync-failed": (msg: string) => `OpenTodo Shortcodes : échec de connexion — ${msg}`,
   "load-error": (msg: string) => `Impossible de charger les tâches : ${msg}`,

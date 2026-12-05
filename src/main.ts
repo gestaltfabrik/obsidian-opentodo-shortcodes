@@ -18,10 +18,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     setLocale();
 
     this.api = new OpenTodoAPI(this.settings.serverUrl, this.settings.apiToken);
-    this.sync = new SyncEngine(this.api, {
-      pollIntervalConnected: this.settings.pollIntervalConnected,
-      pollIntervalDisconnected: this.settings.pollIntervalDisconnected,
-    });
+    this.sync = this.createSyncEngine();
 
     this.registerMarkdownCodeBlockProcessor("opentodo", (source, el, ctx) => {
       const renderer = new ShortcodeRenderer(
@@ -76,14 +73,32 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     }
   }
 
+  /**
+   * Builds a SyncEngine wired to the persisted cursor/generation/deviceId
+   * and persisting sync-state changes back to settings (debounced).
+   */
+  private createSyncEngine(): SyncEngine {
+    const engine = new SyncEngine(this.api, {
+      pollIntervalConnected: this.settings.pollIntervalConnected,
+      pollIntervalDisconnected: this.settings.pollIntervalDisconnected,
+      initialCursor: this.settings.syncCursor,
+      initialGeneration: this.settings.syncGeneration,
+      deviceId: this.settings.deviceId,
+      onSyncStateChange: (state) => {
+        this.settings.syncCursor = state.cursor;
+        this.settings.syncGeneration = state.generation;
+        this.settings.deviceId = engine.persistentDeviceId;
+        this.saveSettingsDebounced();
+      },
+    });
+    return engine;
+  }
+
   async restartSync() {
     this.sync.stop();
     this.started = false;
     this.api.updateCredentials(this.settings.serverUrl, this.settings.apiToken);
-    this.sync = new SyncEngine(this.api, {
-      pollIntervalConnected: this.settings.pollIntervalConnected,
-      pollIntervalDisconnected: this.settings.pollIntervalDisconnected,
-    });
+    this.sync = this.createSyncEngine();
     if (this.api.configured) {
       await this.startSync();
     }
@@ -96,6 +111,9 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     this.settings.apiToken = "";
     this.settings.connectedUser = null;
     this.settings.connectedVersion = null;
+    this.settings.syncCursor = 0;
+    this.settings.syncGeneration = null;
+    this.settings.deviceId = null;
     await this.saveSettings();
     this.api.updateCredentials("", "");
   }

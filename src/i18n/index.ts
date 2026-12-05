@@ -55,3 +55,10 @@ export function t<K extends keyof Strings>(key: K): Strings[K] {
 export function tf<K extends keyof Templates>(key: K): Templates[K] {
   return loc.templates[key];
 }
+
+/** Parse-error message templates (nested group). */
+export function tp<K extends keyof Templates["parse-error"]>(
+  key: K,
+): Templates["parse-error"][K] {
+  return loc.templates["parse-error"][key];
+}

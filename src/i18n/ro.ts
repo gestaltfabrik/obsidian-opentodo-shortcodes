@@ -5,6 +5,17 @@ export const strings: typeof frStrings = {
   "empty": "Nicio sarcină nu corespunde acestui filtru.",
   "retry": "Reîncearcă",
   "refresh": "Reîmprospătare",
+  "edit-title": "Modifică titlul",
+  "delete-task": "Șterge sarcina",
+  "add-subtask": "Adaugă o subsarcină…",
+  "due-today": "Pentru azi",
+  "due-tomorrow": "Pentru mâine",
+  "due-next-week": "Într-o săptămână",
+  "clear-due": "Elimină data",
+  "priority": "Prioritate",
+  "subtask-created": "Subsarcină creată",
+  "task-deleted": "Sarcină ștearsă",
+  "title-saved": "Titlu actualizat",
   "add-task": "Adaugă o sarcină…",
   "settings.connected": "Conectat",
   "settings.disconnect": "Deconectare",
@@ -23,6 +34,15 @@ export const strings: typeof frStrings = {
 
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Arată mai multe (${n})`,
+  "parse-error": {
+    "expected-name": "Nume așteptat",
+    "unterminated-quote": "Ghilimele închise greșit",
+    "unexpected-text": (pos: number) => `Text neașteptat la poziția ${pos}`,
+    "expected-closing-paren": "Paranteză de închidere așteptată",
+    "invalid-energy": (val: string) => `Nivel de energie invalid: ${val} (deep, medium sau low)`,
+    "unknown-term": (pos: number) => `Termen necunoscut la poziția ${pos}`,
+    "expected-date": (pos: number) => `Valoare de dată așteptată la poziția ${pos}`,
+  },
   "task-count": (open, done) => {
     let s: string;
     if (open === 1) s = `${open} sarcină`;
@@ -39,6 +59,7 @@ export const templates: typeof frTemplates = {
   "task-created": (title) => `Sarcină creată: ${title}`,
   "create-failed": (msg) => `Creare eșuată: ${msg}`,
   "update-failed": (msg) => `Actualizare eșuată: ${msg}`,
+  "delete-confirm": (title) => `Ștergi "${title}"?`,
   "connect-failed": (msg) => `Conexiune eșuată: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune eșuată — ${msg}`,
   "load-error": (msg) => `Nu s-au putut încărca sarcinile: ${msg}`,

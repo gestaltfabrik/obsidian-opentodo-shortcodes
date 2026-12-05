@@ -99,6 +99,11 @@ export interface PluginSettings {
   defaultProjectId: string | null;
   connectedUser: string | null;
   connectedVersion: string | null;
+  /** Persisted sync cursor — enables incremental resume on startup. */
+  syncCursor: number;
+  /** Persisted generation — full reload is triggered when it changes. */
+  syncGeneration: string | null;
+  deviceId: string | null;
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -109,4 +114,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   defaultProjectId: null,
   connectedUser: null,
   connectedVersion: null,
+  syncCursor: 0,
+  syncGeneration: null,
+  deviceId: null,
 };

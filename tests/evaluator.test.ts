@@ -45,7 +45,7 @@ function setupEngine() {
 }
 
 function filterTasks(query: string, engine: MockSyncEngine, tasks: Task[]): Task[] {
-  return evaluateFilter(parseFilter(query), tasks, engine as never);
+  return evaluateFilter(parseFilter(query), tasks, engine);
 }
 
 describe("evaluateFilter — structure", () => {

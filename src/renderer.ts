@@ -1,4 +1,4 @@
-import { MarkdownRenderChild, setIcon, Notice } from "obsidian";
+import { MarkdownRenderChild, setIcon, Notice, Menu } from "obsidian";
 import type { Task, DueDate } from "./types";
 import type { SyncEngine } from "./sync";
 import { parseFilter, type FilterNode } from "./filter/parser";
@@ -436,6 +436,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
   private renderTask(listEl: HTMLElement, task: Task, depth = 0, children?: Task[], isLastChild = false) {
     const row = listEl.createDiv({ cls: "ot-task" });
+    row.setAttribute("data-task-id", task.id);
     if (depth > 0) {
       row.addClass("ot-task--subtask");
     }
@@ -482,7 +483,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     const body = row.createDiv({ cls: "ot-task-body" });
 
-    // Line 1: title
+    // Line 1: title (context menu on right-click / long-press area)
     const titleEl = body.createEl("a", {
       cls: "ot-title",
       text: task.title,
@@ -490,6 +491,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     });
     titleEl.setAttribute("target", "_blank");
     titleEl.setAttribute("rel", "noopener");
+
+    // Context menu (right-click on the row)
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      this.openTaskMenu(e as MouseEvent, task);
+    });
 
     // Line 2: metadata
     const hasChildren = children && children.length > 0;
@@ -546,6 +553,160 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
           meta.createSpan({ cls: "ot-label", text: lname });
         }
       }
+    }
+  }
+
+  /** Context menu: quick date/priority edits, title, subtask, delete. */
+  private openTaskMenu(evt: MouseEvent, task: Task) {
+    const menu = new Menu();
+
+    // Quick due-date actions
+    menu.addItem((item) =>
+      item.setTitle(t("due-today")).setIcon("calendar-check").onClick(async () => {
+        await this.updateTaskSafe(task.id, { due: { date: todayStr() } });
+      }),
+    );
+    menu.addItem((item) =>
+      item.setTitle(t("due-tomorrow")).setIcon("calendar-plus").onClick(async () => {
+        await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), 1) } });
+      }),
+    );
+    menu.addItem((item) =>
+      item.setTitle(t("due-next-week")).setIcon("calendar-clock").onClick(async () => {
+        await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), 7) } });
+      }),
+    );
+    if (task.due) {
+      menu.addItem((item) =>
+        item.setTitle(t("clear-due")).setIcon("calendar-x").onClick(async () => {
+          await this.updateTaskSafe(task.id, { due: null });
+        }),
+      );
+    }
+
+    menu.addSeparator();
+
+    // Priorities (flat list — Obsidian Menu has no submenus)
+    for (const p of [1, 2, 3, 4]) {
+      menu.addItem((item) =>
+        item.setTitle(`${t("priority")} P${p}`).onClick(async () => {
+          await this.updateTaskSafe(task.id, { priority: p });
+        }),
+      );
+    }
+
+    menu.addSeparator();
+
+    menu.addItem((item) =>
+      item.setTitle(t("edit-title")).setIcon("pencil").onClick(() => {
+        this.editTaskTitle(task);
+      }),
+    );
+
+    menu.addItem((item) =>
+      item.setTitle(t("add-subtask")).setIcon("git-branch").onClick(() => {
+        this.addSubtaskTo(task);
+      }),
+    );
+
+    menu.addItem((item) =>
+      item
+        .setTitle(t("delete-task"))
+        .setIcon("trash-2")
+        .onClick(async () => {
+          const confirmed = window.confirm(tf("delete-confirm")(task.title));
+          if (!confirmed) return;
+          try {
+            await this.engine.pushDeleteTask(task.id);
+            new Notice(t("task-deleted"));
+          } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : String(e);
+            new Notice(tf("update-failed")(msg));
+          }
+        }),
+    );
+
+    menu.showAtMouseEvent(evt);
+  }
+
+  /** PATCH wrapper with error notice. */
+  private async updateTaskSafe(id: string, patch: Partial<Task>): Promise<void> {
+    try {
+      await this.engine.pushUpdateTask(id, patch);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      new Notice(tf("update-failed")(msg));
+    }
+  }
+
+  /** Inline title edit: replaces the row with an input, Enter saves. */
+  private editTaskTitle(task: Task) {
+    const titleEl = this.containerEl.querySelector(
+      `[data-task-id="${CSS.escape(task.id)}"] .ot-title`,
+    ) as HTMLElement | null;
+    if (!titleEl) return;
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = task.title;
+    input.className = "ot-title-input";
+    titleEl.replaceWith(input);
+    input.focus();
+    input.select();
+
+    let settled = false; // guards against double save (Enter + blur) and
+    // against blur fired by DOM removal after Escape cancel
+
+    const save = async () => {
+      if (settled) return;
+      settled = true;
+      const newTitle = input.value.trim();
+      if (newTitle && newTitle !== task.title) {
+        await this.updateTaskSafe(task.id, { title: newTitle });
+        new Notice(t("title-saved"));
+      } else {
+        this.render(); // restore
+      }
+    };
+
+    const cancel = () => {
+      settled = true;
+      this.render();
+    };
+
+    input.addEventListener("keydown", async (e: KeyboardEvent) => {
+      if (e.key === "Enter") {
+        input.disabled = true;
+        await save();
+      } else if (e.key === "Escape") {
+        cancel();
+      }
+    });
+    input.addEventListener("blur", () => {
+      if (!settled) void save();
+    });
+  }
+
+  /** Prompts for a subtask title, creating it under `parent`. */
+  private async addSubtaskTo(parent: Task) {
+    const title = window.prompt(t("add-subtask"));
+    if (!title?.trim()) return;
+
+    const filterDefaults = this.filter
+      ? extractDefaults(this.filter, this.engine)
+      : { projectId: null, due: null };
+
+    try {
+      await this.engine.pushCreateSubtask(parent.id, title.trim(), {
+        projectId: parent.project_id ?? filterDefaults.projectId,
+        // Inherit the block's default due date so the subtask stays
+        // visible in date-filtered blocks (e.g. "due = today")
+        due: parent.due ?? filterDefaults.due,
+      });
+      new Notice(tf("task-created")(title.trim()));
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      new Notice(tf("create-failed")(msg));
     }
   }
 

@@ -1,9 +1,33 @@
 import type { OpenTodoAPI } from "./api";
-import type { Task, Project, Label, Section, SyncOp } from "./types";
+import type { Task, Project, Label, Section, SyncOp, DueDate } from "./types";
 
 type Entity = Task | Project | Label | Section;
 
-export class SyncEngine {
+/**
+ * Read-only view of the synced data used by the renderer and filter
+ * evaluation. SyncEngine implements it; tests use a mock. This decouples
+ * UI/filter code from the network-bound engine class.
+ */
+export interface SyncStore {
+  readonly tasks: Map<string, Task>;
+  readonly projects: Map<string, Project>;
+  readonly labels: Map<string, Label>;
+  readonly sections: Map<string, Section>;
+  readonly loaded: boolean;
+  readonly loadError: string | null;
+
+  refresh(): Promise<void>;
+  retry(): Promise<void>;
+
+  getProjectName(id: string | null): string | null;
+  getLabelName(id: string): string | null;
+  getSectionName(id: string | null): string | null;
+  getProjectAncestors(projectId: string): string[];
+  findProjectByName(name: string): Project | undefined;
+  findLabelByName(name: string): Label | undefined;
+}
+
+export class SyncEngine implements SyncStore {
   private cursor = 0;
   private generation: string | null = null;
   readonly deviceId: string;
@@ -28,6 +52,7 @@ export class SyncEngine {
   private sseRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private syncInFlight: Promise<void> | null = null;
+  private onSyncStateChange: ((state: { cursor: number; generation: string | null }) => void) | null = null;
 
   /** Non-null when the initial load failed (server unreachable). */
   loadError: string | null = null;
@@ -41,10 +66,22 @@ export class SyncEngine {
 
   constructor(
     api: OpenTodoAPI,
-    opts: { pollIntervalConnected: number; pollIntervalDisconnected: number },
+    opts: {
+      pollIntervalConnected: number;
+      pollIntervalDisconnected: number;
+      /** Persisted state for incremental resume. */
+      initialCursor?: number;
+      initialGeneration?: string | null;
+      deviceId?: string | null;
+      /** Called whenever cursor/generation change (for persistence). */
+      onSyncStateChange?: (state: { cursor: number; generation: string | null }) => void;
+    },
   ) {
     this.api = api;
-    this.deviceId = `obsidian-shortcodes:${crypto.randomUUID()}`;
+    this.deviceId = opts.deviceId ?? `obsidian-shortcodes:${crypto.randomUUID()}`;
+    this.cursor = opts.initialCursor ?? 0;
+    this.generation = opts.initialGeneration ?? null;
+    this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.pollIntervalConnected = opts.pollIntervalConnected;
     this.pollIntervalDisconnected = opts.pollIntervalDisconnected;
   }
@@ -120,11 +157,12 @@ export class SyncEngine {
     this.sections.clear();
     for (const s of sections) this.sections.set(s.id, s);
 
-    // Do an initial sync exchange to get a cursor
+    // Do an initial sync exchange (from the persisted cursor if any) to
+    // catch up on changes missed while the plugin was not running.
     try {
       const resp = await this.api.sync({
         device: this.deviceId,
-        cursor: 0,
+        cursor: this.cursor,
         ops: [],
         features: ["clock_skew"],
       });
@@ -144,6 +182,7 @@ export class SyncEngine {
         this.cursor = next.cursor;
         hasMore = next.hasMore;
       }
+      this.persistSyncState();
     } catch (e: unknown) {
       // If sync exchange fails, we still have REST data; log for diagnosis
       // (recurring exchange failures are visible in doSyncExchange's catch)
@@ -151,6 +190,15 @@ export class SyncEngine {
     }
     this.loaded = true;
     this.notifyListeners();
+  }
+
+  private persistSyncState() {
+    this.onSyncStateChange?.({ cursor: this.cursor, generation: this.generation });
+  }
+
+  /** Persisted device identity (to avoid creating a new server-side device entry on every plugin restart). */
+  get persistentDeviceId(): string {
+    return this.deviceId;
   }
 
   private applyOps(ops: SyncOp[]) {
@@ -215,9 +263,11 @@ export class SyncEngine {
             this.cursor = next.cursor;
             hasMore = next.hasMore;
           }
+          this.persistSyncState();
           this.notifyListeners();
         } else {
           this.cursor = resp.cursor;
+          this.persistSyncState();
         }
       } catch (e: unknown) {
         // Will retry on next poll or SSE event; log for diagnosis
@@ -388,6 +438,33 @@ export class SyncEngine {
     await this.api.updateTask(id, { completed_at: null });
     task.completed_at = null;
     this.notifyListeners();
+  }
+
+  async pushUpdateTask(id: string, patch: Partial<Task>): Promise<void> {
+    const updated = await this.api.updateTask(id, patch);
+    this.tasks.set(updated.id, updated);
+    this.notifyListeners();
+  }
+
+  async pushDeleteTask(id: string): Promise<void> {
+    await this.api.deleteTask(id);
+    this.tasks.delete(id);
+    this.notifyListeners();
+  }
+
+  async pushCreateSubtask(
+    parentId: string,
+    title: string,
+    defaults: { projectId: string | null; due: DueDate | null },
+  ): Promise<Task> {
+    const payload: Partial<Task> & { title: string } = { title };
+    payload.parent_id = parentId;
+    if (defaults.projectId) payload.project_id = defaults.projectId;
+    if (defaults.due) payload.due = defaults.due;
+    const created = await this.api.createTask(payload);
+    this.tasks.set(created.id, created);
+    this.notifyListeners();
+    return created;
   }
 
   // Helpers for filter evaluation

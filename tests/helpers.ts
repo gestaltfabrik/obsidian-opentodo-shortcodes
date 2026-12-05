@@ -1,15 +1,21 @@
 import type { Task, Project, Label, Section } from "../src/types";
+import type { SyncStore } from "../src/sync";
 
 /**
- * Minimal in-memory store implementing the subset of SyncEngine used by
- * the filter evaluator and quickadd parser. Avoids importing the real
- * engine (which pulls in the Obsidian-typings-dependent api module).
+ * Minimal in-memory store implementing SyncStore (the read-only view of
+ * SyncEngine used by filters and quickadd). Avoids importing the real
+ * engine's network logic.
  */
-export class MockSyncEngine {
+export class MockSyncEngine implements SyncStore {
   tasks = new Map<string, Task>();
   projects = new Map<string, Project>();
   labels = new Map<string, Label>();
   sections = new Map<string, Section>();
+  loaded = true;
+  loadError: string | null = null;
+
+  async refresh(): Promise<void> {}
+  async retry(): Promise<void> {}
 
   getProjectName(id: string | null): string | null {
     if (!id) return null;

@@ -67,6 +67,16 @@ Le bloc affiche :
 
 Chaque tâche montre son titre (lien vers OpenTodo), sa date, sa priorité, son projet et ses étiquettes.
 
+### Éditer les tâches
+
+Clic droit (menu contextuel) sur une tâche pour des actions rapides :
+
+- **Replanifier** : pour aujourd'hui, demain, dans une semaine, ou retirer la date
+- **Priorité** : P1 à P4
+- **Modifier le titre** : édition en ligne (Entrée valide, Échap annule)
+- **Ajouter une sous-tâche** : hérite du projet et de la date du parent
+- **Supprimer** (avec confirmation)
+
 ## Syntaxe des filtres
 
 Les filtres utilisent la syntaxe de requête d'OpenTodo. Ils sont évalués côté client sur l'ensemble des tâches synchronisées. **Les mots-clés et les valeurs de date sont compris en français et en anglais** (voir [Syntaxe française](#syntaxe-française)).

@@ -5,6 +5,17 @@ export const strings: typeof frStrings = {
   "empty": "Keine Aufgaben entsprechen diesem Filter.",
   "retry": "Erneut versuchen",
   "refresh": "Aktualisieren",
+  "edit-title": "Titel bearbeiten",
+  "delete-task": "Aufgabe löschen",
+  "add-subtask": "Teilaufgabe hinzufügen…",
+  "due-today": "Heute fällig",
+  "due-tomorrow": "Morgen fällig",
+  "due-next-week": "In einer Woche",
+  "clear-due": "Fälligkeitsdatum entfernen",
+  "priority": "Priorität",
+  "subtask-created": "Teilaufgabe erstellt",
+  "task-deleted": "Aufgabe gelöscht",
+  "title-saved": "Titel aktualisiert",
   "add-task": "Aufgabe hinzufügen…",
   "settings.connected": "Verbunden",
   "settings.disconnect": "Trennen",
@@ -23,6 +34,15 @@ export const strings: typeof frStrings = {
 
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Mehr anzeigen (${n})`,
+  "parse-error": {
+    "expected-name": "Name erwartet",
+    "unterminated-quote": "Nicht geschlossener Name in Anführungszeichen",
+    "unexpected-text": (pos: number) => `Unerwarteter Text an Position ${pos}`,
+    "expected-closing-paren": "Schließende Klammer erwartet",
+    "invalid-energy": (val: string) => `Ungültiger Energielevel: ${val} (deep, medium oder low)`,
+    "unknown-term": (pos: number) => `Unbekannter Begriff an Position ${pos}`,
+    "expected-date": (pos: number) => `Datumswert an Position ${pos} erwartet`,
+  },
   "task-count": (open, done) => {
     let s = `${open} Aufgabe${open !== 1 ? "n" : ""}`;
     if (done > 0) s += ` · ${done} erledigt`;
@@ -33,6 +53,7 @@ export const templates: typeof frTemplates = {
   "task-created": (title) => `Aufgabe erstellt: ${title}`,
   "create-failed": (msg) => `Erstellung fehlgeschlagen: ${msg}`,
   "update-failed": (msg) => `Aktualisierung fehlgeschlagen: ${msg}`,
+  "delete-confirm": (title) => `"${title}" löschen?`,
   "connect-failed": (msg) => `Verbindung fehlgeschlagen: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: Verbindung fehlgeschlagen — ${msg}`,
   "load-error": (msg) => `Aufgaben konnten nicht geladen werden: ${msg}`,

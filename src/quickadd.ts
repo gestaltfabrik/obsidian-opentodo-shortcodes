@@ -1,5 +1,5 @@
 import type { DueDate } from "./types";
-import type { SyncEngine } from "./sync";
+import type { SyncStore } from "./sync";
 import { todayStr, addDays } from "./dates";
 import { WEEKDAY_WORDS, SIMPLE_DATE_KEYWORDS, matchDatePhrase } from "./localized-dates";
 
@@ -17,7 +17,7 @@ export interface QuickAddResult {
   due: DueDate | null;
 }
 
-export function parseQuickAdd(input: string, engine: SyncEngine): QuickAddResult {
+export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult {
   const result: QuickAddResult = {
     title: "",
     projectId: null,

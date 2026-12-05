@@ -93,6 +93,12 @@ export class OpenTodoAPI {
     });
   }
 
+  async deleteTask(id: string): Promise<void> {
+    await this.request<unknown>(`/api/v1/tasks/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  }
+
   async sync(req: SyncRequest): Promise<SyncResponse> {
     return this.request<SyncResponse>("/api/v1/sync", {
       method: "POST",

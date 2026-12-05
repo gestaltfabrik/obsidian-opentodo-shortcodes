@@ -1,4 +1,5 @@
 import { matchDatePhrase, matchPeriodWords } from "../localized-dates";
+import { tp } from "../i18n";
 
 export type FilterNode =
   | { type: "and"; left: FilterNode; right: FilterNode }
@@ -140,7 +141,7 @@ class TokenStream {
       this.pos++;
     }
     if (this.pos === start) {
-      throw new ParseError("Expected a name", this.pos + 1);
+      throw new ParseError(tp("expected-name"), this.pos + 1);
     }
     return this.input.substring(start, this.pos);
   }
@@ -161,7 +162,7 @@ class TokenStream {
     }
     const result = this.input.substring(start, this.pos).trim();
     if (!result) {
-      throw new ParseError("Expected a name", this.pos + 1);
+      throw new ParseError(tp("expected-name"), this.pos + 1);
     }
     return result;
   }
@@ -185,7 +186,7 @@ class TokenStream {
         this.pos++;
       }
     }
-    throw new ParseError("Unterminated quoted name", this.pos + 1);
+    throw new ParseError(tp("unterminated-quote"), this.pos + 1);
   }
 
   atEnd(): boolean {
@@ -202,7 +203,7 @@ export function parseFilter(input: string): FilterNode {
   const stream = new TokenStream(input.trim());
   const node = parseOr(stream);
   if (!stream.atEnd()) {
-    throw new ParseError(`Unexpected text at position ${stream.pos + 1}`, stream.pos + 1);
+    throw new ParseError(tp("unexpected-text")(stream.pos + 1), stream.pos + 1);
   }
   return node;
 }
@@ -233,7 +234,7 @@ function parseUnary(s: TokenStream): FilterNode {
   if (s.match("(")) {
     const node = parseOr(s);
     if (!s.match(")")) {
-      throw new ParseError("Expected closing parenthesis", s.pos + 1);
+      throw new ParseError(tp("expected-closing-paren"), s.pos + 1);
     }
     return node;
   }
@@ -304,7 +305,7 @@ function parseAtom(s: TokenStream): FilterNode {
     if (val === "deep" || val === "medium" || val === "low") {
       return { type: "energy", value: val };
     }
-    throw new ParseError(`Invalid energy value: ${val}`, s.pos + 1);
+    throw new ParseError(tp("invalid-energy")(val), s.pos + 1);
   }
 
   // section:
@@ -338,7 +339,7 @@ function parseAtom(s: TokenStream): FilterNode {
     }
   }
 
-  throw new ParseError(`Unknown term at position ${s.pos + 1}`, s.pos + 1);
+  throw new ParseError(tp("unknown-term")(s.pos + 1), s.pos + 1);
 }
 
 function tryReadOp(s: TokenStream): CompareOp | null {
@@ -440,7 +441,7 @@ function readDateValue(s: TokenStream): DateValue {
     return { kind: "period", name: monthMatch[1] };
   }
 
-  throw new ParseError(`Expected a date value at position ${s.pos + 1}`, s.pos + 1);
+  throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
 }
 
 function readNumber(s: TokenStream): string | null {

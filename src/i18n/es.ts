@@ -5,6 +5,17 @@ export const strings: typeof frStrings = {
   "empty": "Ninguna tarea coincide con este filtro.",
   "retry": "Reintentar",
   "refresh": "Actualizar",
+  "edit-title": "Editar título",
+  "delete-task": "Eliminar tarea",
+  "add-subtask": "Añadir subtarea…",
+  "due-today": "Para hoy",
+  "due-tomorrow": "Para mañana",
+  "due-next-week": "En una semana",
+  "clear-due": "Quitar fecha",
+  "priority": "Prioridad",
+  "subtask-created": "Subtarea creada",
+  "task-deleted": "Tarea eliminada",
+  "title-saved": "Título actualizado",
   "add-task": "Añadir una tarea…",
   "settings.connected": "Conectado",
   "settings.disconnect": "Desconectar",
@@ -23,6 +34,15 @@ export const strings: typeof frStrings = {
 
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Ver más (${n})`,
+  "parse-error": {
+    "expected-name": "Se esperaba un nombre",
+    "unterminated-quote": "Nombre entre comillas sin cerrar",
+    "unexpected-text": (pos: number) => `Texto inesperado en la posición ${pos}`,
+    "expected-closing-paren": "Se esperaba un paréntesis de cierre",
+    "invalid-energy": (val: string) => `Nivel de energía inválido: ${val} (deep, medium o low)`,
+    "unknown-term": (pos: number) => `Término desconocido en la posición ${pos}`,
+    "expected-date": (pos: number) => `Se esperaba una fecha en la posición ${pos}`,
+  },
   "task-count": (open, done) => {
     let s = `${open} tarea${open !== 1 ? "s" : ""}`;
     if (done > 0) s += ` · ${done} completada${done !== 1 ? "s" : ""}`;
@@ -33,6 +53,7 @@ export const templates: typeof frTemplates = {
   "task-created": (title) => `Tarea creada: ${title}`,
   "create-failed": (msg) => `Error al crear: ${msg}`,
   "update-failed": (msg) => `Error al actualizar: ${msg}`,
+  "delete-confirm": (title) => `¿Eliminar "${title}"?`,
   "connect-failed": (msg) => `Error de conexión: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: error de conexión — ${msg}`,
   "load-error": (msg) => `No se pudieron cargar las tareas: ${msg}`,

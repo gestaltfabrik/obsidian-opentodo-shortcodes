@@ -5,6 +5,17 @@ export const strings: typeof frStrings = {
   "empty": "Bu filtreyle eşleşen görev yok.",
   "retry": "Tekrar dene",
   "refresh": "Yenile",
+  "edit-title": "Başlığı düzenle",
+  "delete-task": "Görevi sil",
+  "add-subtask": "Alt görev ekle…",
+  "due-today": "Bugüne",
+  "due-tomorrow": "Yarına",
+  "due-next-week": "Bir hafta sonra",
+  "clear-due": "Tarihi kaldır",
+  "priority": "Öncelik",
+  "subtask-created": "Alt görev oluşturuldu",
+  "task-deleted": "Görev silindi",
+  "title-saved": "Başlık güncellendi",
   "add-task": "Görev ekle…",
   "settings.connected": "Bağlandı",
   "settings.disconnect": "Bağlantıyı kes",
@@ -23,6 +34,15 @@ export const strings: typeof frStrings = {
 
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Daha fazla göster (${n})`,
+  "parse-error": {
+    "expected-name": "İsim bekleniyor",
+    "unterminated-quote": "Kapatılmamış tırnak işareti",
+    "unexpected-text": (pos: number) => `${pos} konumunda beklenmeyen metin`,
+    "expected-closing-paren": "Kapanan parantez bekleniyor",
+    "invalid-energy": (val: string) => `Geçersiz enerji düzeyi: ${val} (deep, medium veya low)`,
+    "unknown-term": (pos: number) => `${pos} konumunda bilinmeyen terim`,
+    "expected-date": (pos: number) => `${pos} konumunda tarih değeri bekleniyor`,
+  },
   "task-count": (open, done) => {
     let s = `${open} görev`;
     if (done > 0) s += ` · ${done} tamamlandı`;
@@ -33,6 +53,7 @@ export const templates: typeof frTemplates = {
   "task-created": (title) => `Görev oluşturuldu: ${title}`,
   "create-failed": (msg) => `Oluşturma başarısız: ${msg}`,
   "update-failed": (msg) => `Güncelleme başarısız: ${msg}`,
+  "delete-confirm": (title) => `"${title}" silinsin mi?`,
   "connect-failed": (msg) => `Bağlantı başarısız: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: bağlantı başarısız — ${msg}`,
   "load-error": (msg) => `Görevler yüklenemedi: ${msg}`,

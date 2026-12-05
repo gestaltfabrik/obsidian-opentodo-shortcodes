@@ -5,6 +5,17 @@ export const strings: typeof frStrings = {
   "empty": "Нет задач, соответствующих этому фильтру.",
   "retry": "Повторить",
   "refresh": "Обновить",
+  "edit-title": "Изменить название",
+  "delete-task": "Удалить задачу",
+  "add-subtask": "Добавить подзадачу…",
+  "due-today": "На сегодня",
+  "due-tomorrow": "На завтра",
+  "due-next-week": "Через неделю",
+  "clear-due": "Убрать дату",
+  "priority": "Приоритет",
+  "subtask-created": "Подзадача создана",
+  "task-deleted": "Задача удалена",
+  "title-saved": "Название обновлено",
   "add-task": "Добавить задачу…",
   "settings.connected": "Подключено",
   "settings.disconnect": "Отключиться",
@@ -23,6 +34,15 @@ export const strings: typeof frStrings = {
 
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Показать ещё (${n})`,
+  "parse-error": {
+    "expected-name": "Ожидалось имя",
+    "unterminated-quote": "Незакрытые кавычки",
+    "unexpected-text": (pos: number) => `Неожиданный текст на позиции ${pos}`,
+    "expected-closing-paren": "Ожидалась закрывающая скобка",
+    "invalid-energy": (val: string) => `Недопустимый уровень энергии: ${val} (deep, medium или low)`,
+    "unknown-term": (pos: number) => `Неизвестный термин на позиции ${pos}`,
+    "expected-date": (pos: number) => `Ожидалось значение даты на позиции ${pos}`,
+  },
   "task-count": (open, done) => {
     let s: string;
     const o10 = open % 10, o100 = open % 100;
@@ -42,6 +62,7 @@ export const templates: typeof frTemplates = {
   "task-created": (title) => `Задача создана: ${title}`,
   "create-failed": (msg) => `Не удалось создать: ${msg}`,
   "update-failed": (msg) => `Не удалось обновить: ${msg}`,
+  "delete-confirm": (title) => `Удалить «${title}»?`,
   "connect-failed": (msg) => `Не удалось подключиться: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: не удалось подключиться — ${msg}`,
   "load-error": (msg) => `Не удалось загрузить задачи: ${msg}`,

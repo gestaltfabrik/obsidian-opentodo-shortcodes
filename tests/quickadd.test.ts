@@ -31,7 +31,7 @@ describe("parseQuickAdd", () => {
   const { engine, work, sideProject, urgent, lowEnergy } = setup();
 
   it("plain text becomes the title", () => {
-    const r = parseQuickAdd("Call the client", engine as never);
+    const r = parseQuickAdd("Call the client", engine);
     expect(r.title).toBe("Call the client");
     expect(r.projectId).toBeNull();
     expect(r.due).toBeNull();
@@ -40,44 +40,44 @@ describe("parseQuickAdd", () => {
   });
 
   it("extracts a known project with #", () => {
-    const r = parseQuickAdd("Call the client #Work", engine as never);
+    const r = parseQuickAdd("Call the client #Work", engine);
     expect(r.title).toBe("Call the client");
     expect(r.projectId).toBe(work.id);
   });
 
   it("extracts a project with spaces using #\"...\"", () => {
-    const r = parseQuickAdd('Task #"Side Project"', engine as never);
+    const r = parseQuickAdd('Task #"Side Project"', engine);
     expect(r.title).toBe("Task");
     expect(r.projectId).toBe(sideProject.id);
   });
 
   it("keeps an unknown #project in the title", () => {
-    const r = parseQuickAdd("Task #Nope", engine as never);
+    const r = parseQuickAdd("Task #Nope", engine);
     expect(r.title).toBe("Task #Nope");
     expect(r.projectId).toBeNull();
   });
 
   it("extracts a known label with @", () => {
-    const r = parseQuickAdd("Task @urgent", engine as never);
+    const r = parseQuickAdd("Task @urgent", engine);
     expect(r.title).toBe("Task");
     expect(r.labels).toEqual([urgent.id]);
   });
 
   it("extracts a label with spaces using @\"...\"", () => {
-    const r = parseQuickAdd('Task @"low-energy"', engine as never);
+    const r = parseQuickAdd('Task @"low-energy"', engine);
     expect(r.title).toBe("Task");
     expect(r.labels).toEqual([lowEnergy.id]);
   });
 
   it("keeps an unknown @label in the title", () => {
-    const r = parseQuickAdd("Task @unknown", engine as never);
+    const r = parseQuickAdd("Task @unknown", engine);
     expect(r.title).toBe("Task @unknown");
     expect(r.labels).toEqual([]);
   });
 
   it("extracts p1–p3 priorities", () => {
     for (const p of [1, 2, 3]) {
-      const r = parseQuickAdd(`Task p${p}`, engine as never);
+      const r = parseQuickAdd(`Task p${p}`, engine);
       expect(r.priority).toBe(p);
       expect(r.title).toBe("Task");
     }
@@ -85,41 +85,41 @@ describe("parseQuickAdd", () => {
 
   it("p4 is NOT a quickadd priority (stays in title)", () => {
     // The regex only accepts p1-p3 — p4 (default) is not recognized
-    const r = parseQuickAdd("Task p4", engine as never);
+    const r = parseQuickAdd("Task p4", engine);
     expect(r.priority).toBeNull();
     expect(r.title).toBe("Task p4");
   });
 
   it("extracts English date keywords", () => {
-    expect(parseQuickAdd("Task today", engine as never).due).toEqual({ date: "2026-12-05" });
-    expect(parseQuickAdd("Task tomorrow", engine as never).due).toEqual({ date: "2026-12-06" });
-    expect(parseQuickAdd("Task friday", engine as never).due).toEqual({ date: "2026-12-11" });
-    expect(parseQuickAdd("Task monday", engine as never).due).toEqual({ date: "2026-12-07" });
+    expect(parseQuickAdd("Task today", engine).due).toEqual({ date: "2026-12-05" });
+    expect(parseQuickAdd("Task tomorrow", engine).due).toEqual({ date: "2026-12-06" });
+    expect(parseQuickAdd("Task friday", engine).due).toEqual({ date: "2026-12-11" });
+    expect(parseQuickAdd("Task monday", engine).due).toEqual({ date: "2026-12-07" });
   });
 
   it("extracts French date keywords", () => {
-    expect(parseQuickAdd("Task aujourd'hui", engine as never).due).toEqual({ date: "2026-12-05" });
-    expect(parseQuickAdd("Task demain", engine as never).due).toEqual({ date: "2026-12-06" });
-    expect(parseQuickAdd("Task après-demain", engine as never).due).toEqual({ date: "2026-12-07" });
-    expect(parseQuickAdd("Task vendredi", engine as never).due).toEqual({ date: "2026-12-11" });
-    expect(parseQuickAdd("Task lundi", engine as never).due).toEqual({ date: "2026-12-07" });
+    expect(parseQuickAdd("Task aujourd'hui", engine).due).toEqual({ date: "2026-12-05" });
+    expect(parseQuickAdd("Task demain", engine).due).toEqual({ date: "2026-12-06" });
+    expect(parseQuickAdd("Task après-demain", engine).due).toEqual({ date: "2026-12-07" });
+    expect(parseQuickAdd("Task vendredi", engine).due).toEqual({ date: "2026-12-11" });
+    expect(parseQuickAdd("Task lundi", engine).due).toEqual({ date: "2026-12-07" });
   });
 
   it("parses the apostrophe in aujourd'hui", () => {
     // 'aujourd'hui' contains a quote character — the tokenizer must not
     // treat it as a string delimiter
-    const r = parseQuickAdd("Rappel aujourd'hui", engine as never);
+    const r = parseQuickAdd("Rappel aujourd'hui", engine);
     expect(r.due).toEqual({ date: "2026-12-05" });
     expect(r.title).toBe("Rappel");
   });
 
   it("extracts absolute dates", () => {
-    expect(parseQuickAdd("Task 2026-12-24", engine as never).due).toEqual({ date: "2026-12-24" });
-    expect(parseQuickAdd("Task 24/12/2026", engine as never).due).toEqual({ date: "2026-12-24" });
+    expect(parseQuickAdd("Task 2026-12-24", engine).due).toEqual({ date: "2026-12-24" });
+    expect(parseQuickAdd("Task 24/12/2026", engine).due).toEqual({ date: "2026-12-24" });
   });
 
   it("extracts multiple tokens at once (README example)", () => {
-    const r = parseQuickAdd("Call the client #Work @urgent p2 tomorrow", engine as never);
+    const r = parseQuickAdd("Call the client #Work @urgent p2 tomorrow", engine);
     expect(r.title).toBe("Call the client");
     expect(r.projectId).toBe(work.id);
     expect(r.labels).toEqual([urgent.id]);
@@ -130,7 +130,7 @@ describe("parseQuickAdd", () => {
   it("handles quoted words in the title (quotes preserved)", () => {
     // Bare quotes are not consumed — only #\"…\" and @\"…\" are. Quotes
     // typed in a title are kept as-is.
-    const r = parseQuickAdd('Say "hello world" tomorrow', engine as never);
+    const r = parseQuickAdd('Say "hello world" tomorrow', engine);
     expect(r.title).toBe('Say "hello world"');
     expect(r.due).toEqual({ date: "2026-12-06" });
   });
@@ -138,61 +138,61 @@ describe("parseQuickAdd", () => {
   // ─── French date phrases (#11) ───
 
   it("ce soir → today", () => {
-    const r = parseQuickAdd("Appeler maman ce soir", engine as never);
+    const r = parseQuickAdd("Appeler maman ce soir", engine);
     expect(r.due).toEqual({ date: "2026-12-05" });
     expect(r.title).toBe("Appeler maman");
   });
 
   it("dans N jours → future offset", () => {
-    expect(parseQuickAdd("Rapport dans 3 jours", engine as never).due).toEqual({
+    expect(parseQuickAdd("Rapport dans 3 jours", engine).due).toEqual({
       date: "2026-12-08",
     });
-    expect(parseQuickAdd("Rapport dans 10 jours", engine as never).due).toEqual({
+    expect(parseQuickAdd("Rapport dans 10 jours", engine).due).toEqual({
       date: "2026-12-15",
     });
   });
 
   it("il y a N jours → past offset", () => {
-    expect(parseQuickAdd("Revue il y a 2 jours", engine as never).due).toEqual({
+    expect(parseQuickAdd("Revue il y a 2 jours", engine).due).toEqual({
       date: "2026-12-03",
     });
   });
 
   it("in N days / N days ago (English phrases)", () => {
-    expect(parseQuickAdd("Report in 3 days", engine as never).due).toEqual({
+    expect(parseQuickAdd("Report in 3 days", engine).due).toEqual({
       date: "2026-12-08",
     });
-    expect(parseQuickAdd("Review 2 days ago", engine as never).due).toEqual({
+    expect(parseQuickAdd("Review 2 days ago", engine).due).toEqual({
       date: "2026-12-03",
     });
   });
 
   it("day after tomorrow (multi-word English keyword)", () => {
     // Documented in the README — must resolve, not stay in the title
-    const r = parseQuickAdd("Report day after tomorrow", engine as never);
+    const r = parseQuickAdd("Report day after tomorrow", engine);
     expect(r.due).toEqual({ date: "2026-12-07" });
     expect(r.title).toBe("Report");
   });
 
   it("hier is now recognized (was not before)", () => {
-    expect(parseQuickAdd("Tâche hier", engine as never).due).toEqual({ date: "2026-12-04" });
+    expect(parseQuickAdd("Tâche hier", engine).due).toEqual({ date: "2026-12-04" });
   });
 
   it("first date wins, second stays in title", () => {
-    const r = parseQuickAdd("Tâche demain ce soir", engine as never);
+    const r = parseQuickAdd("Tâche demain ce soir", engine);
     expect(r.due).toEqual({ date: "2026-12-06" });
     expect(r.title).toBe("Tâche ce soir");
   });
 
   it("weekday tokens that look like titles stay when unknown", () => {
     // 'mardi' is known; a made-up word is not
-    const r = parseQuickAdd("Flurbnarf", engine as never);
+    const r = parseQuickAdd("Flurbnarf", engine);
     expect(r.title).toBe("Flurbnarf");
     expect(r.due).toBeNull();
   });
 
   it("is case-insensitive on project names", () => {
-    const r = parseQuickAdd("Task #work", engine as never);
+    const r = parseQuickAdd("Task #work", engine);
     expect(r.projectId).toBe(work.id);
   });
 });

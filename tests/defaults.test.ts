@@ -16,7 +16,7 @@ afterAll(() => {
 });
 
 function defaultsOf(query: string, engine: MockSyncEngine) {
-  return extractDefaults(parseFilter(query), engine as never);
+  return extractDefaults(parseFilter(query), engine);
 }
 
 describe("extractDefaults", () => {

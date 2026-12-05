@@ -179,6 +179,20 @@ body.theme-dark {
   flex-direction: column;
 }
 
+/* Inline title edit input */
+.ot-title-input {
+  border: 1px solid var(--text-accent) !important;
+  border-radius: 4px;
+  background: var(--background-modifier-form-field) !important;
+  color: var(--text-normal);
+  font-size: var(--font-text-size);
+  padding: 2px 6px !important;
+  outline: none !important;
+  box-shadow: none !important;
+  width: 100%;
+  margin: 0;
+}
+
 /* ── Single task row ── */
 
 .ot-task {

@@ -32,7 +32,10 @@ var DEFAULT_SETTINGS = {
   pollIntervalDisconnected: 3e4,
   defaultProjectId: null,
   connectedUser: null,
-  connectedVersion: null
+  connectedVersion: null,
+  syncCursor: 0,
+  syncGeneration: null,
+  deviceId: null
 };
 
 // src/api.ts
@@ -116,6 +119,11 @@ var OpenTodoAPI = class {
       body: JSON.stringify(patch)
     });
   }
+  async deleteTask(id) {
+    await this.request(`/api/v1/tasks/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    });
+  }
   async sync(req) {
     return this.request("/api/v1/sync", {
       method: "POST",
@@ -154,6 +162,7 @@ var SyncEngine = class {
   sseRetryTimer = null;
   syncDebounceTimer = null;
   syncInFlight = null;
+  onSyncStateChange = null;
   /** Non-null when the initial load failed (server unreachable). */
   loadError = null;
   /**
@@ -165,7 +174,10 @@ var SyncEngine = class {
   loadErrorFromStartup = false;
   constructor(api, opts) {
     this.api = api;
-    this.deviceId = `obsidian-shortcodes:${crypto.randomUUID()}`;
+    this.deviceId = opts.deviceId ?? `obsidian-shortcodes:${crypto.randomUUID()}`;
+    this.cursor = opts.initialCursor ?? 0;
+    this.generation = opts.initialGeneration ?? null;
+    this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.pollIntervalConnected = opts.pollIntervalConnected;
     this.pollIntervalDisconnected = opts.pollIntervalDisconnected;
   }
@@ -237,7 +249,7 @@ var SyncEngine = class {
     try {
       const resp = await this.api.sync({
         device: this.deviceId,
-        cursor: 0,
+        cursor: this.cursor,
         ops: [],
         features: ["clock_skew"]
       });
@@ -256,11 +268,19 @@ var SyncEngine = class {
         this.cursor = next.cursor;
         hasMore = next.hasMore;
       }
+      this.persistSyncState();
     } catch (e) {
       console.warn("[opentodo-shortcodes] initial sync exchange failed:", e);
     }
     this.loaded = true;
     this.notifyListeners();
+  }
+  persistSyncState() {
+    this.onSyncStateChange?.({ cursor: this.cursor, generation: this.generation });
+  }
+  /** Persisted device identity (to avoid creating a new server-side device entry on every plugin restart). */
+  get persistentDeviceId() {
+    return this.deviceId;
   }
   applyOps(ops) {
     for (const op of ops) {
@@ -321,9 +341,11 @@ var SyncEngine = class {
             this.cursor = next.cursor;
             hasMore = next.hasMore;
           }
+          this.persistSyncState();
           this.notifyListeners();
         } else {
           this.cursor = resp.cursor;
+          this.persistSyncState();
         }
       } catch (e) {
         console.warn("[opentodo-shortcodes] sync exchange failed:", e);
@@ -465,6 +487,26 @@ var SyncEngine = class {
     await this.api.updateTask(id, { completed_at: null });
     task.completed_at = null;
     this.notifyListeners();
+  }
+  async pushUpdateTask(id, patch) {
+    const updated = await this.api.updateTask(id, patch);
+    this.tasks.set(updated.id, updated);
+    this.notifyListeners();
+  }
+  async pushDeleteTask(id) {
+    await this.api.deleteTask(id);
+    this.tasks.delete(id);
+    this.notifyListeners();
+  }
+  async pushCreateSubtask(parentId, title, defaults) {
+    const payload = { title };
+    payload.parent_id = parentId;
+    if (defaults.projectId) payload.project_id = defaults.projectId;
+    if (defaults.due) payload.due = defaults.due;
+    const created = await this.api.createTask(payload);
+    this.tasks.set(created.id, created);
+    this.notifyListeners();
+    return created;
   }
   // Helpers for filter evaluation
   getProjectName(id) {
@@ -608,6 +650,853 @@ function matchPeriodWords(text) {
     return { prefix, unit, length: m[0].length + leading };
   }
   return null;
+}
+
+// src/i18n/fr.ts
+var strings = {
+  "loading": "Chargement\u2026",
+  "empty": "Aucune t\xE2che ne correspond \xE0 ce filtre.",
+  "retry": "R\xE9essayer",
+  "refresh": "Rafra\xEEchir",
+  "edit-title": "Modifier le titre",
+  "delete-task": "Supprimer la t\xE2che",
+  "add-subtask": "Ajouter une sous-t\xE2che\u2026",
+  "due-today": "Pour aujourd'hui",
+  "due-tomorrow": "Pour demain",
+  "due-next-week": "Dans une semaine",
+  "clear-due": "Retirer la date",
+  "priority": "Priorit\xE9",
+  "subtask-created": "Sous-t\xE2che cr\xE9\xE9e : {title}",
+  "task-deleted": "T\xE2che supprim\xE9e",
+  "title-saved": "Titre modifi\xE9",
+  "add-task": "Ajouter une t\xE2che\u2026",
+  "settings.connected": "Connect\xE9",
+  "settings.disconnect": "D\xE9connexion",
+  "settings.disconnect-desc": "Le jeton, les projets et \xE9tiquettes en cache seront supprim\xE9s de cet appareil.",
+  "settings.disconnect-btn": "D\xE9connecter",
+  "settings.default-project": "Projet par d\xE9faut",
+  "settings.default-project-desc": "Projet pour les t\xE2ches cr\xE9\xE9es sans filtre de projet (vide = Inbox)",
+  "settings.server-url": "Adresse du serveur",
+  "settings.server-url-desc": "Votre serveur OpenTodo (ex. todo.example.com)",
+  "settings.api-token": "Jeton API",
+  "settings.api-token-desc": "Jeton d'acc\xE8s complet depuis R\xE9glages \u2192 Int\xE9grations \u2192 Jetons API",
+  "settings.connect": "Connexion",
+  "settings.connect-desc": "Tester la connexion et lancer la synchronisation",
+  "settings.connect-btn": "Connecter"
+};
+var templates = {
+  "show-more": (n) => `Voir plus (${n})`,
+  "parse-error": {
+    "expected-name": "Nom attendu",
+    "unterminated-quote": "Guillemet non ferm\xE9",
+    "unexpected-text": (pos) => `Texte inattendu \xE0 la position ${pos}`,
+    "expected-closing-paren": "Parenth\xE8se fermante attendue",
+    "invalid-energy": (val) => `Niveau d'\xE9nergie invalide : ${val} (deep, medium ou low)`,
+    "unknown-term": (pos) => `Terme inconnu \xE0 la position ${pos}`,
+    "expected-date": (pos) => `Valeur de date attendue \xE0 la position ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} t\xE2che${open !== 1 ? "s" : ""}`;
+    if (done > 0) s += ` \xB7 ${done} termin\xE9e${done !== 1 ? "s" : ""}`;
+    return s;
+  },
+  "render-error": (msg) => `Erreur de rendu : ${msg}`,
+  "filter-error": (msg) => `Erreur de filtre : ${msg}`,
+  "task-created": (title) => `T\xE2che cr\xE9\xE9e : ${title}`,
+  "create-failed": (msg) => `\xC9chec de cr\xE9ation : ${msg}`,
+  "update-failed": (msg) => `\xC9chec de mise \xE0 jour : ${msg}`,
+  "delete-confirm": (title) => `Supprimer \xAB ${title} \xBB ?`,
+  "connect-failed": (msg) => `\xC9chec de connexion : ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes : \xE9chec de connexion \u2014 ${msg}`,
+  "load-error": (msg) => `Impossible de charger les t\xE2ches : ${msg}`,
+  "connected": (version) => `Connect\xE9 \xE0 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Connect\xE9 \xE0 ${url} en tant que ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/en.ts
+var strings2 = {
+  "loading": "Loading\u2026",
+  "empty": "No tasks match this filter.",
+  "retry": "Retry",
+  "refresh": "Refresh",
+  "edit-title": "Edit title",
+  "delete-task": "Delete task",
+  "add-subtask": "Add a subtask\u2026",
+  "due-today": "Due today",
+  "due-tomorrow": "Due tomorrow",
+  "due-next-week": "In one week",
+  "clear-due": "Clear due date",
+  "priority": "Priority",
+  "subtask-created": "Subtask created",
+  "task-deleted": "Task deleted",
+  "title-saved": "Title updated",
+  "add-task": "Add a task\u2026",
+  "settings.connected": "Connected",
+  "settings.disconnect": "Disconnect",
+  "settings.disconnect-desc": "The token, cached projects and labels will be removed from this device.",
+  "settings.disconnect-btn": "Disconnect",
+  "settings.default-project": "Default project",
+  "settings.default-project-desc": "Project for tasks created without a project filter (empty = Inbox)",
+  "settings.server-url": "Server address",
+  "settings.server-url-desc": "Your OpenTodo server (e.g. todo.example.com)",
+  "settings.api-token": "API token",
+  "settings.api-token-desc": "Full-access token from Settings \u2192 Integrations \u2192 API tokens",
+  "settings.connect": "Connection",
+  "settings.connect-desc": "Test the connection and start syncing",
+  "settings.connect-btn": "Connect"
+};
+var templates2 = {
+  "show-more": (n) => `Show more (${n})`,
+  "parse-error": {
+    "expected-name": "Expected a name",
+    "unterminated-quote": "Unterminated quoted name",
+    "unexpected-text": (pos) => `Unexpected text at position ${pos}`,
+    "expected-closing-paren": "Expected closing parenthesis",
+    "invalid-energy": (val) => `Invalid energy value: ${val} (deep, medium or low)`,
+    "unknown-term": (pos) => `Unknown term at position ${pos}`,
+    "expected-date": (pos) => `Expected a date value at position ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} task${open !== 1 ? "s" : ""}`;
+    if (done > 0) s += ` \xB7 ${done} done`;
+    return s;
+  },
+  "render-error": (msg) => `Render error: ${msg}`,
+  "filter-error": (msg) => `Filter error: ${msg}`,
+  "task-created": (title) => `Task created: ${title}`,
+  "create-failed": (msg) => `Creation failed: ${msg}`,
+  "update-failed": (msg) => `Update failed: ${msg}`,
+  "delete-confirm": (title) => `Delete "${title}"?`,
+  "connect-failed": (msg) => `Connection failed: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: connection failed \u2014 ${msg}`,
+  "load-error": (msg) => `Could not load tasks: ${msg}`,
+  "connected": (version) => `Connected to OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Connected to ${url} as ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/de.ts
+var strings3 = {
+  "loading": "Laden\u2026",
+  "empty": "Keine Aufgaben entsprechen diesem Filter.",
+  "retry": "Erneut versuchen",
+  "refresh": "Aktualisieren",
+  "edit-title": "Titel bearbeiten",
+  "delete-task": "Aufgabe l\xF6schen",
+  "add-subtask": "Teilaufgabe hinzuf\xFCgen\u2026",
+  "due-today": "Heute f\xE4llig",
+  "due-tomorrow": "Morgen f\xE4llig",
+  "due-next-week": "In einer Woche",
+  "clear-due": "F\xE4lligkeitsdatum entfernen",
+  "priority": "Priorit\xE4t",
+  "subtask-created": "Teilaufgabe erstellt",
+  "task-deleted": "Aufgabe gel\xF6scht",
+  "title-saved": "Titel aktualisiert",
+  "add-task": "Aufgabe hinzuf\xFCgen\u2026",
+  "settings.connected": "Verbunden",
+  "settings.disconnect": "Trennen",
+  "settings.disconnect-desc": "Das Token, zwischengespeicherte Projekte und Labels werden von diesem Ger\xE4t entfernt.",
+  "settings.disconnect-btn": "Trennen",
+  "settings.default-project": "Standardprojekt",
+  "settings.default-project-desc": "Projekt f\xFCr Aufgaben ohne Projektfilter (leer = Inbox)",
+  "settings.server-url": "Serveradresse",
+  "settings.server-url-desc": "Ihr OpenTodo-Server (z.\xA0B. todo.example.com)",
+  "settings.api-token": "API-Token",
+  "settings.api-token-desc": "Vollzugriffs-Token aus Einstellungen \u2192 Integrationen \u2192 API-Token",
+  "settings.connect": "Verbindung",
+  "settings.connect-desc": "Verbindung testen und Synchronisierung starten",
+  "settings.connect-btn": "Verbinden"
+};
+var templates3 = {
+  "show-more": (n) => `Mehr anzeigen (${n})`,
+  "parse-error": {
+    "expected-name": "Name erwartet",
+    "unterminated-quote": "Nicht geschlossener Name in Anf\xFChrungszeichen",
+    "unexpected-text": (pos) => `Unerwarteter Text an Position ${pos}`,
+    "expected-closing-paren": "Schlie\xDFende Klammer erwartet",
+    "invalid-energy": (val) => `Ung\xFCltiger Energielevel: ${val} (deep, medium oder low)`,
+    "unknown-term": (pos) => `Unbekannter Begriff an Position ${pos}`,
+    "expected-date": (pos) => `Datumswert an Position ${pos} erwartet`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} Aufgabe${open !== 1 ? "n" : ""}`;
+    if (done > 0) s += ` \xB7 ${done} erledigt`;
+    return s;
+  },
+  "render-error": (msg) => `Darstellungsfehler: ${msg}`,
+  "filter-error": (msg) => `Filterfehler: ${msg}`,
+  "task-created": (title) => `Aufgabe erstellt: ${title}`,
+  "create-failed": (msg) => `Erstellung fehlgeschlagen: ${msg}`,
+  "update-failed": (msg) => `Aktualisierung fehlgeschlagen: ${msg}`,
+  "delete-confirm": (title) => `"${title}" l\xF6schen?`,
+  "connect-failed": (msg) => `Verbindung fehlgeschlagen: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: Verbindung fehlgeschlagen \u2014 ${msg}`,
+  "load-error": (msg) => `Aufgaben konnten nicht geladen werden: ${msg}`,
+  "connected": (version) => `Verbunden mit OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Verbunden mit ${url} als ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/es.ts
+var strings4 = {
+  "loading": "Cargando\u2026",
+  "empty": "Ninguna tarea coincide con este filtro.",
+  "retry": "Reintentar",
+  "refresh": "Actualizar",
+  "edit-title": "Editar t\xEDtulo",
+  "delete-task": "Eliminar tarea",
+  "add-subtask": "A\xF1adir subtarea\u2026",
+  "due-today": "Para hoy",
+  "due-tomorrow": "Para ma\xF1ana",
+  "due-next-week": "En una semana",
+  "clear-due": "Quitar fecha",
+  "priority": "Prioridad",
+  "subtask-created": "Subtarea creada",
+  "task-deleted": "Tarea eliminada",
+  "title-saved": "T\xEDtulo actualizado",
+  "add-task": "A\xF1adir una tarea\u2026",
+  "settings.connected": "Conectado",
+  "settings.disconnect": "Desconectar",
+  "settings.disconnect-desc": "El token, los proyectos y etiquetas en cach\xE9 se eliminar\xE1n de este dispositivo.",
+  "settings.disconnect-btn": "Desconectar",
+  "settings.default-project": "Proyecto predeterminado",
+  "settings.default-project-desc": "Proyecto para tareas creadas sin filtro de proyecto (vac\xEDo = Inbox)",
+  "settings.server-url": "Direcci\xF3n del servidor",
+  "settings.server-url-desc": "Tu servidor OpenTodo (ej. todo.example.com)",
+  "settings.api-token": "Token API",
+  "settings.api-token-desc": "Token de acceso completo desde Ajustes \u2192 Integraciones \u2192 Tokens API",
+  "settings.connect": "Conexi\xF3n",
+  "settings.connect-desc": "Probar la conexi\xF3n e iniciar la sincronizaci\xF3n",
+  "settings.connect-btn": "Conectar"
+};
+var templates4 = {
+  "show-more": (n) => `Ver m\xE1s (${n})`,
+  "parse-error": {
+    "expected-name": "Se esperaba un nombre",
+    "unterminated-quote": "Nombre entre comillas sin cerrar",
+    "unexpected-text": (pos) => `Texto inesperado en la posici\xF3n ${pos}`,
+    "expected-closing-paren": "Se esperaba un par\xE9ntesis de cierre",
+    "invalid-energy": (val) => `Nivel de energ\xEDa inv\xE1lido: ${val} (deep, medium o low)`,
+    "unknown-term": (pos) => `T\xE9rmino desconocido en la posici\xF3n ${pos}`,
+    "expected-date": (pos) => `Se esperaba una fecha en la posici\xF3n ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} tarea${open !== 1 ? "s" : ""}`;
+    if (done > 0) s += ` \xB7 ${done} completada${done !== 1 ? "s" : ""}`;
+    return s;
+  },
+  "render-error": (msg) => `Error de renderizado: ${msg}`,
+  "filter-error": (msg) => `Error de filtro: ${msg}`,
+  "task-created": (title) => `Tarea creada: ${title}`,
+  "create-failed": (msg) => `Error al crear: ${msg}`,
+  "update-failed": (msg) => `Error al actualizar: ${msg}`,
+  "delete-confirm": (title) => `\xBFEliminar "${title}"?`,
+  "connect-failed": (msg) => `Error de conexi\xF3n: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: error de conexi\xF3n \u2014 ${msg}`,
+  "load-error": (msg) => `No se pudieron cargar las tareas: ${msg}`,
+  "connected": (version) => `Conectado a OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/it.ts
+var strings5 = {
+  "loading": "Caricamento\u2026",
+  "empty": "Nessuna attivit\xE0 corrisponde a questo filtro.",
+  "retry": "Riprova",
+  "refresh": "Aggiorna",
+  "edit-title": "Modifica titolo",
+  "delete-task": "Elimina attivit\xE0",
+  "add-subtask": "Aggiungi sottoattivit\xE0\u2026",
+  "due-today": "Per oggi",
+  "due-tomorrow": "Per domani",
+  "due-next-week": "Tra una settimana",
+  "clear-due": "Rimuovi data",
+  "priority": "Priorit\xE0",
+  "subtask-created": "Sottoattivit\xE0 creata",
+  "task-deleted": "Attivit\xE0 eliminata",
+  "title-saved": "Titolo aggiornato",
+  "add-task": "Aggiungi un'attivit\xE0\u2026",
+  "settings.connected": "Connesso",
+  "settings.disconnect": "Disconnetti",
+  "settings.disconnect-desc": "Il token, i progetti e le etichette nella cache verranno rimossi da questo dispositivo.",
+  "settings.disconnect-btn": "Disconnetti",
+  "settings.default-project": "Progetto predefinito",
+  "settings.default-project-desc": "Progetto per le attivit\xE0 create senza filtro di progetto (vuoto = Inbox)",
+  "settings.server-url": "Indirizzo del server",
+  "settings.server-url-desc": "Il tuo server OpenTodo (es. todo.example.com)",
+  "settings.api-token": "Token API",
+  "settings.api-token-desc": "Token di accesso completo da Impostazioni \u2192 Integrazioni \u2192 Token API",
+  "settings.connect": "Connessione",
+  "settings.connect-desc": "Testare la connessione e avviare la sincronizzazione",
+  "settings.connect-btn": "Connetti"
+};
+var templates5 = {
+  "show-more": (n) => `Mostra di pi\xF9 (${n})`,
+  "parse-error": {
+    "expected-name": "Nome previsto",
+    "unterminated-quote": "Virgolette non chiuse",
+    "unexpected-text": (pos) => `Testo imprevisto alla posizione ${pos}`,
+    "expected-closing-paren": "Parentesi di chiusura prevista",
+    "invalid-energy": (val) => `Livello di energia non valido: ${val} (deep, medium o low)`,
+    "unknown-term": (pos) => `Termine sconosciuto alla posizione ${pos}`,
+    "expected-date": (pos) => `Valore di data previsto alla posizione ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} attivit\xE0`;
+    if (done > 0) s += ` \xB7 ${done} completat${done !== 1 ? "e" : "a"}`;
+    return s;
+  },
+  "render-error": (msg) => `Errore di rendering: ${msg}`,
+  "filter-error": (msg) => `Errore di filtro: ${msg}`,
+  "task-created": (title) => `Attivit\xE0 creata: ${title}`,
+  "create-failed": (msg) => `Creazione fallita: ${msg}`,
+  "update-failed": (msg) => `Aggiornamento non riuscito: ${msg}`,
+  "delete-confirm": (title) => `Eliminare "${title}"?`,
+  "connect-failed": (msg) => `Connessione fallita: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: connessione fallita \u2014 ${msg}`,
+  "load-error": (msg) => `Impossibile caricare le attivit\xE0: ${msg}`,
+  "connected": (version) => `Connesso a OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Connesso a ${url} come ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/nl.ts
+var strings6 = {
+  "loading": "Laden\u2026",
+  "empty": "Geen taken komen overeen met dit filter.",
+  "retry": "Opnieuw proberen",
+  "refresh": "Vernieuwen",
+  "edit-title": "Titel bewerken",
+  "delete-task": "Taak verwijderen",
+  "add-subtask": "Subtaak toevoegen\u2026",
+  "due-today": "Vandaag",
+  "due-tomorrow": "Morgen",
+  "due-next-week": "Over een week",
+  "clear-due": "Datum wissen",
+  "priority": "Prioriteit",
+  "subtask-created": "Subtaak aangemaakt",
+  "task-deleted": "Taak verwijderd",
+  "title-saved": "Titel bijgewerkt",
+  "add-task": "Taak toevoegen\u2026",
+  "settings.connected": "Verbonden",
+  "settings.disconnect": "Verbinding verbreken",
+  "settings.disconnect-desc": "Het token, projecten en labels in de cache worden van dit apparaat verwijderd.",
+  "settings.disconnect-btn": "Verbreken",
+  "settings.default-project": "Standaardproject",
+  "settings.default-project-desc": "Project voor taken zonder projectfilter (leeg = Inbox)",
+  "settings.server-url": "Serveradres",
+  "settings.server-url-desc": "Uw OpenTodo-server (bijv. todo.example.com)",
+  "settings.api-token": "API-token",
+  "settings.api-token-desc": "Volledige-toegangstoken uit Instellingen \u2192 Integraties \u2192 API-tokens",
+  "settings.connect": "Verbinding",
+  "settings.connect-desc": "Verbinding testen en synchronisatie starten",
+  "settings.connect-btn": "Verbinden"
+};
+var templates6 = {
+  "show-more": (n) => `Meer tonen (${n})`,
+  "parse-error": {
+    "expected-name": "Naam verwacht",
+    "unterminated-quote": "Aangehaalden naam niet afgesloten",
+    "unexpected-text": (pos) => `Onverwachte tekst op positie ${pos}`,
+    "expected-closing-paren": "Sluitend haakje verwacht",
+    "invalid-energy": (val) => `Ongeldig energieniveau: ${val} (deep, medium of low)`,
+    "unknown-term": (pos) => `Onbekende term op positie ${pos}`,
+    "expected-date": (pos) => `Datumwaarde verwacht op positie ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} ta${open !== 1 ? "ken" : "ak"}`;
+    if (done > 0) s += ` \xB7 ${done} voltooid`;
+    return s;
+  },
+  "render-error": (msg) => `Weergavefout: ${msg}`,
+  "filter-error": (msg) => `Filterfout: ${msg}`,
+  "task-created": (title) => `Taak aangemaakt: ${title}`,
+  "create-failed": (msg) => `Aanmaken mislukt: ${msg}`,
+  "update-failed": (msg) => `Bijwerken mislukt: ${msg}`,
+  "delete-confirm": (title) => `"${title}" verwijderen?`,
+  "connect-failed": (msg) => `Verbinding mislukt: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: verbinding mislukt \u2014 ${msg}`,
+  "load-error": (msg) => `Kon taken niet laden: ${msg}`,
+  "connected": (version) => `Verbonden met OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Verbonden met ${url} als ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/pl.ts
+var strings7 = {
+  "loading": "\u0141adowanie\u2026",
+  "empty": "\u017Badne zadanie nie pasuje do tego filtra.",
+  "retry": "Spr\xF3buj ponownie",
+  "refresh": "Od\u015Bwie\u017C",
+  "edit-title": "Edytuj tytu\u0142",
+  "delete-task": "Usu\u0144 zadanie",
+  "add-subtask": "Dodaj podzadanie\u2026",
+  "due-today": "Na dzi\u015B",
+  "due-tomorrow": "Na jutro",
+  "due-next-week": "Za tydzie\u0144",
+  "clear-due": "Usu\u0144 dat\u0119",
+  "priority": "Priorytet",
+  "subtask-created": "Podzadanie utworzone",
+  "task-deleted": "Zadanie usuni\u0119te",
+  "title-saved": "Tytu\u0142 zaktualizowany",
+  "add-task": "Dodaj zadanie\u2026",
+  "settings.connected": "Po\u0142\u0105czono",
+  "settings.disconnect": "Roz\u0142\u0105cz",
+  "settings.disconnect-desc": "Token, zapisane projekty i etykiety zostan\u0105 usuni\u0119te z tego urz\u0105dzenia.",
+  "settings.disconnect-btn": "Roz\u0142\u0105cz",
+  "settings.default-project": "Domy\u015Blny projekt",
+  "settings.default-project-desc": "Projekt dla zada\u0144 tworzonych bez filtra projektu (puste = Inbox)",
+  "settings.server-url": "Adres serwera",
+  "settings.server-url-desc": "Tw\xF3j serwer OpenTodo (np. todo.example.com)",
+  "settings.api-token": "Token API",
+  "settings.api-token-desc": "Token pe\u0142nego dost\u0119pu z Ustawienia \u2192 Integracje \u2192 Tokeny API",
+  "settings.connect": "Po\u0142\u0105czenie",
+  "settings.connect-desc": "Przetestuj po\u0142\u0105czenie i rozpocznij synchronizacj\u0119",
+  "settings.connect-btn": "Po\u0142\u0105cz"
+};
+var templates7 = {
+  "show-more": (n) => `Poka\u017C wi\u0119cej (${n})`,
+  "parse-error": {
+    "expected-name": "Oczekiwano nazwy",
+    "unterminated-quote": "Niedomkni\u0119ty cudzys\u0142\xF3w",
+    "unexpected-text": (pos) => `Nieoczekiwany tekst na pozycji ${pos}`,
+    "expected-closing-paren": "Oczekiwano zamykaj\u0105cego nawiasu",
+    "invalid-energy": (val) => `Nieprawid\u0142owy poziom energii: ${val} (deep, medium lub low)`,
+    "unknown-term": (pos) => `Nieznany termin na pozycji ${pos}`,
+    "expected-date": (pos) => `Oczekiwano warto\u015Bci daty na pozycji ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} zadani${open === 1 ? "e" : "a"}`;
+    if (done > 0) s += ` \xB7 ${done} uko\u0144czon${done === 1 ? "e" : "ych"}`;
+    return s;
+  },
+  "render-error": (msg) => `B\u0142\u0105d renderowania: ${msg}`,
+  "filter-error": (msg) => `B\u0142\u0105d filtra: ${msg}`,
+  "task-created": (title) => `Zadanie utworzone: ${title}`,
+  "create-failed": (msg) => `Tworzenie nie powiod\u0142o si\u0119: ${msg}`,
+  "update-failed": (msg) => `Aktualizacja nie powiod\u0142a si\u0119: ${msg}`,
+  "delete-confirm": (title) => `Usun\u0105\u0107 "${title}"?`,
+  "connect-failed": (msg) => `Po\u0142\u0105czenie nie powiod\u0142o si\u0119: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: po\u0142\u0105czenie nie powiod\u0142o si\u0119 \u2014 ${msg}`,
+  "load-error": (msg) => `Nie uda\u0142o si\u0119 za\u0142adowa\u0107 zada\u0144: ${msg}`,
+  "connected": (version) => `Po\u0142\u0105czono z OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Po\u0142\u0105czono z ${url} jako ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/pt.ts
+var strings8 = {
+  "loading": "Carregando\u2026",
+  "empty": "Nenhuma tarefa corresponde a este filtro.",
+  "retry": "Tentar novamente",
+  "refresh": "Atualizar",
+  "edit-title": "Editar t\xEDtulo",
+  "delete-task": "Excluir tarefa",
+  "add-subtask": "Adicionar subtarefa\u2026",
+  "due-today": "Para hoje",
+  "due-tomorrow": "Para amanh\xE3",
+  "due-next-week": "Em uma semana",
+  "clear-due": "Remover data",
+  "priority": "Prioridade",
+  "subtask-created": "Subtarefa criada",
+  "task-deleted": "Tarefa exclu\xEDda",
+  "title-saved": "T\xEDtulo atualizado",
+  "add-task": "Adicionar tarefa\u2026",
+  "settings.connected": "Conectado",
+  "settings.disconnect": "Desconectar",
+  "settings.disconnect-desc": "O token, projetos e etiquetas em cache ser\xE3o removidos deste dispositivo.",
+  "settings.disconnect-btn": "Desconectar",
+  "settings.default-project": "Projeto padr\xE3o",
+  "settings.default-project-desc": "Projeto para tarefas criadas sem filtro de projeto (vazio = Inbox)",
+  "settings.server-url": "Endere\xE7o do servidor",
+  "settings.server-url-desc": "Seu servidor OpenTodo (ex. todo.example.com)",
+  "settings.api-token": "Token API",
+  "settings.api-token-desc": "Token de acesso completo em Configura\xE7\xF5es \u2192 Integra\xE7\xF5es \u2192 Tokens API",
+  "settings.connect": "Conex\xE3o",
+  "settings.connect-desc": "Testar a conex\xE3o e iniciar a sincroniza\xE7\xE3o",
+  "settings.connect-btn": "Conectar"
+};
+var templates8 = {
+  "show-more": (n) => `Ver mais (${n})`,
+  "parse-error": {
+    "expected-name": "Nome esperado",
+    "unterminated-quote": "Aspas n\xE3o fechadas",
+    "unexpected-text": (pos) => `Texto inesperado na posi\xE7\xE3o ${pos}`,
+    "expected-closing-paren": "Par\xEAntese de fecho esperado",
+    "invalid-energy": (val) => `N\xEDvel de energia inv\xE1lido: ${val} (deep, medium ou low)`,
+    "unknown-term": (pos) => `Termo desconhecido na posi\xE7\xE3o ${pos}`,
+    "expected-date": (pos) => `Valor de data esperado na posi\xE7\xE3o ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} tarefa${open !== 1 ? "s" : ""}`;
+    if (done > 0) s += ` \xB7 ${done} conclu\xEDda${done !== 1 ? "s" : ""}`;
+    return s;
+  },
+  "render-error": (msg) => `Erro de renderiza\xE7\xE3o: ${msg}`,
+  "filter-error": (msg) => `Erro de filtro: ${msg}`,
+  "task-created": (title) => `Tarefa criada: ${title}`,
+  "create-failed": (msg) => `Falha ao criar: ${msg}`,
+  "update-failed": (msg) => `Falha ao atualizar: ${msg}`,
+  "delete-confirm": (title) => `Excluir "${title}"?`,
+  "connect-failed": (msg) => `Falha na conex\xE3o: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: falha na conex\xE3o \u2014 ${msg}`,
+  "load-error": (msg) => `N\xE3o foi poss\xEDvel carregar as tarefas: ${msg}`,
+  "connected": (version) => `Conectado ao OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/tr.ts
+var strings9 = {
+  "loading": "Y\xFCkleniyor\u2026",
+  "empty": "Bu filtreyle e\u015Fle\u015Fen g\xF6rev yok.",
+  "retry": "Tekrar dene",
+  "refresh": "Yenile",
+  "edit-title": "Ba\u015Fl\u0131\u011F\u0131 d\xFCzenle",
+  "delete-task": "G\xF6revi sil",
+  "add-subtask": "Alt g\xF6rev ekle\u2026",
+  "due-today": "Bug\xFCne",
+  "due-tomorrow": "Yar\u0131na",
+  "due-next-week": "Bir hafta sonra",
+  "clear-due": "Tarihi kald\u0131r",
+  "priority": "\xD6ncelik",
+  "subtask-created": "Alt g\xF6rev olu\u015Fturuldu",
+  "task-deleted": "G\xF6rev silindi",
+  "title-saved": "Ba\u015Fl\u0131k g\xFCncellendi",
+  "add-task": "G\xF6rev ekle\u2026",
+  "settings.connected": "Ba\u011Fland\u0131",
+  "settings.disconnect": "Ba\u011Flant\u0131y\u0131 kes",
+  "settings.disconnect-desc": "Token, \xF6nbelle\u011Fe al\u0131nm\u0131\u015F projeler ve etiketler bu cihazdan kald\u0131r\u0131lacak.",
+  "settings.disconnect-btn": "Ba\u011Flant\u0131y\u0131 kes",
+  "settings.default-project": "Varsay\u0131lan proje",
+  "settings.default-project-desc": "Proje filtresi olmadan olu\u015Fturulan g\xF6revler i\xE7in proje (bo\u015F = Inbox)",
+  "settings.server-url": "Sunucu adresi",
+  "settings.server-url-desc": "OpenTodo sunucunuz (\xF6r. todo.example.com)",
+  "settings.api-token": "API anahtar\u0131",
+  "settings.api-token-desc": "Ayarlar \u2192 Entegrasyonlar \u2192 API anahtarlar\u0131'ndan tam eri\u015Fim anahtar\u0131",
+  "settings.connect": "Ba\u011Flant\u0131",
+  "settings.connect-desc": "Ba\u011Flant\u0131y\u0131 test et ve senkronizasyonu ba\u015Flat",
+  "settings.connect-btn": "Ba\u011Flan"
+};
+var templates9 = {
+  "show-more": (n) => `Daha fazla g\xF6ster (${n})`,
+  "parse-error": {
+    "expected-name": "\u0130sim bekleniyor",
+    "unterminated-quote": "Kapat\u0131lmam\u0131\u015F t\u0131rnak i\u015Fareti",
+    "unexpected-text": (pos) => `${pos} konumunda beklenmeyen metin`,
+    "expected-closing-paren": "Kapanan parantez bekleniyor",
+    "invalid-energy": (val) => `Ge\xE7ersiz enerji d\xFCzeyi: ${val} (deep, medium veya low)`,
+    "unknown-term": (pos) => `${pos} konumunda bilinmeyen terim`,
+    "expected-date": (pos) => `${pos} konumunda tarih de\u011Feri bekleniyor`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} g\xF6rev`;
+    if (done > 0) s += ` \xB7 ${done} tamamland\u0131`;
+    return s;
+  },
+  "render-error": (msg) => `G\xF6r\xFCnt\xFCleme hatas\u0131: ${msg}`,
+  "filter-error": (msg) => `Filtre hatas\u0131: ${msg}`,
+  "task-created": (title) => `G\xF6rev olu\u015Fturuldu: ${title}`,
+  "create-failed": (msg) => `Olu\u015Fturma ba\u015Far\u0131s\u0131z: ${msg}`,
+  "update-failed": (msg) => `G\xFCncelleme ba\u015Far\u0131s\u0131z: ${msg}`,
+  "delete-confirm": (title) => `"${title}" silinsin mi?`,
+  "connect-failed": (msg) => `Ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z \u2014 ${msg}`,
+  "load-error": (msg) => `G\xF6revler y\xFCklenemedi: ${msg}`,
+  "connected": (version) => `OpenTodo ${version} ile ba\u011Fland\u0131`,
+  "settings.connected-desc": (url, user, version) => `${url} adresine ${user} olarak ba\u011Fland\u0131 \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/ru.ts
+var strings10 = {
+  "loading": "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
+  "empty": "\u041D\u0435\u0442 \u0437\u0430\u0434\u0430\u0447, \u0441\u043E\u043E\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0445 \u044D\u0442\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443.",
+  "retry": "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
+  "refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
+  "edit-title": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435",
+  "delete-task": "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
+  "add-subtask": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0443\u2026",
+  "due-today": "\u041D\u0430 \u0441\u0435\u0433\u043E\u0434\u043D\u044F",
+  "due-tomorrow": "\u041D\u0430 \u0437\u0430\u0432\u0442\u0440\u0430",
+  "due-next-week": "\u0427\u0435\u0440\u0435\u0437 \u043D\u0435\u0434\u0435\u043B\u044E",
+  "clear-due": "\u0423\u0431\u0440\u0430\u0442\u044C \u0434\u0430\u0442\u0443",
+  "priority": "\u041F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
+  "subtask-created": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430",
+  "task-deleted": "\u0417\u0430\u0434\u0430\u0447\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0430",
+  "title-saved": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u043E",
+  "add-task": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\u2026",
+  "settings.connected": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
+  "settings.disconnect": "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F",
+  "settings.disconnect-desc": "\u0422\u043E\u043A\u0435\u043D, \u043A\u044D\u0448\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u044B \u0438 \u043C\u0435\u0442\u043A\u0438 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B \u0441 \u044D\u0442\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430.",
+  "settings.disconnect-btn": "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
+  "settings.default-project": "\u041F\u0440\u043E\u0435\u043A\u0442 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
+  "settings.default-project-desc": "\u041F\u0440\u043E\u0435\u043A\u0442 \u0434\u043B\u044F \u0437\u0430\u0434\u0430\u0447, \u0441\u043E\u0437\u0434\u0430\u043D\u043D\u044B\u0445 \u0431\u0435\u0437 \u0444\u0438\u043B\u044C\u0442\u0440\u0430 \u043F\u0440\u043E\u0435\u043A\u0442\u0430 (\u043F\u0443\u0441\u0442\u043E = Inbox)",
+  "settings.server-url": "\u0410\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430",
+  "settings.server-url-desc": "\u0412\u0430\u0448 \u0441\u0435\u0440\u0432\u0435\u0440 OpenTodo (\u043D\u0430\u043F\u0440. todo.example.com)",
+  "settings.api-token": "API-\u0442\u043E\u043A\u0435\u043D",
+  "settings.api-token-desc": "\u0422\u043E\u043A\u0435\u043D \u043F\u043E\u043B\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430 \u0438\u0437 \u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u2192 \u0418\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0438\u0438 \u2192 API-\u0442\u043E\u043A\u0435\u043D\u044B",
+  "settings.connect": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435",
+  "settings.connect-desc": "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044E",
+  "settings.connect-btn": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C"
+};
+var templates10 = {
+  "show-more": (n) => `\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451 (${n})`,
+  "parse-error": {
+    "expected-name": "\u041E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u043C\u044F",
+    "unterminated-quote": "\u041D\u0435\u0437\u0430\u043A\u0440\u044B\u0442\u044B\u0435 \u043A\u0430\u0432\u044B\u0447\u043A\u0438",
+    "unexpected-text": (pos) => `\u041D\u0435\u043E\u0436\u0438\u0434\u0430\u043D\u043D\u044B\u0439 \u0442\u0435\u043A\u0441\u0442 \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`,
+    "expected-closing-paren": "\u041E\u0436\u0438\u0434\u0430\u043B\u0430\u0441\u044C \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u044E\u0449\u0430\u044F \u0441\u043A\u043E\u0431\u043A\u0430",
+    "invalid-energy": (val) => `\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u0443\u0440\u043E\u0432\u0435\u043D\u044C \u044D\u043D\u0435\u0440\u0433\u0438\u0438: ${val} (deep, medium \u0438\u043B\u0438 low)`,
+    "unknown-term": (pos) => `\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0442\u0435\u0440\u043C\u0438\u043D \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`,
+    "expected-date": (pos) => `\u041E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435 \u0434\u0430\u0442\u044B \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s;
+    const o10 = open % 10, o100 = open % 100;
+    if (o10 === 1 && o100 !== 11) s = `${open} \u0437\u0430\u0434\u0430\u0447\u0430`;
+    else if (o10 >= 2 && o10 <= 4 && (o100 < 12 || o100 > 14)) s = `${open} \u0437\u0430\u0434\u0430\u0447\u0438`;
+    else s = `${open} \u0437\u0430\u0434\u0430\u0447`;
+    if (done > 0) {
+      const d10 = done % 10, d100 = done % 100;
+      if (d10 === 1 && d100 !== 11) s += ` \xB7 ${done} \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430`;
+      else if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) s += ` \xB7 ${done} \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u044B`;
+      else s += ` \xB7 ${done} \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E`;
+    }
+    return s;
+  },
+  "render-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F: ${msg}`,
+  "filter-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u0444\u0438\u043B\u044C\u0442\u0440\u0430: ${msg}`,
+  "task-created": (title) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430: ${title}`,
+  "create-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C: ${msg}`,
+  "update-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C: ${msg}`,
+  "delete-confirm": (title) => `\u0423\u0434\u0430\u043B\u0438\u0442\u044C \xAB${title}\xBB?`,
+  "connect-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u2014 ${msg}`,
+  "load-error": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438: ${msg}`,
+  "connected": (version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A ${url} \u043A\u0430\u043A ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/ro.ts
+var strings11 = {
+  "loading": "Se \xEEncarc\u0103\u2026",
+  "empty": "Nicio sarcin\u0103 nu corespunde acestui filtru.",
+  "retry": "Re\xEEncearc\u0103",
+  "refresh": "Re\xEEmprosp\u0103tare",
+  "edit-title": "Modific\u0103 titlul",
+  "delete-task": "\u0218terge sarcina",
+  "add-subtask": "Adaug\u0103 o subsarcin\u0103\u2026",
+  "due-today": "Pentru azi",
+  "due-tomorrow": "Pentru m\xE2ine",
+  "due-next-week": "\xCEntr-o s\u0103pt\u0103m\xE2n\u0103",
+  "clear-due": "Elimin\u0103 data",
+  "priority": "Prioritate",
+  "subtask-created": "Subsarcin\u0103 creat\u0103",
+  "task-deleted": "Sarcin\u0103 \u0219tears\u0103",
+  "title-saved": "Titlu actualizat",
+  "add-task": "Adaug\u0103 o sarcin\u0103\u2026",
+  "settings.connected": "Conectat",
+  "settings.disconnect": "Deconectare",
+  "settings.disconnect-desc": "Tokenul, proiectele \u0219i etichetele din cache vor fi \u0219terse de pe acest dispozitiv.",
+  "settings.disconnect-btn": "Deconecteaz\u0103",
+  "settings.default-project": "Proiect implicit",
+  "settings.default-project-desc": "Proiect pentru sarcinile create f\u0103r\u0103 filtru de proiect (gol = Inbox)",
+  "settings.server-url": "Adresa serverului",
+  "settings.server-url-desc": "Serverul dumneavoastr\u0103 OpenTodo (ex. todo.example.com)",
+  "settings.api-token": "Token API",
+  "settings.api-token-desc": "Token de acces complet din Set\u0103ri \u2192 Integr\u0103ri \u2192 Tokenuri API",
+  "settings.connect": "Conectare",
+  "settings.connect-desc": "Testeaz\u0103 conexiunea \u0219i porne\u0219te sincronizarea",
+  "settings.connect-btn": "Conecteaz\u0103"
+};
+var templates11 = {
+  "show-more": (n) => `Arat\u0103 mai multe (${n})`,
+  "parse-error": {
+    "expected-name": "Nume a\u0219teptat",
+    "unterminated-quote": "Ghilimele \xEEnchise gre\u0219it",
+    "unexpected-text": (pos) => `Text nea\u0219teptat la pozi\u021Bia ${pos}`,
+    "expected-closing-paren": "Parantez\u0103 de \xEEnchidere a\u0219teptat\u0103",
+    "invalid-energy": (val) => `Nivel de energie invalid: ${val} (deep, medium sau low)`,
+    "unknown-term": (pos) => `Termen necunoscut la pozi\u021Bia ${pos}`,
+    "expected-date": (pos) => `Valoare de dat\u0103 a\u0219teptat\u0103 la pozi\u021Bia ${pos}`
+  },
+  "task-count": (open, done) => {
+    let s;
+    if (open === 1) s = `${open} sarcin\u0103`;
+    else if (open === 0 || open % 100 > 1 && open % 100 < 20) s = `${open} sarcini`;
+    else s = `${open} de sarcini`;
+    if (done > 0) {
+      if (done === 1) s += ` \xB7 ${done} finalizat\u0103`;
+      else s += ` \xB7 ${done} finalizate`;
+    }
+    return s;
+  },
+  "render-error": (msg) => `Eroare de afi\u0219are: ${msg}`,
+  "filter-error": (msg) => `Eroare de filtru: ${msg}`,
+  "task-created": (title) => `Sarcin\u0103 creat\u0103: ${title}`,
+  "create-failed": (msg) => `Creare e\u0219uat\u0103: ${msg}`,
+  "update-failed": (msg) => `Actualizare e\u0219uat\u0103: ${msg}`,
+  "delete-confirm": (title) => `\u0218tergi "${title}"?`,
+  "connect-failed": (msg) => `Conexiune e\u0219uat\u0103: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune e\u0219uat\u0103 \u2014 ${msg}`,
+  "load-error": (msg) => `Nu s-au putut \xEEnc\u0103rca sarcinile: ${msg}`,
+  "connected": (version) => `Conectat la OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `Conectat la ${url} ca ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/ja.ts
+var strings12 = {
+  "loading": "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
+  "empty": "\u3053\u306E\u30D5\u30A3\u30EB\u30BF\u30FC\u306B\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  "retry": "\u518D\u8A66\u884C",
+  "refresh": "\u66F4\u65B0",
+  "edit-title": "\u30BF\u30A4\u30C8\u30EB\u3092\u7DE8\u96C6",
+  "delete-task": "\u30BF\u30B9\u30AF\u3092\u524A\u9664",
+  "add-subtask": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u2026",
+  "due-today": "\u4ECA\u65E5\u306B",
+  "due-tomorrow": "\u660E\u65E5\u306B",
+  "due-next-week": "1\u9031\u9593\u5F8C",
+  "clear-due": "\u65E5\u4ED8\u3092\u524A\u9664",
+  "priority": "\u512A\u5148\u5EA6",
+  "subtask-created": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F",
+  "task-deleted": "\u30BF\u30B9\u30AF\u3092\u524A\u9664\u3057\u307E\u3057\u305F",
+  "title-saved": "\u30BF\u30A4\u30C8\u30EB\u3092\u66F4\u65B0\u3057\u307E\u3057\u305F",
+  "add-task": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u2026",
+  "settings.connected": "\u63A5\u7D9A\u6E08\u307F",
+  "settings.disconnect": "\u5207\u65AD",
+  "settings.disconnect-desc": "\u30C8\u30FC\u30AF\u30F3\u3001\u30AD\u30E3\u30C3\u30B7\u30E5\u3055\u308C\u305F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3068\u30E9\u30D9\u30EB\u304C\u3053\u306E\u30C7\u30D0\u30A4\u30B9\u304B\u3089\u524A\u9664\u3055\u308C\u307E\u3059\u3002",
+  "settings.disconnect-btn": "\u5207\u65AD\u3059\u308B",
+  "settings.default-project": "\u30C7\u30D5\u30A9\u30EB\u30C8\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8",
+  "settings.default-project-desc": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30D5\u30A3\u30EB\u30BF\u30FC\u306A\u3057\u3067\u4F5C\u6210\u3055\u308C\u305F\u30BF\u30B9\u30AF\u7528\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\uFF08\u7A7A = Inbox\uFF09",
+  "settings.server-url": "\u30B5\u30FC\u30D0\u30FC\u30A2\u30C9\u30EC\u30B9",
+  "settings.server-url-desc": "OpenTodo\u30B5\u30FC\u30D0\u30FC\uFF08\u4F8B\uFF1Atodo.example.com\uFF09",
+  "settings.api-token": "API\u30C8\u30FC\u30AF\u30F3",
+  "settings.api-token-desc": "\u8A2D\u5B9A \u2192 \u9023\u643A \u2192 API\u30C8\u30FC\u30AF\u30F3\u304B\u3089\u30D5\u30EB\u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3\u3092\u53D6\u5F97",
+  "settings.connect": "\u63A5\u7D9A",
+  "settings.connect-desc": "\u63A5\u7D9A\u3092\u30C6\u30B9\u30C8\u3057\u3066\u540C\u671F\u3092\u958B\u59CB\u3059\u308B",
+  "settings.connect-btn": "\u63A5\u7D9A\u3059\u308B"
+};
+var templates12 = {
+  "show-more": (n) => `\u3055\u3089\u306B\u8868\u793A\uFF08${n}\uFF09`,
+  "parse-error": {
+    "expected-name": "\u540D\u524D\u304C\u5FC5\u8981\u3067\u3059",
+    "unterminated-quote": "\u5F15\u7528\u7B26\u304C\u9589\u3058\u3089\u308C\u3066\u3044\u307E\u305B\u3093",
+    "unexpected-text": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u4E88\u671F\u3057\u306A\u3044\u30C6\u30AD\u30B9\u30C8`,
+    "expected-closing-paren": "\u9589\u3058\u62EC\u5F27\u304C\u5FC5\u8981\u3067\u3059",
+    "invalid-energy": (val) => `\u7121\u52B9\u306A\u30A8\u30CD\u30EB\u30AE\u30FC\u30EC\u30D9\u30EB: ${val}\uFF08deep\u3001medium\u3001low\uFF09`,
+    "unknown-term": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u4E0D\u660E\u306A\u7528\u8A9E`,
+    "expected-date": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u65E5\u4ED8\u304C\u5FC5\u8981\u3067\u3059`
+  },
+  "task-count": (open, done) => {
+    let s = `${open}\u4EF6\u306E\u30BF\u30B9\u30AF`;
+    if (done > 0) s += ` \xB7 ${done}\u4EF6\u5B8C\u4E86`;
+    return s;
+  },
+  "render-error": (msg) => `\u8868\u793A\u30A8\u30E9\u30FC\uFF1A${msg}`,
+  "filter-error": (msg) => `\u30D5\u30A3\u30EB\u30BF\u30FC\u30A8\u30E9\u30FC\uFF1A${msg}`,
+  "task-created": (title) => `\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${title}`,
+  "create-failed": (msg) => `\u4F5C\u6210\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
+  "update-failed": (msg) => `\u66F4\u65B0\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
+  "delete-confirm": (title) => `\u300C${title}\u300D\u3092\u524A\u9664\u3057\u307E\u3059\u304B\uFF1F`,
+  "connect-failed": (msg) => `\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F \u2014 ${msg}`,
+  "load-error": (msg) => `\u30BF\u30B9\u30AF\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${msg}`,
+  "connected": (version) => `OpenTodo ${version} \u306B\u63A5\u7D9A\u3057\u307E\u3057\u305F`,
+  "settings.connected-desc": (url, user, version) => `${url} \u306B ${user} \u3068\u3057\u3066\u63A5\u7D9A\u6E08\u307F \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/zh-TW.ts
+var strings13 = {
+  "loading": "\u8F09\u5165\u4E2D\u2026",
+  "empty": "\u6C92\u6709\u7B26\u5408\u6B64\u7BE9\u9078\u689D\u4EF6\u7684\u4EFB\u52D9\u3002",
+  "retry": "\u91CD\u8A66",
+  "refresh": "\u91CD\u65B0\u6574\u7406",
+  "edit-title": "\u7DE8\u8F2F\u6A19\u984C",
+  "delete-task": "\u522A\u9664\u4EFB\u52D9",
+  "add-subtask": "\u65B0\u589E\u5B50\u4EFB\u52D9\u2026",
+  "due-today": "\u8A2D\u70BA\u4ECA\u5929",
+  "due-tomorrow": "\u8A2D\u70BA\u660E\u5929",
+  "due-next-week": "\u4E00\u9031\u5F8C",
+  "clear-due": "\u79FB\u9664\u65E5\u671F",
+  "priority": "\u512A\u5148\u9806\u5E8F",
+  "subtask-created": "\u5DF2\u5EFA\u7ACB\u5B50\u4EFB\u52D9",
+  "task-deleted": "\u5DF2\u522A\u9664\u4EFB\u52D9",
+  "title-saved": "\u5DF2\u66F4\u65B0\u6A19\u984C",
+  "add-task": "\u65B0\u589E\u4EFB\u52D9\u2026",
+  "settings.connected": "\u5DF2\u9023\u7DDA",
+  "settings.disconnect": "\u4E2D\u65B7\u9023\u7DDA",
+  "settings.disconnect-desc": "\u6B0A\u6756\u3001\u5FEB\u53D6\u7684\u5C08\u6848\u548C\u6A19\u7C64\u5C07\u5F9E\u6B64\u88DD\u7F6E\u4E2D\u79FB\u9664\u3002",
+  "settings.disconnect-btn": "\u4E2D\u65B7\u9023\u7DDA",
+  "settings.default-project": "\u9810\u8A2D\u5C08\u6848",
+  "settings.default-project-desc": "\u672A\u6307\u5B9A\u5C08\u6848\u7BE9\u9078\u6642\u5EFA\u7ACB\u4EFB\u52D9\u6240\u7528\u7684\u5C08\u6848\uFF08\u7A7A\u767D = Inbox\uFF09",
+  "settings.server-url": "\u4F3A\u670D\u5668\u4F4D\u5740",
+  "settings.server-url-desc": "\u60A8\u7684 OpenTodo \u4F3A\u670D\u5668\uFF08\u4F8B\u5982 todo.example.com\uFF09",
+  "settings.api-token": "API \u6B0A\u6756",
+  "settings.api-token-desc": "\u5F9E\u8A2D\u5B9A \u2192 \u6574\u5408 \u2192 API \u6B0A\u6756\u53D6\u5F97\u5B8C\u6574\u5B58\u53D6\u6B0A\u6756",
+  "settings.connect": "\u9023\u7DDA",
+  "settings.connect-desc": "\u6E2C\u8A66\u9023\u7DDA\u4E26\u958B\u59CB\u540C\u6B65",
+  "settings.connect-btn": "\u9023\u7DDA"
+};
+var templates13 = {
+  "show-more": (n) => `\u986F\u793A\u66F4\u591A\uFF08${n}\uFF09`,
+  "parse-error": {
+    "expected-name": "\u9810\u671F\u540D\u7A31",
+    "unterminated-quote": "\u5F15\u865F\u672A\u9589\u5408",
+    "unexpected-text": (pos) => `\u4F4D\u7F6E ${pos} \u6709\u975E\u9810\u671F\u7684\u6587\u5B57`,
+    "expected-closing-paren": "\u9810\u671F\u53F3\u62EC\u865F",
+    "invalid-energy": (val) => `\u7121\u6548\u7684\u7CBE\u529B\u7B49\u7D1A\uFF1A${val}\uFF08deep\u3001medium\u3001low\uFF09`,
+    "unknown-term": (pos) => `\u4F4D\u7F6E ${pos} \u6709\u672A\u77E5\u8A5E\u5F59`,
+    "expected-date": (pos) => `\u4F4D\u7F6E ${pos} \u9810\u671F\u65E5\u671F\u503C`
+  },
+  "task-count": (open, done) => {
+    let s = `${open} \u500B\u4EFB\u52D9`;
+    if (done > 0) s += ` \xB7 ${done} \u500B\u5DF2\u5B8C\u6210`;
+    return s;
+  },
+  "render-error": (msg) => `\u986F\u793A\u932F\u8AA4\uFF1A${msg}`,
+  "filter-error": (msg) => `\u7BE9\u9078\u932F\u8AA4\uFF1A${msg}`,
+  "task-created": (title) => `\u5DF2\u5EFA\u7ACB\u4EFB\u52D9\uFF1A${title}`,
+  "create-failed": (msg) => `\u5EFA\u7ACB\u5931\u6557\uFF1A${msg}`,
+  "update-failed": (msg) => `\u66F4\u65B0\u5931\u6557\uFF1A${msg}`,
+  "delete-confirm": (title) => `\u522A\u9664\u300C${title}\u300D\uFF1F`,
+  "connect-failed": (msg) => `\u9023\u7DDA\u5931\u6557\uFF1A${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u9023\u7DDA\u5931\u6557 \u2014 ${msg}`,
+  "load-error": (msg) => `\u7121\u6CD5\u8F09\u5165\u4EFB\u52D9\uFF1A${msg}`,
+  "connected": (version) => `\u5DF2\u9023\u7DDA\u81F3 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => `\u5DF2\u9023\u7DDA\u81F3 ${url}\uFF0C\u4F7F\u7528\u8005 ${user} \xB7 OpenTodo ${version}`
+};
+
+// src/i18n/index.ts
+var locales = {
+  fr: { strings, templates },
+  en: { strings: strings2, templates: templates2 },
+  de: { strings: strings3, templates: templates3 },
+  es: { strings: strings4, templates: templates4 },
+  it: { strings: strings5, templates: templates5 },
+  nl: { strings: strings6, templates: templates6 },
+  pl: { strings: strings7, templates: templates7 },
+  pt: { strings: strings8, templates: templates8 },
+  tr: { strings: strings9, templates: templates9 },
+  ru: { strings: strings10, templates: templates10 },
+  ro: { strings: strings11, templates: templates11 },
+  ja: { strings: strings12, templates: templates12 },
+  zh: { strings: strings13, templates: templates13 }
+};
+var loc = locales.en;
+function detectLang() {
+  try {
+    const stored = window.localStorage.getItem("language");
+    if (stored) return stored.slice(0, 2);
+  } catch {
+  }
+  return navigator.language.slice(0, 2);
+}
+function setLocale() {
+  const lang = detectLang();
+  loc = locales[lang] ?? locales.en;
+}
+function t(key) {
+  return loc.strings[key];
+}
+function tf(key) {
+  return loc.templates[key];
+}
+function tp(key) {
+  return loc.templates["parse-error"][key];
 }
 
 // src/filter/parser.ts
@@ -767,7 +1656,7 @@ var TokenStream = class {
       this.pos++;
     }
     if (this.pos === start) {
-      throw new ParseError("Expected a name", this.pos + 1);
+      throw new ParseError(tp("expected-name"), this.pos + 1);
     }
     return this.input.substring(start, this.pos);
   }
@@ -787,7 +1676,7 @@ var TokenStream = class {
     }
     const result = this.input.substring(start, this.pos).trim();
     if (!result) {
-      throw new ParseError("Expected a name", this.pos + 1);
+      throw new ParseError(tp("expected-name"), this.pos + 1);
     }
     return result;
   }
@@ -810,7 +1699,7 @@ var TokenStream = class {
         this.pos++;
       }
     }
-    throw new ParseError("Unterminated quoted name", this.pos + 1);
+    throw new ParseError(tp("unterminated-quote"), this.pos + 1);
   }
   atEnd() {
     this.skipWhitespace();
@@ -824,7 +1713,7 @@ function parseFilter(input) {
   const stream = new TokenStream(input.trim());
   const node = parseOr(stream);
   if (!stream.atEnd()) {
-    throw new ParseError(`Unexpected text at position ${stream.pos + 1}`, stream.pos + 1);
+    throw new ParseError(tp("unexpected-text")(stream.pos + 1), stream.pos + 1);
   }
   return node;
 }
@@ -852,7 +1741,7 @@ function parseUnary(s) {
   if (s.match("(")) {
     const node = parseOr(s);
     if (!s.match(")")) {
-      throw new ParseError("Expected closing parenthesis", s.pos + 1);
+      throw new ParseError(tp("expected-closing-paren"), s.pos + 1);
     }
     return node;
   }
@@ -902,7 +1791,7 @@ function parseAtom(s) {
     if (val === "deep" || val === "medium" || val === "low") {
       return { type: "energy", value: val };
     }
-    throw new ParseError(`Invalid energy value: ${val}`, s.pos + 1);
+    throw new ParseError(tp("invalid-energy")(val), s.pos + 1);
   }
   if (s.match("section:")) {
     const name = s.readMultiWordName();
@@ -925,7 +1814,7 @@ function parseAtom(s) {
       return { type: "priority", value: i };
     }
   }
-  throw new ParseError(`Unknown term at position ${s.pos + 1}`, s.pos + 1);
+  throw new ParseError(tp("unknown-term")(s.pos + 1), s.pos + 1);
 }
 function tryReadOp(s) {
   s.skipWhitespace();
@@ -1007,7 +1896,7 @@ function readDateValue(s) {
     s.pos += monthMatch[1].length;
     return { kind: "period", name: monthMatch[1] };
   }
-  throw new ParseError(`Expected a date value at position ${s.pos + 1}`, s.pos + 1);
+  throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
 }
 function readNumber(s) {
   s.skipWhitespace();
@@ -1492,577 +2381,6 @@ function parseQuickAdd(input, engine) {
   return result;
 }
 
-// src/i18n/fr.ts
-var strings = {
-  "loading": "Chargement\u2026",
-  "empty": "Aucune t\xE2che ne correspond \xE0 ce filtre.",
-  "retry": "R\xE9essayer",
-  "refresh": "Rafra\xEEchir",
-  "add-task": "Ajouter une t\xE2che\u2026",
-  "settings.connected": "Connect\xE9",
-  "settings.disconnect": "D\xE9connexion",
-  "settings.disconnect-desc": "Le jeton, les projets et \xE9tiquettes en cache seront supprim\xE9s de cet appareil.",
-  "settings.disconnect-btn": "D\xE9connecter",
-  "settings.default-project": "Projet par d\xE9faut",
-  "settings.default-project-desc": "Projet pour les t\xE2ches cr\xE9\xE9es sans filtre de projet (vide = Inbox)",
-  "settings.server-url": "Adresse du serveur",
-  "settings.server-url-desc": "Votre serveur OpenTodo (ex. todo.example.com)",
-  "settings.api-token": "Jeton API",
-  "settings.api-token-desc": "Jeton d'acc\xE8s complet depuis R\xE9glages \u2192 Int\xE9grations \u2192 Jetons API",
-  "settings.connect": "Connexion",
-  "settings.connect-desc": "Tester la connexion et lancer la synchronisation",
-  "settings.connect-btn": "Connecter"
-};
-var templates = {
-  "show-more": (n) => `Voir plus (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} t\xE2che${open !== 1 ? "s" : ""}`;
-    if (done > 0) s += ` \xB7 ${done} termin\xE9e${done !== 1 ? "s" : ""}`;
-    return s;
-  },
-  "render-error": (msg) => `Erreur de rendu : ${msg}`,
-  "filter-error": (msg) => `Erreur de filtre : ${msg}`,
-  "task-created": (title) => `T\xE2che cr\xE9\xE9e : ${title}`,
-  "create-failed": (msg) => `\xC9chec de cr\xE9ation : ${msg}`,
-  "update-failed": (msg) => `\xC9chec de mise \xE0 jour : ${msg}`,
-  "connect-failed": (msg) => `\xC9chec de connexion : ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes : \xE9chec de connexion \u2014 ${msg}`,
-  "load-error": (msg) => `Impossible de charger les t\xE2ches : ${msg}`,
-  "connected": (version) => `Connect\xE9 \xE0 OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connect\xE9 \xE0 ${url} en tant que ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/en.ts
-var strings2 = {
-  "loading": "Loading\u2026",
-  "empty": "No tasks match this filter.",
-  "retry": "Retry",
-  "refresh": "Refresh",
-  "add-task": "Add a task\u2026",
-  "settings.connected": "Connected",
-  "settings.disconnect": "Disconnect",
-  "settings.disconnect-desc": "The token, cached projects and labels will be removed from this device.",
-  "settings.disconnect-btn": "Disconnect",
-  "settings.default-project": "Default project",
-  "settings.default-project-desc": "Project for tasks created without a project filter (empty = Inbox)",
-  "settings.server-url": "Server address",
-  "settings.server-url-desc": "Your OpenTodo server (e.g. todo.example.com)",
-  "settings.api-token": "API token",
-  "settings.api-token-desc": "Full-access token from Settings \u2192 Integrations \u2192 API tokens",
-  "settings.connect": "Connection",
-  "settings.connect-desc": "Test the connection and start syncing",
-  "settings.connect-btn": "Connect"
-};
-var templates2 = {
-  "show-more": (n) => `Show more (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} task${open !== 1 ? "s" : ""}`;
-    if (done > 0) s += ` \xB7 ${done} done`;
-    return s;
-  },
-  "render-error": (msg) => `Render error: ${msg}`,
-  "filter-error": (msg) => `Filter error: ${msg}`,
-  "task-created": (title) => `Task created: ${title}`,
-  "create-failed": (msg) => `Creation failed: ${msg}`,
-  "update-failed": (msg) => `Update failed: ${msg}`,
-  "connect-failed": (msg) => `Connection failed: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: connection failed \u2014 ${msg}`,
-  "load-error": (msg) => `Could not load tasks: ${msg}`,
-  "connected": (version) => `Connected to OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connected to ${url} as ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/de.ts
-var strings3 = {
-  "loading": "Laden\u2026",
-  "empty": "Keine Aufgaben entsprechen diesem Filter.",
-  "retry": "Erneut versuchen",
-  "refresh": "Aktualisieren",
-  "add-task": "Aufgabe hinzuf\xFCgen\u2026",
-  "settings.connected": "Verbunden",
-  "settings.disconnect": "Trennen",
-  "settings.disconnect-desc": "Das Token, zwischengespeicherte Projekte und Labels werden von diesem Ger\xE4t entfernt.",
-  "settings.disconnect-btn": "Trennen",
-  "settings.default-project": "Standardprojekt",
-  "settings.default-project-desc": "Projekt f\xFCr Aufgaben ohne Projektfilter (leer = Inbox)",
-  "settings.server-url": "Serveradresse",
-  "settings.server-url-desc": "Ihr OpenTodo-Server (z.\xA0B. todo.example.com)",
-  "settings.api-token": "API-Token",
-  "settings.api-token-desc": "Vollzugriffs-Token aus Einstellungen \u2192 Integrationen \u2192 API-Token",
-  "settings.connect": "Verbindung",
-  "settings.connect-desc": "Verbindung testen und Synchronisierung starten",
-  "settings.connect-btn": "Verbinden"
-};
-var templates3 = {
-  "show-more": (n) => `Mehr anzeigen (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} Aufgabe${open !== 1 ? "n" : ""}`;
-    if (done > 0) s += ` \xB7 ${done} erledigt`;
-    return s;
-  },
-  "render-error": (msg) => `Darstellungsfehler: ${msg}`,
-  "filter-error": (msg) => `Filterfehler: ${msg}`,
-  "task-created": (title) => `Aufgabe erstellt: ${title}`,
-  "create-failed": (msg) => `Erstellung fehlgeschlagen: ${msg}`,
-  "update-failed": (msg) => `Aktualisierung fehlgeschlagen: ${msg}`,
-  "connect-failed": (msg) => `Verbindung fehlgeschlagen: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: Verbindung fehlgeschlagen \u2014 ${msg}`,
-  "load-error": (msg) => `Aufgaben konnten nicht geladen werden: ${msg}`,
-  "connected": (version) => `Verbunden mit OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Verbunden mit ${url} als ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/es.ts
-var strings4 = {
-  "loading": "Cargando\u2026",
-  "empty": "Ninguna tarea coincide con este filtro.",
-  "retry": "Reintentar",
-  "refresh": "Actualizar",
-  "add-task": "A\xF1adir una tarea\u2026",
-  "settings.connected": "Conectado",
-  "settings.disconnect": "Desconectar",
-  "settings.disconnect-desc": "El token, los proyectos y etiquetas en cach\xE9 se eliminar\xE1n de este dispositivo.",
-  "settings.disconnect-btn": "Desconectar",
-  "settings.default-project": "Proyecto predeterminado",
-  "settings.default-project-desc": "Proyecto para tareas creadas sin filtro de proyecto (vac\xEDo = Inbox)",
-  "settings.server-url": "Direcci\xF3n del servidor",
-  "settings.server-url-desc": "Tu servidor OpenTodo (ej. todo.example.com)",
-  "settings.api-token": "Token API",
-  "settings.api-token-desc": "Token de acceso completo desde Ajustes \u2192 Integraciones \u2192 Tokens API",
-  "settings.connect": "Conexi\xF3n",
-  "settings.connect-desc": "Probar la conexi\xF3n e iniciar la sincronizaci\xF3n",
-  "settings.connect-btn": "Conectar"
-};
-var templates4 = {
-  "show-more": (n) => `Ver m\xE1s (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} tarea${open !== 1 ? "s" : ""}`;
-    if (done > 0) s += ` \xB7 ${done} completada${done !== 1 ? "s" : ""}`;
-    return s;
-  },
-  "render-error": (msg) => `Error de renderizado: ${msg}`,
-  "filter-error": (msg) => `Error de filtro: ${msg}`,
-  "task-created": (title) => `Tarea creada: ${title}`,
-  "create-failed": (msg) => `Error al crear: ${msg}`,
-  "update-failed": (msg) => `Error al actualizar: ${msg}`,
-  "connect-failed": (msg) => `Error de conexi\xF3n: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: error de conexi\xF3n \u2014 ${msg}`,
-  "load-error": (msg) => `No se pudieron cargar las tareas: ${msg}`,
-  "connected": (version) => `Conectado a OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/it.ts
-var strings5 = {
-  "loading": "Caricamento\u2026",
-  "empty": "Nessuna attivit\xE0 corrisponde a questo filtro.",
-  "retry": "Riprova",
-  "refresh": "Aggiorna",
-  "add-task": "Aggiungi un'attivit\xE0\u2026",
-  "settings.connected": "Connesso",
-  "settings.disconnect": "Disconnetti",
-  "settings.disconnect-desc": "Il token, i progetti e le etichette nella cache verranno rimossi da questo dispositivo.",
-  "settings.disconnect-btn": "Disconnetti",
-  "settings.default-project": "Progetto predefinito",
-  "settings.default-project-desc": "Progetto per le attivit\xE0 create senza filtro di progetto (vuoto = Inbox)",
-  "settings.server-url": "Indirizzo del server",
-  "settings.server-url-desc": "Il tuo server OpenTodo (es. todo.example.com)",
-  "settings.api-token": "Token API",
-  "settings.api-token-desc": "Token di accesso completo da Impostazioni \u2192 Integrazioni \u2192 Token API",
-  "settings.connect": "Connessione",
-  "settings.connect-desc": "Testare la connessione e avviare la sincronizzazione",
-  "settings.connect-btn": "Connetti"
-};
-var templates5 = {
-  "show-more": (n) => `Mostra di pi\xF9 (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} attivit\xE0`;
-    if (done > 0) s += ` \xB7 ${done} completat${done !== 1 ? "e" : "a"}`;
-    return s;
-  },
-  "render-error": (msg) => `Errore di rendering: ${msg}`,
-  "filter-error": (msg) => `Errore di filtro: ${msg}`,
-  "task-created": (title) => `Attivit\xE0 creata: ${title}`,
-  "create-failed": (msg) => `Creazione fallita: ${msg}`,
-  "update-failed": (msg) => `Aggiornamento non riuscito: ${msg}`,
-  "connect-failed": (msg) => `Connessione fallita: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: connessione fallita \u2014 ${msg}`,
-  "load-error": (msg) => `Impossibile caricare le attivit\xE0: ${msg}`,
-  "connected": (version) => `Connesso a OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connesso a ${url} come ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/nl.ts
-var strings6 = {
-  "loading": "Laden\u2026",
-  "empty": "Geen taken komen overeen met dit filter.",
-  "retry": "Opnieuw proberen",
-  "refresh": "Vernieuwen",
-  "add-task": "Taak toevoegen\u2026",
-  "settings.connected": "Verbonden",
-  "settings.disconnect": "Verbinding verbreken",
-  "settings.disconnect-desc": "Het token, projecten en labels in de cache worden van dit apparaat verwijderd.",
-  "settings.disconnect-btn": "Verbreken",
-  "settings.default-project": "Standaardproject",
-  "settings.default-project-desc": "Project voor taken zonder projectfilter (leeg = Inbox)",
-  "settings.server-url": "Serveradres",
-  "settings.server-url-desc": "Uw OpenTodo-server (bijv. todo.example.com)",
-  "settings.api-token": "API-token",
-  "settings.api-token-desc": "Volledige-toegangstoken uit Instellingen \u2192 Integraties \u2192 API-tokens",
-  "settings.connect": "Verbinding",
-  "settings.connect-desc": "Verbinding testen en synchronisatie starten",
-  "settings.connect-btn": "Verbinden"
-};
-var templates6 = {
-  "show-more": (n) => `Meer tonen (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} ta${open !== 1 ? "ken" : "ak"}`;
-    if (done > 0) s += ` \xB7 ${done} voltooid`;
-    return s;
-  },
-  "render-error": (msg) => `Weergavefout: ${msg}`,
-  "filter-error": (msg) => `Filterfout: ${msg}`,
-  "task-created": (title) => `Taak aangemaakt: ${title}`,
-  "create-failed": (msg) => `Aanmaken mislukt: ${msg}`,
-  "update-failed": (msg) => `Bijwerken mislukt: ${msg}`,
-  "connect-failed": (msg) => `Verbinding mislukt: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: verbinding mislukt \u2014 ${msg}`,
-  "load-error": (msg) => `Kon taken niet laden: ${msg}`,
-  "connected": (version) => `Verbonden met OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Verbonden met ${url} als ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/pl.ts
-var strings7 = {
-  "loading": "\u0141adowanie\u2026",
-  "empty": "\u017Badne zadanie nie pasuje do tego filtra.",
-  "retry": "Spr\xF3buj ponownie",
-  "refresh": "Od\u015Bwie\u017C",
-  "add-task": "Dodaj zadanie\u2026",
-  "settings.connected": "Po\u0142\u0105czono",
-  "settings.disconnect": "Roz\u0142\u0105cz",
-  "settings.disconnect-desc": "Token, zapisane projekty i etykiety zostan\u0105 usuni\u0119te z tego urz\u0105dzenia.",
-  "settings.disconnect-btn": "Roz\u0142\u0105cz",
-  "settings.default-project": "Domy\u015Blny projekt",
-  "settings.default-project-desc": "Projekt dla zada\u0144 tworzonych bez filtra projektu (puste = Inbox)",
-  "settings.server-url": "Adres serwera",
-  "settings.server-url-desc": "Tw\xF3j serwer OpenTodo (np. todo.example.com)",
-  "settings.api-token": "Token API",
-  "settings.api-token-desc": "Token pe\u0142nego dost\u0119pu z Ustawienia \u2192 Integracje \u2192 Tokeny API",
-  "settings.connect": "Po\u0142\u0105czenie",
-  "settings.connect-desc": "Przetestuj po\u0142\u0105czenie i rozpocznij synchronizacj\u0119",
-  "settings.connect-btn": "Po\u0142\u0105cz"
-};
-var templates7 = {
-  "show-more": (n) => `Poka\u017C wi\u0119cej (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} zadani${open === 1 ? "e" : "a"}`;
-    if (done > 0) s += ` \xB7 ${done} uko\u0144czon${done === 1 ? "e" : "ych"}`;
-    return s;
-  },
-  "render-error": (msg) => `B\u0142\u0105d renderowania: ${msg}`,
-  "filter-error": (msg) => `B\u0142\u0105d filtra: ${msg}`,
-  "task-created": (title) => `Zadanie utworzone: ${title}`,
-  "create-failed": (msg) => `Tworzenie nie powiod\u0142o si\u0119: ${msg}`,
-  "update-failed": (msg) => `Aktualizacja nie powiod\u0142a si\u0119: ${msg}`,
-  "connect-failed": (msg) => `Po\u0142\u0105czenie nie powiod\u0142o si\u0119: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: po\u0142\u0105czenie nie powiod\u0142o si\u0119 \u2014 ${msg}`,
-  "load-error": (msg) => `Nie uda\u0142o si\u0119 za\u0142adowa\u0107 zada\u0144: ${msg}`,
-  "connected": (version) => `Po\u0142\u0105czono z OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Po\u0142\u0105czono z ${url} jako ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/pt.ts
-var strings8 = {
-  "loading": "Carregando\u2026",
-  "empty": "Nenhuma tarefa corresponde a este filtro.",
-  "retry": "Tentar novamente",
-  "refresh": "Atualizar",
-  "add-task": "Adicionar tarefa\u2026",
-  "settings.connected": "Conectado",
-  "settings.disconnect": "Desconectar",
-  "settings.disconnect-desc": "O token, projetos e etiquetas em cache ser\xE3o removidos deste dispositivo.",
-  "settings.disconnect-btn": "Desconectar",
-  "settings.default-project": "Projeto padr\xE3o",
-  "settings.default-project-desc": "Projeto para tarefas criadas sem filtro de projeto (vazio = Inbox)",
-  "settings.server-url": "Endere\xE7o do servidor",
-  "settings.server-url-desc": "Seu servidor OpenTodo (ex. todo.example.com)",
-  "settings.api-token": "Token API",
-  "settings.api-token-desc": "Token de acesso completo em Configura\xE7\xF5es \u2192 Integra\xE7\xF5es \u2192 Tokens API",
-  "settings.connect": "Conex\xE3o",
-  "settings.connect-desc": "Testar a conex\xE3o e iniciar a sincroniza\xE7\xE3o",
-  "settings.connect-btn": "Conectar"
-};
-var templates8 = {
-  "show-more": (n) => `Ver mais (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} tarefa${open !== 1 ? "s" : ""}`;
-    if (done > 0) s += ` \xB7 ${done} conclu\xEDda${done !== 1 ? "s" : ""}`;
-    return s;
-  },
-  "render-error": (msg) => `Erro de renderiza\xE7\xE3o: ${msg}`,
-  "filter-error": (msg) => `Erro de filtro: ${msg}`,
-  "task-created": (title) => `Tarefa criada: ${title}`,
-  "create-failed": (msg) => `Falha ao criar: ${msg}`,
-  "update-failed": (msg) => `Falha ao atualizar: ${msg}`,
-  "connect-failed": (msg) => `Falha na conex\xE3o: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: falha na conex\xE3o \u2014 ${msg}`,
-  "load-error": (msg) => `N\xE3o foi poss\xEDvel carregar as tarefas: ${msg}`,
-  "connected": (version) => `Conectado ao OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/tr.ts
-var strings9 = {
-  "loading": "Y\xFCkleniyor\u2026",
-  "empty": "Bu filtreyle e\u015Fle\u015Fen g\xF6rev yok.",
-  "retry": "Tekrar dene",
-  "refresh": "Yenile",
-  "add-task": "G\xF6rev ekle\u2026",
-  "settings.connected": "Ba\u011Fland\u0131",
-  "settings.disconnect": "Ba\u011Flant\u0131y\u0131 kes",
-  "settings.disconnect-desc": "Token, \xF6nbelle\u011Fe al\u0131nm\u0131\u015F projeler ve etiketler bu cihazdan kald\u0131r\u0131lacak.",
-  "settings.disconnect-btn": "Ba\u011Flant\u0131y\u0131 kes",
-  "settings.default-project": "Varsay\u0131lan proje",
-  "settings.default-project-desc": "Proje filtresi olmadan olu\u015Fturulan g\xF6revler i\xE7in proje (bo\u015F = Inbox)",
-  "settings.server-url": "Sunucu adresi",
-  "settings.server-url-desc": "OpenTodo sunucunuz (\xF6r. todo.example.com)",
-  "settings.api-token": "API anahtar\u0131",
-  "settings.api-token-desc": "Ayarlar \u2192 Entegrasyonlar \u2192 API anahtarlar\u0131'ndan tam eri\u015Fim anahtar\u0131",
-  "settings.connect": "Ba\u011Flant\u0131",
-  "settings.connect-desc": "Ba\u011Flant\u0131y\u0131 test et ve senkronizasyonu ba\u015Flat",
-  "settings.connect-btn": "Ba\u011Flan"
-};
-var templates9 = {
-  "show-more": (n) => `Daha fazla g\xF6ster (${n})`,
-  "task-count": (open, done) => {
-    let s = `${open} g\xF6rev`;
-    if (done > 0) s += ` \xB7 ${done} tamamland\u0131`;
-    return s;
-  },
-  "render-error": (msg) => `G\xF6r\xFCnt\xFCleme hatas\u0131: ${msg}`,
-  "filter-error": (msg) => `Filtre hatas\u0131: ${msg}`,
-  "task-created": (title) => `G\xF6rev olu\u015Fturuldu: ${title}`,
-  "create-failed": (msg) => `Olu\u015Fturma ba\u015Far\u0131s\u0131z: ${msg}`,
-  "update-failed": (msg) => `G\xFCncelleme ba\u015Far\u0131s\u0131z: ${msg}`,
-  "connect-failed": (msg) => `Ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z \u2014 ${msg}`,
-  "load-error": (msg) => `G\xF6revler y\xFCklenemedi: ${msg}`,
-  "connected": (version) => `OpenTodo ${version} ile ba\u011Fland\u0131`,
-  "settings.connected-desc": (url, user, version) => `${url} adresine ${user} olarak ba\u011Fland\u0131 \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/ru.ts
-var strings10 = {
-  "loading": "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
-  "empty": "\u041D\u0435\u0442 \u0437\u0430\u0434\u0430\u0447, \u0441\u043E\u043E\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0445 \u044D\u0442\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443.",
-  "retry": "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
-  "refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
-  "add-task": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\u2026",
-  "settings.connected": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
-  "settings.disconnect": "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F",
-  "settings.disconnect-desc": "\u0422\u043E\u043A\u0435\u043D, \u043A\u044D\u0448\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u044B \u0438 \u043C\u0435\u0442\u043A\u0438 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B \u0441 \u044D\u0442\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430.",
-  "settings.disconnect-btn": "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
-  "settings.default-project": "\u041F\u0440\u043E\u0435\u043A\u0442 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
-  "settings.default-project-desc": "\u041F\u0440\u043E\u0435\u043A\u0442 \u0434\u043B\u044F \u0437\u0430\u0434\u0430\u0447, \u0441\u043E\u0437\u0434\u0430\u043D\u043D\u044B\u0445 \u0431\u0435\u0437 \u0444\u0438\u043B\u044C\u0442\u0440\u0430 \u043F\u0440\u043E\u0435\u043A\u0442\u0430 (\u043F\u0443\u0441\u0442\u043E = Inbox)",
-  "settings.server-url": "\u0410\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430",
-  "settings.server-url-desc": "\u0412\u0430\u0448 \u0441\u0435\u0440\u0432\u0435\u0440 OpenTodo (\u043D\u0430\u043F\u0440. todo.example.com)",
-  "settings.api-token": "API-\u0442\u043E\u043A\u0435\u043D",
-  "settings.api-token-desc": "\u0422\u043E\u043A\u0435\u043D \u043F\u043E\u043B\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430 \u0438\u0437 \u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u2192 \u0418\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0438\u0438 \u2192 API-\u0442\u043E\u043A\u0435\u043D\u044B",
-  "settings.connect": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435",
-  "settings.connect-desc": "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044E",
-  "settings.connect-btn": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C"
-};
-var templates10 = {
-  "show-more": (n) => `\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451 (${n})`,
-  "task-count": (open, done) => {
-    let s;
-    const o10 = open % 10, o100 = open % 100;
-    if (o10 === 1 && o100 !== 11) s = `${open} \u0437\u0430\u0434\u0430\u0447\u0430`;
-    else if (o10 >= 2 && o10 <= 4 && (o100 < 12 || o100 > 14)) s = `${open} \u0437\u0430\u0434\u0430\u0447\u0438`;
-    else s = `${open} \u0437\u0430\u0434\u0430\u0447`;
-    if (done > 0) {
-      const d10 = done % 10, d100 = done % 100;
-      if (d10 === 1 && d100 !== 11) s += ` \xB7 ${done} \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430`;
-      else if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) s += ` \xB7 ${done} \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u044B`;
-      else s += ` \xB7 ${done} \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E`;
-    }
-    return s;
-  },
-  "render-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F: ${msg}`,
-  "filter-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u0444\u0438\u043B\u044C\u0442\u0440\u0430: ${msg}`,
-  "task-created": (title) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430: ${title}`,
-  "create-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C: ${msg}`,
-  "update-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C: ${msg}`,
-  "connect-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u2014 ${msg}`,
-  "load-error": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438: ${msg}`,
-  "connected": (version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A ${url} \u043A\u0430\u043A ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/ro.ts
-var strings11 = {
-  "loading": "Se \xEEncarc\u0103\u2026",
-  "empty": "Nicio sarcin\u0103 nu corespunde acestui filtru.",
-  "retry": "Re\xEEncearc\u0103",
-  "refresh": "Re\xEEmprosp\u0103tare",
-  "add-task": "Adaug\u0103 o sarcin\u0103\u2026",
-  "settings.connected": "Conectat",
-  "settings.disconnect": "Deconectare",
-  "settings.disconnect-desc": "Tokenul, proiectele \u0219i etichetele din cache vor fi \u0219terse de pe acest dispozitiv.",
-  "settings.disconnect-btn": "Deconecteaz\u0103",
-  "settings.default-project": "Proiect implicit",
-  "settings.default-project-desc": "Proiect pentru sarcinile create f\u0103r\u0103 filtru de proiect (gol = Inbox)",
-  "settings.server-url": "Adresa serverului",
-  "settings.server-url-desc": "Serverul dumneavoastr\u0103 OpenTodo (ex. todo.example.com)",
-  "settings.api-token": "Token API",
-  "settings.api-token-desc": "Token de acces complet din Set\u0103ri \u2192 Integr\u0103ri \u2192 Tokenuri API",
-  "settings.connect": "Conectare",
-  "settings.connect-desc": "Testeaz\u0103 conexiunea \u0219i porne\u0219te sincronizarea",
-  "settings.connect-btn": "Conecteaz\u0103"
-};
-var templates11 = {
-  "show-more": (n) => `Arat\u0103 mai multe (${n})`,
-  "task-count": (open, done) => {
-    let s;
-    if (open === 1) s = `${open} sarcin\u0103`;
-    else if (open === 0 || open % 100 > 1 && open % 100 < 20) s = `${open} sarcini`;
-    else s = `${open} de sarcini`;
-    if (done > 0) {
-      if (done === 1) s += ` \xB7 ${done} finalizat\u0103`;
-      else s += ` \xB7 ${done} finalizate`;
-    }
-    return s;
-  },
-  "render-error": (msg) => `Eroare de afi\u0219are: ${msg}`,
-  "filter-error": (msg) => `Eroare de filtru: ${msg}`,
-  "task-created": (title) => `Sarcin\u0103 creat\u0103: ${title}`,
-  "create-failed": (msg) => `Creare e\u0219uat\u0103: ${msg}`,
-  "update-failed": (msg) => `Actualizare e\u0219uat\u0103: ${msg}`,
-  "connect-failed": (msg) => `Conexiune e\u0219uat\u0103: ${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune e\u0219uat\u0103 \u2014 ${msg}`,
-  "load-error": (msg) => `Nu s-au putut \xEEnc\u0103rca sarcinile: ${msg}`,
-  "connected": (version) => `Conectat la OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectat la ${url} ca ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/ja.ts
-var strings12 = {
-  "loading": "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
-  "empty": "\u3053\u306E\u30D5\u30A3\u30EB\u30BF\u30FC\u306B\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
-  "retry": "\u518D\u8A66\u884C",
-  "refresh": "\u66F4\u65B0",
-  "add-task": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u2026",
-  "settings.connected": "\u63A5\u7D9A\u6E08\u307F",
-  "settings.disconnect": "\u5207\u65AD",
-  "settings.disconnect-desc": "\u30C8\u30FC\u30AF\u30F3\u3001\u30AD\u30E3\u30C3\u30B7\u30E5\u3055\u308C\u305F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3068\u30E9\u30D9\u30EB\u304C\u3053\u306E\u30C7\u30D0\u30A4\u30B9\u304B\u3089\u524A\u9664\u3055\u308C\u307E\u3059\u3002",
-  "settings.disconnect-btn": "\u5207\u65AD\u3059\u308B",
-  "settings.default-project": "\u30C7\u30D5\u30A9\u30EB\u30C8\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8",
-  "settings.default-project-desc": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30D5\u30A3\u30EB\u30BF\u30FC\u306A\u3057\u3067\u4F5C\u6210\u3055\u308C\u305F\u30BF\u30B9\u30AF\u7528\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\uFF08\u7A7A = Inbox\uFF09",
-  "settings.server-url": "\u30B5\u30FC\u30D0\u30FC\u30A2\u30C9\u30EC\u30B9",
-  "settings.server-url-desc": "OpenTodo\u30B5\u30FC\u30D0\u30FC\uFF08\u4F8B\uFF1Atodo.example.com\uFF09",
-  "settings.api-token": "API\u30C8\u30FC\u30AF\u30F3",
-  "settings.api-token-desc": "\u8A2D\u5B9A \u2192 \u9023\u643A \u2192 API\u30C8\u30FC\u30AF\u30F3\u304B\u3089\u30D5\u30EB\u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3\u3092\u53D6\u5F97",
-  "settings.connect": "\u63A5\u7D9A",
-  "settings.connect-desc": "\u63A5\u7D9A\u3092\u30C6\u30B9\u30C8\u3057\u3066\u540C\u671F\u3092\u958B\u59CB\u3059\u308B",
-  "settings.connect-btn": "\u63A5\u7D9A\u3059\u308B"
-};
-var templates12 = {
-  "show-more": (n) => `\u3055\u3089\u306B\u8868\u793A\uFF08${n}\uFF09`,
-  "task-count": (open, done) => {
-    let s = `${open}\u4EF6\u306E\u30BF\u30B9\u30AF`;
-    if (done > 0) s += ` \xB7 ${done}\u4EF6\u5B8C\u4E86`;
-    return s;
-  },
-  "render-error": (msg) => `\u8868\u793A\u30A8\u30E9\u30FC\uFF1A${msg}`,
-  "filter-error": (msg) => `\u30D5\u30A3\u30EB\u30BF\u30FC\u30A8\u30E9\u30FC\uFF1A${msg}`,
-  "task-created": (title) => `\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${title}`,
-  "create-failed": (msg) => `\u4F5C\u6210\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
-  "update-failed": (msg) => `\u66F4\u65B0\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
-  "connect-failed": (msg) => `\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F \u2014 ${msg}`,
-  "load-error": (msg) => `\u30BF\u30B9\u30AF\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${msg}`,
-  "connected": (version) => `OpenTodo ${version} \u306B\u63A5\u7D9A\u3057\u307E\u3057\u305F`,
-  "settings.connected-desc": (url, user, version) => `${url} \u306B ${user} \u3068\u3057\u3066\u63A5\u7D9A\u6E08\u307F \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/zh-TW.ts
-var strings13 = {
-  "loading": "\u8F09\u5165\u4E2D\u2026",
-  "empty": "\u6C92\u6709\u7B26\u5408\u6B64\u7BE9\u9078\u689D\u4EF6\u7684\u4EFB\u52D9\u3002",
-  "retry": "\u91CD\u8A66",
-  "refresh": "\u91CD\u65B0\u6574\u7406",
-  "add-task": "\u65B0\u589E\u4EFB\u52D9\u2026",
-  "settings.connected": "\u5DF2\u9023\u7DDA",
-  "settings.disconnect": "\u4E2D\u65B7\u9023\u7DDA",
-  "settings.disconnect-desc": "\u6B0A\u6756\u3001\u5FEB\u53D6\u7684\u5C08\u6848\u548C\u6A19\u7C64\u5C07\u5F9E\u6B64\u88DD\u7F6E\u4E2D\u79FB\u9664\u3002",
-  "settings.disconnect-btn": "\u4E2D\u65B7\u9023\u7DDA",
-  "settings.default-project": "\u9810\u8A2D\u5C08\u6848",
-  "settings.default-project-desc": "\u672A\u6307\u5B9A\u5C08\u6848\u7BE9\u9078\u6642\u5EFA\u7ACB\u4EFB\u52D9\u6240\u7528\u7684\u5C08\u6848\uFF08\u7A7A\u767D = Inbox\uFF09",
-  "settings.server-url": "\u4F3A\u670D\u5668\u4F4D\u5740",
-  "settings.server-url-desc": "\u60A8\u7684 OpenTodo \u4F3A\u670D\u5668\uFF08\u4F8B\u5982 todo.example.com\uFF09",
-  "settings.api-token": "API \u6B0A\u6756",
-  "settings.api-token-desc": "\u5F9E\u8A2D\u5B9A \u2192 \u6574\u5408 \u2192 API \u6B0A\u6756\u53D6\u5F97\u5B8C\u6574\u5B58\u53D6\u6B0A\u6756",
-  "settings.connect": "\u9023\u7DDA",
-  "settings.connect-desc": "\u6E2C\u8A66\u9023\u7DDA\u4E26\u958B\u59CB\u540C\u6B65",
-  "settings.connect-btn": "\u9023\u7DDA"
-};
-var templates13 = {
-  "show-more": (n) => `\u986F\u793A\u66F4\u591A\uFF08${n}\uFF09`,
-  "task-count": (open, done) => {
-    let s = `${open} \u500B\u4EFB\u52D9`;
-    if (done > 0) s += ` \xB7 ${done} \u500B\u5DF2\u5B8C\u6210`;
-    return s;
-  },
-  "render-error": (msg) => `\u986F\u793A\u932F\u8AA4\uFF1A${msg}`,
-  "filter-error": (msg) => `\u7BE9\u9078\u932F\u8AA4\uFF1A${msg}`,
-  "task-created": (title) => `\u5DF2\u5EFA\u7ACB\u4EFB\u52D9\uFF1A${title}`,
-  "create-failed": (msg) => `\u5EFA\u7ACB\u5931\u6557\uFF1A${msg}`,
-  "update-failed": (msg) => `\u66F4\u65B0\u5931\u6557\uFF1A${msg}`,
-  "connect-failed": (msg) => `\u9023\u7DDA\u5931\u6557\uFF1A${msg}`,
-  "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u9023\u7DDA\u5931\u6557 \u2014 ${msg}`,
-  "load-error": (msg) => `\u7121\u6CD5\u8F09\u5165\u4EFB\u52D9\uFF1A${msg}`,
-  "connected": (version) => `\u5DF2\u9023\u7DDA\u81F3 OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `\u5DF2\u9023\u7DDA\u81F3 ${url}\uFF0C\u4F7F\u7528\u8005 ${user} \xB7 OpenTodo ${version}`
-};
-
-// src/i18n/index.ts
-var locales = {
-  fr: { strings, templates },
-  en: { strings: strings2, templates: templates2 },
-  de: { strings: strings3, templates: templates3 },
-  es: { strings: strings4, templates: templates4 },
-  it: { strings: strings5, templates: templates5 },
-  nl: { strings: strings6, templates: templates6 },
-  pl: { strings: strings7, templates: templates7 },
-  pt: { strings: strings8, templates: templates8 },
-  tr: { strings: strings9, templates: templates9 },
-  ru: { strings: strings10, templates: templates10 },
-  ro: { strings: strings11, templates: templates11 },
-  ja: { strings: strings12, templates: templates12 },
-  zh: { strings: strings13, templates: templates13 }
-};
-var loc = locales.en;
-function detectLang() {
-  try {
-    const stored = window.localStorage.getItem("language");
-    if (stored) return stored.slice(0, 2);
-  } catch {
-  }
-  return navigator.language.slice(0, 2);
-}
-function setLocale() {
-  const lang = detectLang();
-  loc = locales[lang] ?? locales.en;
-}
-function t(key) {
-  return loc.strings[key];
-}
-function tf(key) {
-  return loc.templates[key];
-}
-
 // src/renderer.ts
 function parseBlockOptions(source) {
   const lines = source.split("\n");
@@ -2424,6 +2742,7 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
   }
   renderTask(listEl, task, depth = 0, children, isLastChild = false) {
     const row = listEl.createDiv({ cls: "ot-task" });
+    row.setAttribute("data-task-id", task.id);
     if (depth > 0) {
       row.addClass("ot-task--subtask");
     }
@@ -2470,6 +2789,10 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     });
     titleEl.setAttribute("target", "_blank");
     titleEl.setAttribute("rel", "noopener");
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      this.openTaskMenu(e, task);
+    });
     const hasChildren = children && children.length > 0;
     const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0 || hasChildren;
     if (hasMeta) {
@@ -2516,6 +2839,133 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       }
     }
   }
+  /** Context menu: quick date/priority edits, title, subtask, delete. */
+  openTaskMenu(evt, task) {
+    const menu = new import_obsidian2.Menu();
+    menu.addItem(
+      (item) => item.setTitle(t("due-today")).setIcon("calendar-check").onClick(async () => {
+        await this.updateTaskSafe(task.id, { due: { date: todayStr() } });
+      })
+    );
+    menu.addItem(
+      (item) => item.setTitle(t("due-tomorrow")).setIcon("calendar-plus").onClick(async () => {
+        await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), 1) } });
+      })
+    );
+    menu.addItem(
+      (item) => item.setTitle(t("due-next-week")).setIcon("calendar-clock").onClick(async () => {
+        await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), 7) } });
+      })
+    );
+    if (task.due) {
+      menu.addItem(
+        (item) => item.setTitle(t("clear-due")).setIcon("calendar-x").onClick(async () => {
+          await this.updateTaskSafe(task.id, { due: null });
+        })
+      );
+    }
+    menu.addSeparator();
+    for (const p of [1, 2, 3, 4]) {
+      menu.addItem(
+        (item) => item.setTitle(`${t("priority")} P${p}`).onClick(async () => {
+          await this.updateTaskSafe(task.id, { priority: p });
+        })
+      );
+    }
+    menu.addSeparator();
+    menu.addItem(
+      (item) => item.setTitle(t("edit-title")).setIcon("pencil").onClick(() => {
+        this.editTaskTitle(task);
+      })
+    );
+    menu.addItem(
+      (item) => item.setTitle(t("add-subtask")).setIcon("git-branch").onClick(() => {
+        this.addSubtaskTo(task);
+      })
+    );
+    menu.addItem(
+      (item) => item.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
+        const confirmed = window.confirm(tf("delete-confirm")(task.title));
+        if (!confirmed) return;
+        try {
+          await this.engine.pushDeleteTask(task.id);
+          new import_obsidian2.Notice(t("task-deleted"));
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          new import_obsidian2.Notice(tf("update-failed")(msg));
+        }
+      })
+    );
+    menu.showAtMouseEvent(evt);
+  }
+  /** PATCH wrapper with error notice. */
+  async updateTaskSafe(id, patch) {
+    try {
+      await this.engine.pushUpdateTask(id, patch);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      new import_obsidian2.Notice(tf("update-failed")(msg));
+    }
+  }
+  /** Inline title edit: replaces the row with an input, Enter saves. */
+  editTaskTitle(task) {
+    const titleEl = this.containerEl.querySelector(
+      `[data-task-id="${CSS.escape(task.id)}"] .ot-title`
+    );
+    if (!titleEl) return;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = task.title;
+    input.className = "ot-title-input";
+    titleEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let settled = false;
+    const save = async () => {
+      if (settled) return;
+      settled = true;
+      const newTitle = input.value.trim();
+      if (newTitle && newTitle !== task.title) {
+        await this.updateTaskSafe(task.id, { title: newTitle });
+        new import_obsidian2.Notice(t("title-saved"));
+      } else {
+        this.render();
+      }
+    };
+    const cancel = () => {
+      settled = true;
+      this.render();
+    };
+    input.addEventListener("keydown", async (e) => {
+      if (e.key === "Enter") {
+        input.disabled = true;
+        await save();
+      } else if (e.key === "Escape") {
+        cancel();
+      }
+    });
+    input.addEventListener("blur", () => {
+      if (!settled) void save();
+    });
+  }
+  /** Prompts for a subtask title, creating it under `parent`. */
+  async addSubtaskTo(parent) {
+    const title = window.prompt(t("add-subtask"));
+    if (!title?.trim()) return;
+    const filterDefaults = this.filter ? extractDefaults(this.filter, this.engine) : { projectId: null, due: null };
+    try {
+      await this.engine.pushCreateSubtask(parent.id, title.trim(), {
+        projectId: parent.project_id ?? filterDefaults.projectId,
+        // Inherit the block's default due date so the subtask stays
+        // visible in date-filtered blocks (e.g. "due = today")
+        due: parent.due ?? filterDefaults.due
+      });
+      new import_obsidian2.Notice(tf("task-created")(title.trim()));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      new import_obsidian2.Notice(tf("create-failed")(msg));
+    }
+  }
   renderNewTaskInput(el) {
     const row = el.createDiv({ cls: "ot-new-task" });
     const plusIcon = row.createSpan({ cls: "ot-new-plus" });
@@ -2560,10 +3010,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
     await this.loadSettings();
     setLocale();
     this.api = new OpenTodoAPI(this.settings.serverUrl, this.settings.apiToken);
-    this.sync = new SyncEngine(this.api, {
-      pollIntervalConnected: this.settings.pollIntervalConnected,
-      pollIntervalDisconnected: this.settings.pollIntervalDisconnected
-    });
+    this.sync = this.createSyncEngine();
     this.registerMarkdownCodeBlockProcessor("opentodo", (source, el, ctx) => {
       const renderer = new ShortcodeRenderer(
         el,
@@ -2606,14 +3053,31 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
       this.started = false;
     }
   }
+  /**
+   * Builds a SyncEngine wired to the persisted cursor/generation/deviceId
+   * and persisting sync-state changes back to settings (debounced).
+   */
+  createSyncEngine() {
+    const engine = new SyncEngine(this.api, {
+      pollIntervalConnected: this.settings.pollIntervalConnected,
+      pollIntervalDisconnected: this.settings.pollIntervalDisconnected,
+      initialCursor: this.settings.syncCursor,
+      initialGeneration: this.settings.syncGeneration,
+      deviceId: this.settings.deviceId,
+      onSyncStateChange: (state) => {
+        this.settings.syncCursor = state.cursor;
+        this.settings.syncGeneration = state.generation;
+        this.settings.deviceId = engine.persistentDeviceId;
+        this.saveSettingsDebounced();
+      }
+    });
+    return engine;
+  }
   async restartSync() {
     this.sync.stop();
     this.started = false;
     this.api.updateCredentials(this.settings.serverUrl, this.settings.apiToken);
-    this.sync = new SyncEngine(this.api, {
-      pollIntervalConnected: this.settings.pollIntervalConnected,
-      pollIntervalDisconnected: this.settings.pollIntervalDisconnected
-    });
+    this.sync = this.createSyncEngine();
     if (this.api.configured) {
       await this.startSync();
     }
@@ -2625,6 +3089,9 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
     this.settings.apiToken = "";
     this.settings.connectedUser = null;
     this.settings.connectedVersion = null;
+    this.settings.syncCursor = 0;
+    this.settings.syncGeneration = null;
+    this.settings.deviceId = null;
     await this.saveSettings();
     this.api.updateCredentials("", "");
   }

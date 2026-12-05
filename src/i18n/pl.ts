@@ -5,6 +5,17 @@ export const strings: typeof frStrings = {
   "empty": "Żadne zadanie nie pasuje do tego filtra.",
   "retry": "Spróbuj ponownie",
   "refresh": "Odśwież",
+  "edit-title": "Edytuj tytuł",
+  "delete-task": "Usuń zadanie",
+  "add-subtask": "Dodaj podzadanie…",
+  "due-today": "Na dziś",
+  "due-tomorrow": "Na jutro",
+  "due-next-week": "Za tydzień",
+  "clear-due": "Usuń datę",
+  "priority": "Priorytet",
+  "subtask-created": "Podzadanie utworzone",
+  "task-deleted": "Zadanie usunięte",
+  "title-saved": "Tytuł zaktualizowany",
   "add-task": "Dodaj zadanie…",
   "settings.connected": "Połączono",
   "settings.disconnect": "Rozłącz",
@@ -23,6 +34,15 @@ export const strings: typeof frStrings = {
 
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Pokaż więcej (${n})`,
+  "parse-error": {
+    "expected-name": "Oczekiwano nazwy",
+    "unterminated-quote": "Niedomknięty cudzysłów",
+    "unexpected-text": (pos: number) => `Nieoczekiwany tekst na pozycji ${pos}`,
+    "expected-closing-paren": "Oczekiwano zamykającego nawiasu",
+    "invalid-energy": (val: string) => `Nieprawidłowy poziom energii: ${val} (deep, medium lub low)`,
+    "unknown-term": (pos: number) => `Nieznany termin na pozycji ${pos}`,
+    "expected-date": (pos: number) => `Oczekiwano wartości daty na pozycji ${pos}`,
+  },
   "task-count": (open, done) => {
     let s = `${open} zadani${open === 1 ? "e" : "a"}`;
     if (done > 0) s += ` · ${done} ukończon${done === 1 ? "e" : "ych"}`;
@@ -33,6 +53,7 @@ export const templates: typeof frTemplates = {
   "task-created": (title) => `Zadanie utworzone: ${title}`,
   "create-failed": (msg) => `Tworzenie nie powiodło się: ${msg}`,
   "update-failed": (msg) => `Aktualizacja nie powiodła się: ${msg}`,
+  "delete-confirm": (title) => `Usunąć "${title}"?`,
   "connect-failed": (msg) => `Połączenie nie powiodło się: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: połączenie nie powiodło się — ${msg}`,
   "load-error": (msg) => `Nie udało się załadować zadań: ${msg}`,

@@ -1,6 +1,6 @@
 import type { FilterNode, DateValue } from "./parser";
 import type { DueDate } from "../types";
-import type { SyncEngine } from "../sync";
+import type { SyncStore } from "../sync";
 import { todayStr, addDays } from "../dates";
 
 export interface FilterDefaults {
@@ -8,13 +8,13 @@ export interface FilterDefaults {
   due: DueDate | null;
 }
 
-export function extractDefaults(node: FilterNode, engine: SyncEngine): FilterDefaults {
+export function extractDefaults(node: FilterNode, engine: SyncStore): FilterDefaults {
   const result: FilterDefaults = { projectId: null, due: null };
   walk(node, result, engine);
   return result;
 }
 
-function walk(node: FilterNode, out: FilterDefaults, engine: SyncEngine): void {
+function walk(node: FilterNode, out: FilterDefaults, engine: SyncStore): void {
   switch (node.type) {
     case "project":
       if (!out.projectId) {

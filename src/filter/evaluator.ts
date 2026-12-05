@@ -1,12 +1,12 @@
 import type { FilterNode, CompareOp, DateValue } from "./parser";
 import type { Task } from "../types";
-import type { SyncEngine } from "../sync";
+import type { SyncStore } from "../sync";
 import { todayStr, addDays, localDateStr } from "../dates";
 
 export function evaluateFilter(
   filter: FilterNode,
   tasks: Task[],
-  engine: SyncEngine,
+  engine: SyncStore,
 ): Task[] {
   const includeCompleted = filterMentionsCompleted(filter);
   return tasks.filter((task) => {
@@ -34,7 +34,7 @@ function filterMentionsCompleted(node: FilterNode): boolean {
   }
 }
 
-function evalNode(node: FilterNode, task: Task, engine: SyncEngine): boolean {
+function evalNode(node: FilterNode, task: Task, engine: SyncStore): boolean {
   switch (node.type) {
     case "and":
       return evalNode(node.left, task, engine) && evalNode(node.right, task, engine);

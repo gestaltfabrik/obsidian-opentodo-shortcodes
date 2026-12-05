@@ -67,6 +67,16 @@ The block displays:
 
 Each task shows its title (link to OpenTodo), due date, priority, project and labels.
 
+### Editing tasks
+
+Right-click (context menu) on a task for quick actions:
+
+- **Reschedule**: due today, tomorrow, in one week, or clear the due date
+- **Priority**: P1 to P4
+- **Edit title**: inline editing (Enter saves, Escape cancels)
+- **Add a subtask**: inherits the parent's project and due date
+- **Delete** (with confirmation)
+
 ## Filter syntax
 
 Filters use OpenTodo's query syntax. They are evaluated client-side on all synced tasks. **Keywords and date values are understood in English and French** (see [French syntax](#french-syntax)).
