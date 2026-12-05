@@ -2,6 +2,8 @@
 
 Plugin Obsidian pour afficher et gérer des tâches [OpenTodo](https://open-todo.app/) directement dans vos notes, via des blocs de code filtrés.
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
+
 ## Pourquoi ?
 
 Vous utilisez OpenTodo pour gérer vos tâches et Obsidian pour vos notes. Ce plugin fait le lien : intégrez un bloc `opentodo` dans n'importe quelle note pour afficher une liste de tâches filtrée, les compléter d'un clic et en créer de nouvelles, le tout synchronisé en temps réel.
@@ -210,4 +212,10 @@ Le plugin utilise le même protocole de synchronisation que l'application OpenTo
 - **Polling** de secours : toutes les 30 secondes si le SSE est déconnecté, toutes les 5 minutes sinon.
 
 Les tâches créées depuis Obsidian portent une origine `obsidian` avec un lien `obsidian://` qui permet de retrouver la note source depuis OpenTodo.
+
+## Soutenir le projet
+
+Si ce plugin vous est utile au quotidien, vous pouvez me soutenir en m'offrant un café 🙌
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
 
