@@ -4,6 +4,7 @@ export const strings = {
   "retry": "Réessayer",
   "refresh": "Rafraîchir",
   "edit-title": "Modifier le titre",
+  "open-in-opentodo": "Ouvrir dans OpenTodo",
   "delete-task": "Supprimer la tâche",
   "add-subtask": "Ajouter une sous-tâche…",
   "due-today": "Pour aujourd'hui",

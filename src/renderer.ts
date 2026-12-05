@@ -483,14 +483,47 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     const body = row.createDiv({ cls: "ot-task-body" });
 
-    // Line 1: title (context menu on right-click / long-press area)
-    const titleEl = body.createEl("a", {
-      cls: "ot-title",
-      text: task.title,
+    // Line 1: title. Click edits inline (the task lives in Obsidian first);
+    // opening the task in OpenTodo is an explicit small icon on the right,
+    // plus Ctrl/Cmd+click on the title still opens it.
+    const titleRow = body.createDiv({ cls: "ot-title-row" });
+    const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
+    titleEl.setAttribute("role", "button");
+    titleEl.setAttribute("tabindex", "0");
+
+    const openBtn = titleRow.createEl("a", {
+      cls: "ot-open-btn",
       href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
     });
-    titleEl.setAttribute("target", "_blank");
-    titleEl.setAttribute("rel", "noopener");
+    setIcon(openBtn, "external-link");
+    openBtn.setAttribute("target", "_blank");
+    openBtn.setAttribute("rel", "noopener");
+    openBtn.setAttribute("aria-label", t("open-in-opentodo"));
+
+    const openTaskInApp = () => {
+      window.open(
+        `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
+        "_blank",
+        "noopener",
+      );
+    };
+
+    titleEl.addEventListener("click", (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        // Ctrl/Cmd+click: open in OpenTodo (old behavior)
+        e.preventDefault();
+        openTaskInApp();
+        return;
+      }
+      e.preventDefault();
+      this.editTaskTitle(task);
+    });
+    titleEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        this.editTaskTitle(task);
+      }
+    });
 
     // Context menu (right-click on the row)
     row.addEventListener("contextmenu", (e) => {
@@ -660,9 +693,17 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const save = async () => {
       if (settled) return;
       settled = true;
-      const newTitle = input.value.trim();
-      if (newTitle && newTitle !== task.title) {
-        await this.updateTaskSafe(task.id, { title: newTitle });
+      const raw = input.value.trim();
+      if (raw && raw !== task.title) {
+        // Same quick-add syntax as task creation: @label, #project,
+        // p1-p3, dates… are extracted; unrecognized text stays the title.
+        const qa = parseQuickAdd(raw, this.engine);
+        const patch: Partial<Task> = { title: qa.title };
+        if (qa.due) patch.due = qa.due;
+        if (qa.priority != null) patch.priority = qa.priority;
+        if (qa.labels.length > 0) patch.labels = qa.labels;
+        if (qa.projectId) patch.project_id = qa.projectId;
+        await this.updateTaskSafe(task.id, patch);
         new Notice(t("title-saved"));
       } else {
         this.render(); // restore

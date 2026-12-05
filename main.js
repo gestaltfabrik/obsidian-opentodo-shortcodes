@@ -659,6 +659,7 @@ var strings = {
   "retry": "R\xE9essayer",
   "refresh": "Rafra\xEEchir",
   "edit-title": "Modifier le titre",
+  "open-in-opentodo": "Ouvrir dans OpenTodo",
   "delete-task": "Supprimer la t\xE2che",
   "add-subtask": "Ajouter une sous-t\xE2che\u2026",
   "due-today": "Pour aujourd'hui",
@@ -720,6 +721,7 @@ var strings2 = {
   "retry": "Retry",
   "refresh": "Refresh",
   "edit-title": "Edit title",
+  "open-in-opentodo": "Open in OpenTodo",
   "delete-task": "Delete task",
   "add-subtask": "Add a subtask\u2026",
   "due-today": "Due today",
@@ -781,6 +783,7 @@ var strings3 = {
   "retry": "Erneut versuchen",
   "refresh": "Aktualisieren",
   "edit-title": "Titel bearbeiten",
+  "open-in-opentodo": "In OpenTodo \xF6ffnen",
   "delete-task": "Aufgabe l\xF6schen",
   "add-subtask": "Teilaufgabe hinzuf\xFCgen\u2026",
   "due-today": "Heute f\xE4llig",
@@ -842,6 +845,7 @@ var strings4 = {
   "retry": "Reintentar",
   "refresh": "Actualizar",
   "edit-title": "Editar t\xEDtulo",
+  "open-in-opentodo": "Abrir en OpenTodo",
   "delete-task": "Eliminar tarea",
   "add-subtask": "A\xF1adir subtarea\u2026",
   "due-today": "Para hoy",
@@ -903,6 +907,7 @@ var strings5 = {
   "retry": "Riprova",
   "refresh": "Aggiorna",
   "edit-title": "Modifica titolo",
+  "open-in-opentodo": "Apri in OpenTodo",
   "delete-task": "Elimina attivit\xE0",
   "add-subtask": "Aggiungi sottoattivit\xE0\u2026",
   "due-today": "Per oggi",
@@ -964,6 +969,7 @@ var strings6 = {
   "retry": "Opnieuw proberen",
   "refresh": "Vernieuwen",
   "edit-title": "Titel bewerken",
+  "open-in-opentodo": "Openen in OpenTodo",
   "delete-task": "Taak verwijderen",
   "add-subtask": "Subtaak toevoegen\u2026",
   "due-today": "Vandaag",
@@ -1025,6 +1031,7 @@ var strings7 = {
   "retry": "Spr\xF3buj ponownie",
   "refresh": "Od\u015Bwie\u017C",
   "edit-title": "Edytuj tytu\u0142",
+  "open-in-opentodo": "Otw\xF3rz w OpenTodo",
   "delete-task": "Usu\u0144 zadanie",
   "add-subtask": "Dodaj podzadanie\u2026",
   "due-today": "Na dzi\u015B",
@@ -1086,6 +1093,7 @@ var strings8 = {
   "retry": "Tentar novamente",
   "refresh": "Atualizar",
   "edit-title": "Editar t\xEDtulo",
+  "open-in-opentodo": "Abrir no OpenTodo",
   "delete-task": "Excluir tarefa",
   "add-subtask": "Adicionar subtarefa\u2026",
   "due-today": "Para hoje",
@@ -1147,6 +1155,7 @@ var strings9 = {
   "retry": "Tekrar dene",
   "refresh": "Yenile",
   "edit-title": "Ba\u015Fl\u0131\u011F\u0131 d\xFCzenle",
+  "open-in-opentodo": "OpenTodo'da a\xE7",
   "delete-task": "G\xF6revi sil",
   "add-subtask": "Alt g\xF6rev ekle\u2026",
   "due-today": "Bug\xFCne",
@@ -1208,6 +1217,7 @@ var strings10 = {
   "retry": "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
   "refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
   "edit-title": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435",
+  "open-in-opentodo": "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0432 OpenTodo",
   "delete-task": "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
   "add-subtask": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0443\u2026",
   "due-today": "\u041D\u0430 \u0441\u0435\u0433\u043E\u0434\u043D\u044F",
@@ -1278,6 +1288,7 @@ var strings11 = {
   "retry": "Re\xEEncearc\u0103",
   "refresh": "Re\xEEmprosp\u0103tare",
   "edit-title": "Modific\u0103 titlul",
+  "open-in-opentodo": "Deschide \xEEn OpenTodo",
   "delete-task": "\u0218terge sarcina",
   "add-subtask": "Adaug\u0103 o subsarcin\u0103\u2026",
   "due-today": "Pentru azi",
@@ -1345,6 +1356,7 @@ var strings12 = {
   "retry": "\u518D\u8A66\u884C",
   "refresh": "\u66F4\u65B0",
   "edit-title": "\u30BF\u30A4\u30C8\u30EB\u3092\u7DE8\u96C6",
+  "open-in-opentodo": "OpenTodo\u3067\u958B\u304F",
   "delete-task": "\u30BF\u30B9\u30AF\u3092\u524A\u9664",
   "add-subtask": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u2026",
   "due-today": "\u4ECA\u65E5\u306B",
@@ -1406,6 +1418,7 @@ var strings13 = {
   "retry": "\u91CD\u8A66",
   "refresh": "\u91CD\u65B0\u6574\u7406",
   "edit-title": "\u7DE8\u8F2F\u6A19\u984C",
+  "open-in-opentodo": "\u5728 OpenTodo \u958B\u555F",
   "delete-task": "\u522A\u9664\u4EFB\u52D9",
   "add-subtask": "\u65B0\u589E\u5B50\u4EFB\u52D9\u2026",
   "due-today": "\u8A2D\u70BA\u4ECA\u5929",
@@ -2782,13 +2795,40 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       }
     });
     const body = row.createDiv({ cls: "ot-task-body" });
-    const titleEl = body.createEl("a", {
-      cls: "ot-title",
-      text: task.title,
+    const titleRow = body.createDiv({ cls: "ot-title-row" });
+    const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
+    titleEl.setAttribute("role", "button");
+    titleEl.setAttribute("tabindex", "0");
+    const openBtn = titleRow.createEl("a", {
+      cls: "ot-open-btn",
       href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`
     });
-    titleEl.setAttribute("target", "_blank");
-    titleEl.setAttribute("rel", "noopener");
+    (0, import_obsidian2.setIcon)(openBtn, "external-link");
+    openBtn.setAttribute("target", "_blank");
+    openBtn.setAttribute("rel", "noopener");
+    openBtn.setAttribute("aria-label", t("open-in-opentodo"));
+    const openTaskInApp = () => {
+      window.open(
+        `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
+        "_blank",
+        "noopener"
+      );
+    };
+    titleEl.addEventListener("click", (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        openTaskInApp();
+        return;
+      }
+      e.preventDefault();
+      this.editTaskTitle(task);
+    });
+    titleEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        this.editTaskTitle(task);
+      }
+    });
     row.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       this.openTaskMenu(e, task);
@@ -2924,9 +2964,15 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     const save = async () => {
       if (settled) return;
       settled = true;
-      const newTitle = input.value.trim();
-      if (newTitle && newTitle !== task.title) {
-        await this.updateTaskSafe(task.id, { title: newTitle });
+      const raw = input.value.trim();
+      if (raw && raw !== task.title) {
+        const qa = parseQuickAdd(raw, this.engine);
+        const patch = { title: qa.title };
+        if (qa.due) patch.due = qa.due;
+        if (qa.priority != null) patch.priority = qa.priority;
+        if (qa.labels.length > 0) patch.labels = qa.labels;
+        if (qa.projectId) patch.project_id = qa.projectId;
+        await this.updateTaskSafe(task.id, patch);
         new import_obsidian2.Notice(t("title-saved"));
       } else {
         this.render();

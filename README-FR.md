@@ -65,15 +65,15 @@ Le bloc affiche :
 - un champ de saisie pour créer une tâche ;
 - la liste des tâches correspondant au filtre.
 
-Chaque tâche montre son titre (lien vers OpenTodo), sa date, sa priorité, son projet et ses étiquettes.
+Chaque tâche montre son titre, sa date, sa priorité, son projet et ses étiquettes. **Cliquez sur le titre d'une tâche pour l'éditer en ligne** (Entrée valide, Échap annule) ; la petite icône de lien (ou Ctrl/Cmd+clic) ouvre la tâche dans OpenTodo. À l'enregistrement, la même syntaxe rapide que la création s'applique : `@étiquette`, `#projet`, `p1`–`p3`, dates… sont extraits du texte modifié, le reste devient le titre.
 
 ### Éditer les tâches
 
-Clic droit (menu contextuel) sur une tâche pour des actions rapides :
+**Clic droit (menu contextuel)** sur une tâche pour des actions rapides :
 
 - **Replanifier** : pour aujourd'hui, demain, dans une semaine, ou retirer la date
 - **Priorité** : P1 à P4
-- **Modifier le titre** : édition en ligne (Entrée valide, Échap annule)
+- **Modifier le titre** : édition en ligne (idem clic sur le titre)
 - **Ajouter une sous-tâche** : hérite du projet et de la date du parent
 - **Supprimer** (avec confirmation)
 

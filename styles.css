@@ -302,7 +302,14 @@ body.theme-dark {
   gap: 2px;
 }
 
-/* Title */
+/* Title — click edits inline, Ctrl/Cmd+click or the external-link icon
+   opens the task in OpenTodo */
+
+.ot-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
 
 .ot-title {
   color: var(--text-normal);
@@ -310,10 +317,39 @@ body.theme-dark {
   font-size: var(--font-text-size);
   line-height: 1.4;
   word-break: break-word;
+  cursor: text;
+  flex: 1;
+  min-width: 0;
 }
 
 .ot-title:hover {
   color: var(--text-accent);
+}
+
+.ot-open-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-faint);
+  text-decoration: none;
+  line-height: 1;
+  align-self: center;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.ot-task:hover .ot-open-btn,
+.ot-open-btn:focus {
+  opacity: 1;
+}
+
+.ot-open-btn:hover {
+  color: var(--text-accent);
+}
+
+.ot-open-btn .svg-icon {
+  width: 12px;
+  height: 12px;
 }
 
 .ot-task--done .ot-title {
@@ -350,21 +386,15 @@ body.theme-dark {
   color: var(--ot-due-overdue);
 }
 
-.ot-task--due-today .ot-title {
-  color: var(--ot-due-today);
-}
-
-.ot-task--overdue .ot-title {
-  color: var(--ot-due-overdue);
-}
-
-/* Priority */
+/* Priority badge in metadata — neutral color: the priority color stays
+   on the checkbox only */
 
 .ot-prio {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   font-weight: 600;
+  color: var(--text-muted);
 }
 
 .ot-prio-icon {
@@ -375,30 +405,7 @@ body.theme-dark {
   width: 12px;
   height: 12px;
   transform: scaleX(-1);
-}
-
-.ot-prio--1 {
-  color: var(--ot-p1);
-}
-
-.ot-prio--1 .ot-prio-icon .svg-icon {
-  color: var(--ot-p1);
-}
-
-.ot-prio--2 {
-  color: var(--ot-p2);
-}
-
-.ot-prio--2 .ot-prio-icon .svg-icon {
-  color: var(--ot-p2);
-}
-
-.ot-prio--3 {
-  color: var(--ot-p3);
-}
-
-.ot-prio--3 .ot-prio-icon .svg-icon {
-  color: var(--ot-p3);
+  color: var(--text-muted);
 }
 
 /* Project */

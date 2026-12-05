@@ -6,6 +6,7 @@ export const strings: typeof frStrings = {
   "retry": "Tekrar dene",
   "refresh": "Yenile",
   "edit-title": "Başlığı düzenle",
+  "open-in-opentodo": "OpenTodo'da aç",
   "delete-task": "Görevi sil",
   "add-subtask": "Alt görev ekle…",
   "due-today": "Bugüne",

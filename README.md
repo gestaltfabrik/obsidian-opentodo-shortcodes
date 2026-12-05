@@ -65,15 +65,15 @@ The block displays:
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title (link to OpenTodo), due date, priority, project and labels.
+Each task shows its title, due date, priority, project and labels. **Click a task title to edit it inline** (Enter saves, Escape cancels); the small link icon (or Ctrl/Cmd+click) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p3`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
-Right-click (context menu) on a task for quick actions:
+**Right-click (context menu)** on a task for quick actions:
 
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
-- **Edit title**: inline editing (Enter saves, Escape cancels)
+- **Edit title**: inline editing (same as clicking the title)
 - **Add a subtask**: inherits the parent's project and due date
 - **Delete** (with confirmation)
 
