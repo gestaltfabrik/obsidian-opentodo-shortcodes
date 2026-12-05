@@ -1,6 +1,7 @@
 import type { FilterNode, CompareOp, DateValue } from "./parser";
 import type { Task } from "../types";
 import type { SyncEngine } from "../sync";
+import { todayStr, addDays, localDateStr } from "../dates";
 
 export function evaluateFilter(
   filter: FilterNode,
@@ -183,18 +184,7 @@ function getTaskDateStr(field: string, task: Task): string | null {
 }
 
 function msToDate(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function todayStr(): string {
-  return msToDate(Date.now());
-}
-
-function addDays(dateStr: string, n: number): string {
-  const d = new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + n);
-  return msToDate(d.getTime());
+  return localDateStr(new Date(ms));
 }
 
 type ResolvedDate =

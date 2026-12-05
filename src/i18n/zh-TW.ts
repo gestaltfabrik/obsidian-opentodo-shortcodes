@@ -3,6 +3,7 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "載入中…",
   "empty": "沒有符合此篩選條件的任務。",
+  "retry": "重試",
   "refresh": "重新整理",
   "add-task": "新增任務…",
   "settings.connected": "已連線",
@@ -33,6 +34,7 @@ export const templates: typeof frTemplates = {
   "create-failed": (msg) => `建立失敗：${msg}`,
   "connect-failed": (msg) => `連線失敗：${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes：連線失敗 — ${msg}`,
+  "load-error": (msg) => `無法載入任務：${msg}`,
   "connected": (version) => `已連線至 OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `已連線至 ${url}，使用者 ${user} · OpenTodo ${version}`,

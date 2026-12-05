@@ -3,6 +3,7 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Cargando…",
   "empty": "Ninguna tarea coincide con este filtro.",
+  "retry": "Reintentar",
   "refresh": "Actualizar",
   "add-task": "Añadir una tarea…",
   "settings.connected": "Conectado",
@@ -33,6 +34,7 @@ export const templates: typeof frTemplates = {
   "create-failed": (msg) => `Error al crear: ${msg}`,
   "connect-failed": (msg) => `Error de conexión: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: error de conexión — ${msg}`,
+  "load-error": (msg) => `No se pudieron cargar las tareas: ${msg}`,
   "connected": (version) => `Conectado a OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `Conectado a ${url} como ${user} · OpenTodo ${version}`,

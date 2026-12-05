@@ -40,6 +40,17 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
 
     if (this.api.configured) {
       this.startSync();
+      // If the server was unreachable at startup, retry when the app
+      // regains focus (covers laptop sleep / network loss scenarios).
+      this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+        if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
+          this.startSync();
+        } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
+          // Retry succeeded earlier — mark as started so we don't re-run
+          // the initial load on every focus change.
+          this.started = true;
+        }
+      }));
     }
   }
 
@@ -56,6 +67,11 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       new Notice(tf("sync-failed")(msg));
+      this.started = false;
+    }
+    // start() swallows the failure into sync.loadError; reflect it in the
+    // plugin state so the retry-on-focus logic can kick in.
+    if (this.sync.loadError) {
       this.started = false;
     }
   }

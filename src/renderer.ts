@@ -6,6 +6,7 @@ import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
 import { parseQuickAdd } from "./quickadd";
 import { t, tf } from "./i18n";
+import { todayStr, addDays } from "./dates";
 
 type SortMode = "priority" | "due" | "created" | "title";
 
@@ -68,19 +69,28 @@ const PRIORITY_CSS_VARS: Record<number, string> = {
   4: "var(--ot-p4)",
 };
 
+function filterMentionsSubtasks(node: FilterNode): boolean {
+  switch (node.type) {
+    case "keyword":
+      return node.name === "subtask";
+    case "and":
+    case "or":
+      return filterMentionsSubtasks(node.left) || filterMentionsSubtasks(node.right);
+    case "not":
+      return filterMentionsSubtasks(node.child);
+    default:
+      return false;
+  }
+}
+
 function formatDueLabel(dateStr: string): string {
-  const today = new Date();
-  const todayStr = today.toISOString().slice(0, 10);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().slice(0, 10);
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().slice(0, 10);
+  const today = todayStr();
+  const tomorrowStr = addDays(today, 1);
+  const yesterdayStr = addDays(today, -1);
 
   const lang = navigator.language ?? "fr-FR";
 
-  if (dateStr === todayStr) {
+  if (dateStr === today) {
     return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
   }
   if (dateStr === tomorrowStr) {
@@ -91,7 +101,8 @@ function formatDueLabel(dateStr: string): string {
   }
 
   const d = new Date(dateStr + "T00:00:00");
-  const diffDays = Math.round((d.getTime() - today.getTime()) / 86400000);
+  const todayDate = new Date(today + "T00:00:00");
+  const diffDays = Math.round((d.getTime() - todayDate.getTime()) / 86400000);
   if (diffDays > 0 && diffDays <= 6) {
     return d.toLocaleDateString(lang, { weekday: "long" });
   }
@@ -167,14 +178,34 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     if (!this.filter) return;
 
     if (!this.engine.loaded) {
-      el.createDiv({ cls: "opentodo-loading", text: t("loading") });
+      if (this.engine.loadError) {
+        const errEl = el.createDiv({ cls: "opentodo-error" });
+        errEl.createSpan({ text: tf("load-error")(this.engine.loadError) });
+        const retryBtn = errEl.createEl("button", {
+          cls: "ot-more-btn ot-retry-btn",
+          text: t("retry"),
+        });
+        retryBtn.addEventListener("click", async () => {
+          retryBtn.setAttribute("disabled", "true");
+          retryBtn.setText(t("loading"));
+          // retry() notifies listeners on both success and failure, which
+          // re-renders this block — no explicit render() here.
+          await this.engine.retry();
+        });
+      } else {
+        el.createDiv({ cls: "ot-loading", text: t("loading") });
+      }
       return;
     }
 
     const allTasks = Array.from(this.engine.tasks.values());
     let matched = evaluateFilter(this.filter, allTasks, this.engine);
 
-    matched = matched.filter((t) => !t.parent_id);
+    // By default only root tasks are listed; but if the filter explicitly
+    // targets subtasks, don't strip them out.
+    if (!filterMentionsSubtasks(this.filter)) {
+      matched = matched.filter((t) => !t.parent_id);
+    }
 
     if (this.showSubtasks) {
       const matchedIds = new Set(matched.map((t) => t.id));
@@ -219,7 +250,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
     setIcon(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
-    refreshBtn.addEventListener("click", () => this.render());
+    refreshBtn.addEventListener("click", async () => {
+      refreshBtn.setAttribute("disabled", "true");
+      try {
+        await this.engine.refresh();
+      } catch { /* rendered state unchanged */ }
+      this.render();
+    });
 
     // New task input
     this.renderNewTaskInput(el);
@@ -408,10 +445,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     if (task.completed_at) row.addClass("ot-task--done");
 
     if (task.due && !task.completed_at) {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      if (task.due.date < todayStr) {
+      const today = todayStr();
+      if (task.due.date < today) {
         row.addClass("ot-task--overdue");
-      } else if (task.due.date === todayStr) {
+      } else if (task.due.date === today) {
         row.addClass("ot-task--due-today");
       }
     }
@@ -458,7 +495,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       // Due date
       if (task.due) {
         const dueEl = meta.createSpan({ cls: "ot-due" });
-        const today = new Date().toISOString().slice(0, 10);
+        const today = todayStr();
         if (task.due.date < today && !task.completed_at) {
           dueEl.addClass("ot-due--overdue");
         }

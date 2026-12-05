@@ -23,6 +23,21 @@ export class SyncEngine {
   private api: OpenTodoAPI;
   private pollIntervalConnected: number;
   private pollIntervalDisconnected: number;
+  private startPromise: Promise<void> | null = null;
+  private stopped = false;
+  private sseRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncInFlight: Promise<void> | null = null;
+
+  /** Non-null when the initial load failed (server unreachable). */
+  loadError: string | null = null;
+  /**
+   * Set when `loadError` came from the startup path (network loss at boot).
+   * The retry-on-focus handler only reacts to startup failures — a user's
+   * failed manual retry shouldn't be re-triggered behind their back while
+   * they are, say, fixing the server URL in settings.
+   */
+  loadErrorFromStartup = false;
 
   constructor(
     api: OpenTodoAPI,
@@ -47,17 +62,45 @@ export class SyncEngine {
   }
 
   async start() {
-    await this.initialLoad();
-    this.connectSSE();
-    this.schedulePoll();
+    if (this.startPromise) return this.startPromise;
+    this.stopped = false;
+    this.startPromise = (async () => {
+      try {
+        await this.initialLoad();
+        this.loadError = null;
+        this.loadErrorFromStartup = false;
+      } catch (e: unknown) {
+        this.loadError = e instanceof Error ? e.message : String(e);
+        this.loadErrorFromStartup = true;
+        this.notifyListeners();
+        return;
+      }
+      if (this.stopped) return;
+      this.connectSSE();
+      this.schedulePoll();
+    })();
+    try {
+      await this.startPromise;
+    } finally {
+      this.startPromise = null;
+    }
   }
 
   stop() {
+    this.stopped = true;
     this.sseAbort?.abort();
     this.sseAbort = null;
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
+    }
+    if (this.sseRetryTimer) {
+      clearTimeout(this.sseRetryTimer);
+      this.sseRetryTimer = null;
+    }
+    if (this.syncDebounceTimer) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
     }
   }
 
@@ -141,40 +184,46 @@ export class SyncEngine {
   }
 
   private async doSyncExchange() {
-    try {
-      const resp = await this.api.sync({
-        device: this.deviceId,
-        cursor: this.cursor,
-        ops: [],
-        features: ["clock_skew"],
-      });
-      if (resp.generation && this.generation && resp.generation !== this.generation) {
-        await this.initialLoad();
-        return;
-      }
-      if (resp.ops.length > 0) {
-        this.applyOps(resp.ops);
-        this.cursor = resp.cursor;
-        if (resp.generation) this.generation = resp.generation;
-        let hasMore = resp.hasMore;
-        while (hasMore) {
-          const next = await this.api.sync({
-            device: this.deviceId,
-            cursor: this.cursor,
-            ops: [],
-            features: ["clock_skew"],
-          });
-          this.applyOps(next.ops);
-          this.cursor = next.cursor;
-          hasMore = next.hasMore;
+    if (this.syncInFlight) return this.syncInFlight;
+    this.syncInFlight = (async () => {
+      try {
+        const resp = await this.api.sync({
+          device: this.deviceId,
+          cursor: this.cursor,
+          ops: [],
+          features: ["clock_skew"],
+        });
+        if (resp.generation && this.generation && resp.generation !== this.generation) {
+          await this.initialLoad();
+          return;
         }
-        this.notifyListeners();
-      } else {
-        this.cursor = resp.cursor;
+        if (resp.ops.length > 0) {
+          this.applyOps(resp.ops);
+          this.cursor = resp.cursor;
+          if (resp.generation) this.generation = resp.generation;
+          let hasMore = resp.hasMore;
+          while (hasMore) {
+            const next = await this.api.sync({
+              device: this.deviceId,
+              cursor: this.cursor,
+              ops: [],
+              features: ["clock_skew"],
+            });
+            this.applyOps(next.ops);
+            this.cursor = next.cursor;
+            hasMore = next.hasMore;
+          }
+          this.notifyListeners();
+        } else {
+          this.cursor = resp.cursor;
+        }
+      } catch {
+        // Will retry on next poll or SSE event
+      } finally {
+        this.syncInFlight = null;
       }
-    } catch {
-      // Will retry on next poll or SSE event
-    }
+    })();
+    return this.syncInFlight;
   }
 
   private connectSSE() {
@@ -189,7 +238,39 @@ export class SyncEngine {
     this.startSSE(url, abort.signal);
   }
 
+  /** Force a sync exchange now (e.g. refresh button), coalescing calls. */
+  async refresh(): Promise<void> {
+    // If an exchange is already in flight, wait for it to settle, then run
+    // a fresh one — the in-flight exchange may have been issued before the
+    // user clicked, with a stale cursor.
+    if (this.syncInFlight) {
+      await this.syncInFlight.catch(() => {});
+    }
+    await this.doSyncExchange();
+  }
+
+  /** Retry the initial load after a failure (e.g. retry button). */
+  async retry(): Promise<void> {
+    if (this.loaded) return;
+    this.stopped = false;
+    try {
+      await this.initialLoad();
+      this.loadError = null;
+      this.loadErrorFromStartup = false;
+    } catch (e: unknown) {
+      this.loadError = e instanceof Error ? e.message : String(e);
+      // Manual retry failure: do NOT set loadErrorFromStartup, so the
+      // retry-on-focus handler stays out of the user's way.
+      this.notifyListeners();
+      return;
+    }
+    if (this.stopped) return;
+    this.connectSSE();
+    this.schedulePoll();
+  }
+
   private async startSSE(url: string, signal: AbortSignal) {
+    if (this.stopped) return;
     try {
       const resp = await fetch(url, {
         headers: {
@@ -202,7 +283,7 @@ export class SyncEngine {
 
       if (!resp.ok || !resp.body) {
         this.sseConnected = false;
-        this.scheduleSSERetry(signal);
+        this.scheduleSSERetry();
         return;
       }
 
@@ -223,31 +304,50 @@ export class SyncEngine {
 
         for (const line of lines) {
           if (line.startsWith("event: ops") || line.startsWith("data: {")) {
-            this.doSyncExchange();
+            this.scheduleSyncExchange();
           }
         }
       }
 
       if (!signal.aborted) {
         this.sseConnected = false;
-        this.scheduleSSERetry(signal);
+        this.scheduleSSERetry();
       }
     } catch {
       if (signal.aborted) return;
       this.sseConnected = false;
-      this.scheduleSSERetry(signal);
+      this.scheduleSSERetry();
     }
   }
 
-  private scheduleSSERetry(signal: AbortSignal) {
+  private scheduleSSERetry() {
+    if (this.stopped) return;
+    if (this.sseRetryTimer) clearTimeout(this.sseRetryTimer);
     const jitter = Math.random() * this.retryDelay * 0.5;
     const delay = this.retryDelay + jitter;
     this.retryDelay = Math.min(this.retryDelay * 2, this.maxRetryDelay);
-    setTimeout(() => {
-      if (!signal.aborted) {
-        this.startSSE(this.api.sseUrl(this.deviceId), signal);
+    this.sseRetryTimer = setTimeout(() => {
+      this.sseRetryTimer = null;
+      if (this.stopped) return;
+      if (!this.sseAbort) {
+        // Engine was fully stopped (SSE never connected) — reconnect cleanly
+        this.connectSSE();
+        return;
       }
+      this.startSSE(this.api.sseUrl(this.deviceId), this.sseAbort.signal);
     }, delay);
+  }
+
+  /**
+   * Debounced sync exchange: the server may push several SSE events at once
+   * (one per op); without a debounce each triggers a full exchange.
+   */
+  private scheduleSyncExchange() {
+    if (this.syncDebounceTimer) return;
+    this.syncDebounceTimer = setTimeout(() => {
+      this.syncDebounceTimer = null;
+      void this.doSyncExchange();
+    }, 200);
   }
 
   private schedulePoll() {

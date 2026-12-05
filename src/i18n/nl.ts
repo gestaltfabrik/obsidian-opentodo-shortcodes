@@ -3,6 +3,7 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Laden…",
   "empty": "Geen taken komen overeen met dit filter.",
+  "retry": "Opnieuw proberen",
   "refresh": "Vernieuwen",
   "add-task": "Taak toevoegen…",
   "settings.connected": "Verbonden",
@@ -33,6 +34,7 @@ export const templates: typeof frTemplates = {
   "create-failed": (msg) => `Aanmaken mislukt: ${msg}`,
   "connect-failed": (msg) => `Verbinding mislukt: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: verbinding mislukt — ${msg}`,
+  "load-error": (msg) => `Kon taken niet laden: ${msg}`,
   "connected": (version) => `Verbonden met OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `Verbonden met ${url} als ${user} · OpenTodo ${version}`,

@@ -1,6 +1,7 @@
 import type { FilterNode, DateValue } from "./parser";
 import type { DueDate } from "../types";
 import type { SyncEngine } from "../sync";
+import { todayStr, addDays } from "../dates";
 
 export interface FilterDefaults {
   projectId: string | null;
@@ -71,17 +72,6 @@ function resolveDateValueToDue(value: DateValue): DueDate | null {
     default:
       return null;
   }
-}
-
-function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function addDays(dateStr: string, n: number): string {
-  const d = new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function weekdayIndex(name: string): number {

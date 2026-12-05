@@ -1,6 +1,7 @@
 export const strings = {
   "loading": "Chargement…",
   "empty": "Aucune tâche ne correspond à ce filtre.",
+  "retry": "Réessayer",
   "refresh": "Rafraîchir",
   "add-task": "Ajouter une tâche…",
   "settings.connected": "Connecté",
@@ -31,6 +32,7 @@ export const templates = {
   "create-failed": (msg: string) => `Échec de création : ${msg}`,
   "connect-failed": (msg: string) => `Échec de connexion : ${msg}`,
   "sync-failed": (msg: string) => `OpenTodo Shortcodes : échec de connexion — ${msg}`,
+  "load-error": (msg: string) => `Impossible de charger les tâches : ${msg}`,
   "connected": (version: string) => `Connecté à OpenTodo ${version}`,
   "settings.connected-desc": (url: string, user: string, version: string) =>
     `Connecté à ${url} en tant que ${user} · OpenTodo ${version}`,

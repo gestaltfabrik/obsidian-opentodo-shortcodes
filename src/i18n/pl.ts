@@ -3,6 +3,7 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Ładowanie…",
   "empty": "Żadne zadanie nie pasuje do tego filtra.",
+  "retry": "Spróbuj ponownie",
   "refresh": "Odśwież",
   "add-task": "Dodaj zadanie…",
   "settings.connected": "Połączono",
@@ -33,6 +34,7 @@ export const templates: typeof frTemplates = {
   "create-failed": (msg) => `Tworzenie nie powiodło się: ${msg}`,
   "connect-failed": (msg) => `Połączenie nie powiodło się: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: połączenie nie powiodło się — ${msg}`,
+  "load-error": (msg) => `Nie udało się załadować zadań: ${msg}`,
   "connected": (version) => `Połączono z OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `Połączono z ${url} jako ${user} · OpenTodo ${version}`,

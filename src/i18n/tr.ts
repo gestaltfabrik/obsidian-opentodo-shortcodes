@@ -3,6 +3,7 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Yükleniyor…",
   "empty": "Bu filtreyle eşleşen görev yok.",
+  "retry": "Tekrar dene",
   "refresh": "Yenile",
   "add-task": "Görev ekle…",
   "settings.connected": "Bağlandı",
@@ -33,6 +34,7 @@ export const templates: typeof frTemplates = {
   "create-failed": (msg) => `Oluşturma başarısız: ${msg}`,
   "connect-failed": (msg) => `Bağlantı başarısız: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: bağlantı başarısız — ${msg}`,
+  "load-error": (msg) => `Görevler yüklenemedi: ${msg}`,
   "connected": (version) => `OpenTodo ${version} ile bağlandı`,
   "settings.connected-desc": (url, user, version) =>
     `${url} adresine ${user} olarak bağlandı · OpenTodo ${version}`,

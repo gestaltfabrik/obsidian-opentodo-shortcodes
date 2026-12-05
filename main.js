@@ -149,6 +149,20 @@ var SyncEngine = class {
   api;
   pollIntervalConnected;
   pollIntervalDisconnected;
+  startPromise = null;
+  stopped = false;
+  sseRetryTimer = null;
+  syncDebounceTimer = null;
+  syncInFlight = null;
+  /** Non-null when the initial load failed (server unreachable). */
+  loadError = null;
+  /**
+   * Set when `loadError` came from the startup path (network loss at boot).
+   * The retry-on-focus handler only reacts to startup failures — a user's
+   * failed manual retry shouldn't be re-triggered behind their back while
+   * they are, say, fixing the server URL in settings.
+   */
+  loadErrorFromStartup = false;
   constructor(api, opts) {
     this.api = api;
     this.deviceId = `obsidian-shortcodes:${crypto.randomUUID()}`;
@@ -165,16 +179,44 @@ var SyncEngine = class {
     for (const cb of this.listeners) cb();
   }
   async start() {
-    await this.initialLoad();
-    this.connectSSE();
-    this.schedulePoll();
+    if (this.startPromise) return this.startPromise;
+    this.stopped = false;
+    this.startPromise = (async () => {
+      try {
+        await this.initialLoad();
+        this.loadError = null;
+        this.loadErrorFromStartup = false;
+      } catch (e) {
+        this.loadError = e instanceof Error ? e.message : String(e);
+        this.loadErrorFromStartup = true;
+        this.notifyListeners();
+        return;
+      }
+      if (this.stopped) return;
+      this.connectSSE();
+      this.schedulePoll();
+    })();
+    try {
+      await this.startPromise;
+    } finally {
+      this.startPromise = null;
+    }
   }
   stop() {
+    this.stopped = true;
     this.sseAbort?.abort();
     this.sseAbort = null;
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
+    }
+    if (this.sseRetryTimer) {
+      clearTimeout(this.sseRetryTimer);
+      this.sseRetryTimer = null;
+    }
+    if (this.syncDebounceTimer) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
     }
   }
   async initialLoad() {
@@ -249,39 +291,45 @@ var SyncEngine = class {
     entity[op.field] = op.value;
   }
   async doSyncExchange() {
-    try {
-      const resp = await this.api.sync({
-        device: this.deviceId,
-        cursor: this.cursor,
-        ops: [],
-        features: ["clock_skew"]
-      });
-      if (resp.generation && this.generation && resp.generation !== this.generation) {
-        await this.initialLoad();
-        return;
-      }
-      if (resp.ops.length > 0) {
-        this.applyOps(resp.ops);
-        this.cursor = resp.cursor;
-        if (resp.generation) this.generation = resp.generation;
-        let hasMore = resp.hasMore;
-        while (hasMore) {
-          const next = await this.api.sync({
-            device: this.deviceId,
-            cursor: this.cursor,
-            ops: [],
-            features: ["clock_skew"]
-          });
-          this.applyOps(next.ops);
-          this.cursor = next.cursor;
-          hasMore = next.hasMore;
+    if (this.syncInFlight) return this.syncInFlight;
+    this.syncInFlight = (async () => {
+      try {
+        const resp = await this.api.sync({
+          device: this.deviceId,
+          cursor: this.cursor,
+          ops: [],
+          features: ["clock_skew"]
+        });
+        if (resp.generation && this.generation && resp.generation !== this.generation) {
+          await this.initialLoad();
+          return;
         }
-        this.notifyListeners();
-      } else {
-        this.cursor = resp.cursor;
+        if (resp.ops.length > 0) {
+          this.applyOps(resp.ops);
+          this.cursor = resp.cursor;
+          if (resp.generation) this.generation = resp.generation;
+          let hasMore = resp.hasMore;
+          while (hasMore) {
+            const next = await this.api.sync({
+              device: this.deviceId,
+              cursor: this.cursor,
+              ops: [],
+              features: ["clock_skew"]
+            });
+            this.applyOps(next.ops);
+            this.cursor = next.cursor;
+            hasMore = next.hasMore;
+          }
+          this.notifyListeners();
+        } else {
+          this.cursor = resp.cursor;
+        }
+      } catch {
+      } finally {
+        this.syncInFlight = null;
       }
-    } catch {
-    }
+    })();
+    return this.syncInFlight;
   }
   connectSSE() {
     if (!this.api.configured) return;
@@ -291,7 +339,33 @@ var SyncEngine = class {
     const url = this.api.sseUrl(this.deviceId);
     this.startSSE(url, abort.signal);
   }
+  /** Force a sync exchange now (e.g. refresh button), coalescing calls. */
+  async refresh() {
+    if (this.syncInFlight) {
+      await this.syncInFlight.catch(() => {
+      });
+    }
+    await this.doSyncExchange();
+  }
+  /** Retry the initial load after a failure (e.g. retry button). */
+  async retry() {
+    if (this.loaded) return;
+    this.stopped = false;
+    try {
+      await this.initialLoad();
+      this.loadError = null;
+      this.loadErrorFromStartup = false;
+    } catch (e) {
+      this.loadError = e instanceof Error ? e.message : String(e);
+      this.notifyListeners();
+      return;
+    }
+    if (this.stopped) return;
+    this.connectSSE();
+    this.schedulePoll();
+  }
   async startSSE(url, signal) {
+    if (this.stopped) return;
     try {
       const resp = await fetch(url, {
         headers: {
@@ -303,7 +377,7 @@ var SyncEngine = class {
       });
       if (!resp.ok || !resp.body) {
         this.sseConnected = false;
-        this.scheduleSSERetry(signal);
+        this.scheduleSSERetry();
         return;
       }
       this.sseConnected = true;
@@ -319,29 +393,46 @@ var SyncEngine = class {
         buffer = lines.pop() ?? "";
         for (const line of lines) {
           if (line.startsWith("event: ops") || line.startsWith("data: {")) {
-            this.doSyncExchange();
+            this.scheduleSyncExchange();
           }
         }
       }
       if (!signal.aborted) {
         this.sseConnected = false;
-        this.scheduleSSERetry(signal);
+        this.scheduleSSERetry();
       }
     } catch {
       if (signal.aborted) return;
       this.sseConnected = false;
-      this.scheduleSSERetry(signal);
+      this.scheduleSSERetry();
     }
   }
-  scheduleSSERetry(signal) {
+  scheduleSSERetry() {
+    if (this.stopped) return;
+    if (this.sseRetryTimer) clearTimeout(this.sseRetryTimer);
     const jitter = Math.random() * this.retryDelay * 0.5;
     const delay = this.retryDelay + jitter;
     this.retryDelay = Math.min(this.retryDelay * 2, this.maxRetryDelay);
-    setTimeout(() => {
-      if (!signal.aborted) {
-        this.startSSE(this.api.sseUrl(this.deviceId), signal);
+    this.sseRetryTimer = setTimeout(() => {
+      this.sseRetryTimer = null;
+      if (this.stopped) return;
+      if (!this.sseAbort) {
+        this.connectSSE();
+        return;
       }
+      this.startSSE(this.api.sseUrl(this.deviceId), this.sseAbort.signal);
     }, delay);
+  }
+  /**
+   * Debounced sync exchange: the server may push several SSE events at once
+   * (one per op); without a debounce each triggers a full exchange.
+   */
+  scheduleSyncExchange() {
+    if (this.syncDebounceTimer) return;
+    this.syncDebounceTimer = setTimeout(() => {
+      this.syncDebounceTimer = null;
+      void this.doSyncExchange();
+    }, 200);
   }
   schedulePoll() {
     if (this.pollTimer) clearTimeout(this.pollTimer);
@@ -710,6 +801,19 @@ function readNumber(s) {
   return null;
 }
 
+// src/dates.ts
+function localDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function todayStr() {
+  return localDateStr(/* @__PURE__ */ new Date());
+}
+function addDays(dateStr, n) {
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
+  d.setDate(d.getDate() + n);
+  return localDateStr(d);
+}
+
 // src/filter/evaluator.ts
 function evaluateFilter(filter, tasks, engine) {
   const includeCompleted = filterMentionsCompleted(filter);
@@ -856,16 +960,7 @@ function getTaskDateStr(field, task) {
   return null;
 }
 function msToDate(ms) {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-function todayStr() {
-  return msToDate(Date.now());
-}
-function addDays(dateStr, n) {
-  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + n);
-  return msToDate(d.getTime());
+  return localDateStr(new Date(ms));
 }
 function resolveDateValue(value) {
   switch (value.kind) {
@@ -1034,9 +1129,9 @@ function walk(node, out, engine) {
       break;
     case "keyword":
       if (node.name === "today" && !out.due) {
-        out.due = { date: todayStr2() };
+        out.due = { date: todayStr() };
       } else if (node.name === "tomorrow" && !out.due) {
-        out.due = { date: addDays2(todayStr2(), 1) };
+        out.due = { date: addDays(todayStr(), 1) };
       }
       break;
     case "and":
@@ -1051,10 +1146,10 @@ function walk(node, out, engine) {
 function resolveDateValueToDue(value) {
   switch (value.kind) {
     case "relative": {
-      const today = todayStr2();
+      const today = todayStr();
       if (value.name === "today") return { date: today };
-      if (value.name === "tomorrow") return { date: addDays2(today, 1) };
-      if (value.name === "yesterday") return { date: addDays2(today, -1) };
+      if (value.name === "tomorrow") return { date: addDays(today, 1) };
+      if (value.name === "yesterday") return { date: addDays(today, -1) };
       const dayIdx = weekdayIndex2(value.name);
       if (dayIdx >= 0) {
         const now = /* @__PURE__ */ new Date();
@@ -1062,7 +1157,7 @@ function resolveDateValueToDue(value) {
         const tgt = dayIdx === 0 ? 7 : dayIdx;
         let diff = tgt - cur;
         if (diff < 0) diff += 7;
-        return { date: addDays2(today, diff) };
+        return { date: addDays(today, diff) };
       }
       return null;
     }
@@ -1070,20 +1165,11 @@ function resolveDateValueToDue(value) {
       return { date: value.date };
     case "offset": {
       const days = value.direction === "past" ? -value.days : value.days;
-      return { date: addDays2(todayStr2(), days) };
+      return { date: addDays(todayStr(), days) };
     }
     default:
       return null;
   }
-}
-function todayStr2() {
-  const d = /* @__PURE__ */ new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-function addDays2(dateStr, n) {
-  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function weekdayIndex2(name) {
   const days = {
@@ -1230,6 +1316,7 @@ function nextWeekday(from, day) {
 var strings = {
   "loading": "Chargement\u2026",
   "empty": "Aucune t\xE2che ne correspond \xE0 ce filtre.",
+  "retry": "R\xE9essayer",
   "refresh": "Rafra\xEEchir",
   "add-task": "Ajouter une t\xE2che\u2026",
   "settings.connected": "Connect\xE9",
@@ -1259,6 +1346,7 @@ var templates = {
   "create-failed": (msg) => `\xC9chec de cr\xE9ation : ${msg}`,
   "connect-failed": (msg) => `\xC9chec de connexion : ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes : \xE9chec de connexion \u2014 ${msg}`,
+  "load-error": (msg) => `Impossible de charger les t\xE2ches : ${msg}`,
   "connected": (version) => `Connect\xE9 \xE0 OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Connect\xE9 \xE0 ${url} en tant que ${user} \xB7 OpenTodo ${version}`
 };
@@ -1267,6 +1355,7 @@ var templates = {
 var strings2 = {
   "loading": "Loading\u2026",
   "empty": "No tasks match this filter.",
+  "retry": "Retry",
   "refresh": "Refresh",
   "add-task": "Add a task\u2026",
   "settings.connected": "Connected",
@@ -1296,6 +1385,7 @@ var templates2 = {
   "create-failed": (msg) => `Creation failed: ${msg}`,
   "connect-failed": (msg) => `Connection failed: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: connection failed \u2014 ${msg}`,
+  "load-error": (msg) => `Could not load tasks: ${msg}`,
   "connected": (version) => `Connected to OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Connected to ${url} as ${user} \xB7 OpenTodo ${version}`
 };
@@ -1304,6 +1394,7 @@ var templates2 = {
 var strings3 = {
   "loading": "Laden\u2026",
   "empty": "Keine Aufgaben entsprechen diesem Filter.",
+  "retry": "Erneut versuchen",
   "refresh": "Aktualisieren",
   "add-task": "Aufgabe hinzuf\xFCgen\u2026",
   "settings.connected": "Verbunden",
@@ -1333,6 +1424,7 @@ var templates3 = {
   "create-failed": (msg) => `Erstellung fehlgeschlagen: ${msg}`,
   "connect-failed": (msg) => `Verbindung fehlgeschlagen: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: Verbindung fehlgeschlagen \u2014 ${msg}`,
+  "load-error": (msg) => `Aufgaben konnten nicht geladen werden: ${msg}`,
   "connected": (version) => `Verbunden mit OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Verbunden mit ${url} als ${user} \xB7 OpenTodo ${version}`
 };
@@ -1341,6 +1433,7 @@ var templates3 = {
 var strings4 = {
   "loading": "Cargando\u2026",
   "empty": "Ninguna tarea coincide con este filtro.",
+  "retry": "Reintentar",
   "refresh": "Actualizar",
   "add-task": "A\xF1adir una tarea\u2026",
   "settings.connected": "Conectado",
@@ -1370,6 +1463,7 @@ var templates4 = {
   "create-failed": (msg) => `Error al crear: ${msg}`,
   "connect-failed": (msg) => `Error de conexi\xF3n: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: error de conexi\xF3n \u2014 ${msg}`,
+  "load-error": (msg) => `No se pudieron cargar las tareas: ${msg}`,
   "connected": (version) => `Conectado a OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`
 };
@@ -1378,6 +1472,7 @@ var templates4 = {
 var strings5 = {
   "loading": "Caricamento\u2026",
   "empty": "Nessuna attivit\xE0 corrisponde a questo filtro.",
+  "retry": "Riprova",
   "refresh": "Aggiorna",
   "add-task": "Aggiungi un'attivit\xE0\u2026",
   "settings.connected": "Connesso",
@@ -1407,6 +1502,7 @@ var templates5 = {
   "create-failed": (msg) => `Creazione fallita: ${msg}`,
   "connect-failed": (msg) => `Connessione fallita: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: connessione fallita \u2014 ${msg}`,
+  "load-error": (msg) => `Impossibile caricare le attivit\xE0: ${msg}`,
   "connected": (version) => `Connesso a OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Connesso a ${url} come ${user} \xB7 OpenTodo ${version}`
 };
@@ -1415,6 +1511,7 @@ var templates5 = {
 var strings6 = {
   "loading": "Laden\u2026",
   "empty": "Geen taken komen overeen met dit filter.",
+  "retry": "Opnieuw proberen",
   "refresh": "Vernieuwen",
   "add-task": "Taak toevoegen\u2026",
   "settings.connected": "Verbonden",
@@ -1444,6 +1541,7 @@ var templates6 = {
   "create-failed": (msg) => `Aanmaken mislukt: ${msg}`,
   "connect-failed": (msg) => `Verbinding mislukt: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: verbinding mislukt \u2014 ${msg}`,
+  "load-error": (msg) => `Kon taken niet laden: ${msg}`,
   "connected": (version) => `Verbonden met OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Verbonden met ${url} als ${user} \xB7 OpenTodo ${version}`
 };
@@ -1452,6 +1550,7 @@ var templates6 = {
 var strings7 = {
   "loading": "\u0141adowanie\u2026",
   "empty": "\u017Badne zadanie nie pasuje do tego filtra.",
+  "retry": "Spr\xF3buj ponownie",
   "refresh": "Od\u015Bwie\u017C",
   "add-task": "Dodaj zadanie\u2026",
   "settings.connected": "Po\u0142\u0105czono",
@@ -1481,6 +1580,7 @@ var templates7 = {
   "create-failed": (msg) => `Tworzenie nie powiod\u0142o si\u0119: ${msg}`,
   "connect-failed": (msg) => `Po\u0142\u0105czenie nie powiod\u0142o si\u0119: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: po\u0142\u0105czenie nie powiod\u0142o si\u0119 \u2014 ${msg}`,
+  "load-error": (msg) => `Nie uda\u0142o si\u0119 za\u0142adowa\u0107 zada\u0144: ${msg}`,
   "connected": (version) => `Po\u0142\u0105czono z OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Po\u0142\u0105czono z ${url} jako ${user} \xB7 OpenTodo ${version}`
 };
@@ -1489,6 +1589,7 @@ var templates7 = {
 var strings8 = {
   "loading": "Carregando\u2026",
   "empty": "Nenhuma tarefa corresponde a este filtro.",
+  "retry": "Tentar novamente",
   "refresh": "Atualizar",
   "add-task": "Adicionar tarefa\u2026",
   "settings.connected": "Conectado",
@@ -1518,6 +1619,7 @@ var templates8 = {
   "create-failed": (msg) => `Falha ao criar: ${msg}`,
   "connect-failed": (msg) => `Falha na conex\xE3o: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: falha na conex\xE3o \u2014 ${msg}`,
+  "load-error": (msg) => `N\xE3o foi poss\xEDvel carregar as tarefas: ${msg}`,
   "connected": (version) => `Conectado ao OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`
 };
@@ -1526,6 +1628,7 @@ var templates8 = {
 var strings9 = {
   "loading": "Y\xFCkleniyor\u2026",
   "empty": "Bu filtreyle e\u015Fle\u015Fen g\xF6rev yok.",
+  "retry": "Tekrar dene",
   "refresh": "Yenile",
   "add-task": "G\xF6rev ekle\u2026",
   "settings.connected": "Ba\u011Fland\u0131",
@@ -1555,6 +1658,7 @@ var templates9 = {
   "create-failed": (msg) => `Olu\u015Fturma ba\u015Far\u0131s\u0131z: ${msg}`,
   "connect-failed": (msg) => `Ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z \u2014 ${msg}`,
+  "load-error": (msg) => `G\xF6revler y\xFCklenemedi: ${msg}`,
   "connected": (version) => `OpenTodo ${version} ile ba\u011Fland\u0131`,
   "settings.connected-desc": (url, user, version) => `${url} adresine ${user} olarak ba\u011Fland\u0131 \xB7 OpenTodo ${version}`
 };
@@ -1563,6 +1667,7 @@ var templates9 = {
 var strings10 = {
   "loading": "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
   "empty": "\u041D\u0435\u0442 \u0437\u0430\u0434\u0430\u0447, \u0441\u043E\u043E\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0445 \u044D\u0442\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443.",
+  "retry": "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
   "refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
   "add-task": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\u2026",
   "settings.connected": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
@@ -1601,6 +1706,7 @@ var templates10 = {
   "create-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C: ${msg}`,
   "connect-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u2014 ${msg}`,
+  "load-error": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438: ${msg}`,
   "connected": (version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A ${url} \u043A\u0430\u043A ${user} \xB7 OpenTodo ${version}`
 };
@@ -1609,6 +1715,7 @@ var templates10 = {
 var strings11 = {
   "loading": "Se \xEEncarc\u0103\u2026",
   "empty": "Nicio sarcin\u0103 nu corespunde acestui filtru.",
+  "retry": "Re\xEEncearc\u0103",
   "refresh": "Re\xEEmprosp\u0103tare",
   "add-task": "Adaug\u0103 o sarcin\u0103\u2026",
   "settings.connected": "Conectat",
@@ -1644,6 +1751,7 @@ var templates11 = {
   "create-failed": (msg) => `Creare e\u0219uat\u0103: ${msg}`,
   "connect-failed": (msg) => `Conexiune e\u0219uat\u0103: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune e\u0219uat\u0103 \u2014 ${msg}`,
+  "load-error": (msg) => `Nu s-au putut \xEEnc\u0103rca sarcinile: ${msg}`,
   "connected": (version) => `Conectat la OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `Conectat la ${url} ca ${user} \xB7 OpenTodo ${version}`
 };
@@ -1652,6 +1760,7 @@ var templates11 = {
 var strings12 = {
   "loading": "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
   "empty": "\u3053\u306E\u30D5\u30A3\u30EB\u30BF\u30FC\u306B\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  "retry": "\u518D\u8A66\u884C",
   "refresh": "\u66F4\u65B0",
   "add-task": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u2026",
   "settings.connected": "\u63A5\u7D9A\u6E08\u307F",
@@ -1681,6 +1790,7 @@ var templates12 = {
   "create-failed": (msg) => `\u4F5C\u6210\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "connect-failed": (msg) => `\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F \u2014 ${msg}`,
+  "load-error": (msg) => `\u30BF\u30B9\u30AF\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${msg}`,
   "connected": (version) => `OpenTodo ${version} \u306B\u63A5\u7D9A\u3057\u307E\u3057\u305F`,
   "settings.connected-desc": (url, user, version) => `${url} \u306B ${user} \u3068\u3057\u3066\u63A5\u7D9A\u6E08\u307F \xB7 OpenTodo ${version}`
 };
@@ -1689,6 +1799,7 @@ var templates12 = {
 var strings13 = {
   "loading": "\u8F09\u5165\u4E2D\u2026",
   "empty": "\u6C92\u6709\u7B26\u5408\u6B64\u7BE9\u9078\u689D\u4EF6\u7684\u4EFB\u52D9\u3002",
+  "retry": "\u91CD\u8A66",
   "refresh": "\u91CD\u65B0\u6574\u7406",
   "add-task": "\u65B0\u589E\u4EFB\u52D9\u2026",
   "settings.connected": "\u5DF2\u9023\u7DDA",
@@ -1718,6 +1829,7 @@ var templates13 = {
   "create-failed": (msg) => `\u5EFA\u7ACB\u5931\u6557\uFF1A${msg}`,
   "connect-failed": (msg) => `\u9023\u7DDA\u5931\u6557\uFF1A${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u9023\u7DDA\u5931\u6557 \u2014 ${msg}`,
+  "load-error": (msg) => `\u7121\u6CD5\u8F09\u5165\u4EFB\u52D9\uFF1A${msg}`,
   "connected": (version) => `\u5DF2\u9023\u7DDA\u81F3 OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) => `\u5DF2\u9023\u7DDA\u81F3 ${url}\uFF0C\u4F7F\u7528\u8005 ${user} \xB7 OpenTodo ${version}`
 };
@@ -1805,17 +1917,25 @@ var PRIORITY_CSS_VARS = {
   3: "var(--ot-p3)",
   4: "var(--ot-p4)"
 };
+function filterMentionsSubtasks(node) {
+  switch (node.type) {
+    case "keyword":
+      return node.name === "subtask";
+    case "and":
+    case "or":
+      return filterMentionsSubtasks(node.left) || filterMentionsSubtasks(node.right);
+    case "not":
+      return filterMentionsSubtasks(node.child);
+    default:
+      return false;
+  }
+}
 function formatDueLabel(dateStr) {
-  const today = /* @__PURE__ */ new Date();
-  const todayStr3 = today.toISOString().slice(0, 10);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().slice(0, 10);
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().slice(0, 10);
+  const today = todayStr();
+  const tomorrowStr = addDays(today, 1);
+  const yesterdayStr = addDays(today, -1);
   const lang = navigator.language ?? "fr-FR";
-  if (dateStr === todayStr3) {
+  if (dateStr === today) {
     return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
   }
   if (dateStr === tomorrowStr) {
@@ -1825,7 +1945,8 @@ function formatDueLabel(dateStr) {
     return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-1, "day");
   }
   const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
-  const diffDays = Math.round((d.getTime() - today.getTime()) / 864e5);
+  const todayDate = /* @__PURE__ */ new Date(today + "T00:00:00");
+  const diffDays = Math.round((d.getTime() - todayDate.getTime()) / 864e5);
   if (diffDays > 0 && diffDays <= 6) {
     return d.toLocaleDateString(lang, { weekday: "long" });
   }
@@ -1890,12 +2011,28 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     }
     if (!this.filter) return;
     if (!this.engine.loaded) {
-      el.createDiv({ cls: "opentodo-loading", text: t("loading") });
+      if (this.engine.loadError) {
+        const errEl = el.createDiv({ cls: "opentodo-error" });
+        errEl.createSpan({ text: tf("load-error")(this.engine.loadError) });
+        const retryBtn = errEl.createEl("button", {
+          cls: "ot-more-btn ot-retry-btn",
+          text: t("retry")
+        });
+        retryBtn.addEventListener("click", async () => {
+          retryBtn.setAttribute("disabled", "true");
+          retryBtn.setText(t("loading"));
+          await this.engine.retry();
+        });
+      } else {
+        el.createDiv({ cls: "ot-loading", text: t("loading") });
+      }
       return;
     }
     const allTasks = Array.from(this.engine.tasks.values());
     let matched = evaluateFilter(this.filter, allTasks, this.engine);
-    matched = matched.filter((t2) => !t2.parent_id);
+    if (!filterMentionsSubtasks(this.filter)) {
+      matched = matched.filter((t2) => !t2.parent_id);
+    }
     if (this.showSubtasks) {
       const matchedIds = new Set(matched.map((t2) => t2.id));
       const subtasks = allTasks.filter(
@@ -1934,7 +2071,14 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
     (0, import_obsidian2.setIcon)(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
-    refreshBtn.addEventListener("click", () => this.render());
+    refreshBtn.addEventListener("click", async () => {
+      refreshBtn.setAttribute("disabled", "true");
+      try {
+        await this.engine.refresh();
+      } catch {
+      }
+      this.render();
+    });
     this.renderNewTaskInput(el);
     if (matched.length === 0) {
       el.createDiv({ cls: "ot-empty", text: t("empty") });
@@ -2095,10 +2239,10 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     }
     if (task.completed_at) row.addClass("ot-task--done");
     if (task.due && !task.completed_at) {
-      const todayStr3 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      if (task.due.date < todayStr3) {
+      const today = todayStr();
+      if (task.due.date < today) {
         row.addClass("ot-task--overdue");
-      } else if (task.due.date === todayStr3) {
+      } else if (task.due.date === today) {
         row.addClass("ot-task--due-today");
       }
     }
@@ -2136,7 +2280,7 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       const meta = body.createDiv({ cls: "ot-meta" });
       if (task.due) {
         const dueEl = meta.createSpan({ cls: "ot-due" });
-        const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+        const today = todayStr();
         if (task.due.date < today && !task.completed_at) {
           dueEl.addClass("ot-due--overdue");
         }
@@ -2239,6 +2383,13 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
     this.addSettingTab(new OpenTodoSettingsTab(this.app, this));
     if (this.api.configured) {
       this.startSync();
+      this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+        if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
+          this.startSync();
+        } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
+          this.started = true;
+        }
+      }));
     }
   }
   onunload() {
@@ -2253,6 +2404,9 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       new import_obsidian3.Notice(tf("sync-failed")(msg));
+      this.started = false;
+    }
+    if (this.sync.loadError) {
       this.started = false;
     }
   }

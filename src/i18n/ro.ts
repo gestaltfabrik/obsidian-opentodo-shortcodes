@@ -3,6 +3,7 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Se încarcă…",
   "empty": "Nicio sarcină nu corespunde acestui filtru.",
+  "retry": "Reîncearcă",
   "refresh": "Reîmprospătare",
   "add-task": "Adaugă o sarcină…",
   "settings.connected": "Conectat",
@@ -39,6 +40,7 @@ export const templates: typeof frTemplates = {
   "create-failed": (msg) => `Creare eșuată: ${msg}`,
   "connect-failed": (msg) => `Conexiune eșuată: ${msg}`,
   "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune eșuată — ${msg}`,
+  "load-error": (msg) => `Nu s-au putut încărca sarcinile: ${msg}`,
   "connected": (version) => `Conectat la OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `Conectat la ${url} ca ${user} · OpenTodo ${version}`,

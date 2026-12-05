@@ -54,6 +54,11 @@ body.theme-dark {
   font-size: var(--font-ui-small);
 }
 
+.ot-retry-btn {
+  margin-left: 10px;
+  vertical-align: middle;
+}
+
 .ot-loading {
   color: var(--text-muted);
   font-style: italic;
