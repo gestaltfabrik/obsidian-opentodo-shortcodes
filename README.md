@@ -18,7 +18,21 @@ Typical use cases:
 
 ## Installation
 
-### From a release (recommended)
+The plugin is not yet published in Obsidian's community catalog. In the meantime, two installation options:
+
+### With BRAT (recommended while waiting for the catalog)
+
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) is an Obsidian plugin that installs plugins directly from GitHub releases and keeps them updated automatically.
+
+1. Install BRAT from the community catalog
+2. In BRAT's settings: **Add Beta plugin** → paste this repository URL:
+   ```
+   https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes
+   ```
+3. Enable "OpenTodo Shortcodes" in Settings → Community plugins
+4. BRAT will offer the update on each new release
+
+### Manual, from a release
 
 1. Go to the [releases page](https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/releases)
 2. Download the three files from the latest version: `main.js`, `manifest.json` and `styles.css`
