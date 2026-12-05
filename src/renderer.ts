@@ -5,6 +5,7 @@ import { parseFilter, type FilterNode } from "./filter/parser";
 import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
 import { parseQuickAdd } from "./quickadd";
+import { t, tf } from "./i18n";
 
 type SortMode = "priority" | "due" | "created" | "title";
 
@@ -153,20 +154,20 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.renderInner(el);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      el.createDiv({ cls: "opentodo-error", text: `Erreur de rendu : ${msg}` });
+      el.createDiv({ cls: "opentodo-error", text: tf("render-error")(msg) });
     }
   }
 
   private renderInner(el: HTMLElement) {
     if (this.parseError) {
-      el.createDiv({ cls: "opentodo-error", text: `Erreur de filtre : ${this.parseError}` });
+      el.createDiv({ cls: "opentodo-error", text: tf("filter-error")(this.parseError) });
       return;
     }
 
     if (!this.filter) return;
 
     if (!this.engine.loaded) {
-      el.createDiv({ cls: "opentodo-loading", text: "Chargement…" });
+      el.createDiv({ cls: "opentodo-loading", text: t("loading") });
       return;
     }
 
@@ -196,7 +197,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         case "created":
           return a.created_at - b.created_at;
         case "title":
-          return a.title.localeCompare(b.title, "fr");
+          return a.title.localeCompare(b.title);
         case "priority":
         default:
           if ((a.priority ?? 4) !== (b.priority ?? 4)) return (a.priority ?? 4) - (b.priority ?? 4);
@@ -212,14 +213,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const openCount = matched.filter((t) => !t.completed_at).length;
     const doneCount = matched.filter((t) => t.completed_at).length;
     const countEl = header.createSpan({ cls: "ot-count" });
-    let countText = `${openCount} tâche${openCount !== 1 ? "s" : ""}`;
-    if (doneCount > 0) countText += ` · ${doneCount} terminée${doneCount !== 1 ? "s" : ""}`;
-    countEl.setText(countText);
+    countEl.setText(tf("task-count")(openCount, doneCount));
 
     const sep = header.createSpan({ cls: "ot-header-sep", text: "·" });
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
     setIcon(refreshBtn, "refresh-cw");
-    refreshBtn.setAttribute("aria-label", "Rafraîchir");
+    refreshBtn.setAttribute("aria-label", t("refresh"));
     refreshBtn.addEventListener("click", () => this.render());
 
     // New task input
@@ -227,7 +226,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     // Task list
     if (matched.length === 0) {
-      el.createDiv({ cls: "ot-empty", text: "Aucune tâche ne correspond à ce filtre." });
+      el.createDiv({ cls: "ot-empty", text: t("empty") });
     } else if (this.showSections) {
       this.renderWithSections(el, matched);
     } else {
@@ -256,7 +255,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       const remaining = tasks.length - this.visibleCount;
       const btn = el.createEl("button", {
         cls: "ot-more-btn",
-        text: `Voir plus (${remaining})`,
+        text: tf("show-more")(remaining),
       });
       btn.addEventListener("click", () => {
         this.visibleCount += this.more!;
@@ -355,7 +354,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       const remaining = tasks.length - visible;
       const btn = wrapper.createEl("button", {
         cls: "ot-more-btn",
-        text: `Voir plus (${remaining})`,
+        text: tf("show-more")(remaining),
       });
       btn.addEventListener("click", () => {
         const cur = this.sectionVisibleCounts.get(sectionKey) ?? this.more!;
@@ -408,6 +407,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
     if (task.completed_at) row.addClass("ot-task--done");
 
+    if (task.due && !task.completed_at) {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      if (task.due.date < todayStr) {
+        row.addClass("ot-task--overdue");
+      } else if (task.due.date === todayStr) {
+        row.addClass("ot-task--due-today");
+      }
+    }
+
     const prio = task.priority ?? 4;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
 
@@ -453,8 +461,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         const today = new Date().toISOString().slice(0, 10);
         if (task.due.date < today && !task.completed_at) {
           dueEl.addClass("ot-due--overdue");
-        } else if (task.due.date === today) {
-          dueEl.addClass("ot-due--today");
         }
         const icon = dueEl.createSpan({ cls: "ot-due-icon" });
         setIcon(icon, "calendar");
@@ -510,7 +516,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const input = row.createEl("input", {
       type: "text",
       cls: "ot-new-input",
-      placeholder: "Ajouter une tâche…",
+      placeholder: t("add-task"),
     });
 
     input.addEventListener("keydown", async (e: KeyboardEvent) => {

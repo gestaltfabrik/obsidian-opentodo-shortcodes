@@ -1,0 +1,48 @@
+import type { strings as frStrings, templates as frTemplates } from "./fr";
+
+export const strings: typeof frStrings = {
+  "loading": "Загрузка…",
+  "empty": "Нет задач, соответствующих этому фильтру.",
+  "refresh": "Обновить",
+  "add-task": "Добавить задачу…",
+  "settings.connected": "Подключено",
+  "settings.disconnect": "Отключиться",
+  "settings.disconnect-desc": "Токен, кэшированные проекты и метки будут удалены с этого устройства.",
+  "settings.disconnect-btn": "Отключить",
+  "settings.default-project": "Проект по умолчанию",
+  "settings.default-project-desc": "Проект для задач, созданных без фильтра проекта (пусто = Inbox)",
+  "settings.server-url": "Адрес сервера",
+  "settings.server-url-desc": "Ваш сервер OpenTodo (напр. todo.example.com)",
+  "settings.api-token": "API-токен",
+  "settings.api-token-desc": "Токен полного доступа из Настройки → Интеграции → API-токены",
+  "settings.connect": "Подключение",
+  "settings.connect-desc": "Проверить подключение и запустить синхронизацию",
+  "settings.connect-btn": "Подключить",
+};
+
+export const templates: typeof frTemplates = {
+  "show-more": (n) => `Показать ещё (${n})`,
+  "task-count": (open, done) => {
+    let s: string;
+    const o10 = open % 10, o100 = open % 100;
+    if (o10 === 1 && o100 !== 11) s = `${open} задача`;
+    else if (o10 >= 2 && o10 <= 4 && (o100 < 12 || o100 > 14)) s = `${open} задачи`;
+    else s = `${open} задач`;
+    if (done > 0) {
+      const d10 = done % 10, d100 = done % 100;
+      if (d10 === 1 && d100 !== 11) s += ` · ${done} завершена`;
+      else if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) s += ` · ${done} завершены`;
+      else s += ` · ${done} завершено`;
+    }
+    return s;
+  },
+  "render-error": (msg) => `Ошибка отображения: ${msg}`,
+  "filter-error": (msg) => `Ошибка фильтра: ${msg}`,
+  "task-created": (title) => `Задача создана: ${title}`,
+  "create-failed": (msg) => `Не удалось создать: ${msg}`,
+  "connect-failed": (msg) => `Не удалось подключиться: ${msg}`,
+  "sync-failed": (msg) => `OpenTodo Shortcodes: не удалось подключиться — ${msg}`,
+  "connected": (version) => `Подключено к OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) =>
+    `Подключено к ${url} как ${user} · OpenTodo ${version}`,
+};

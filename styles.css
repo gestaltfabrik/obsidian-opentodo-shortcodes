@@ -331,8 +331,12 @@ body.theme-dark {
   color: var(--ot-due-overdue);
 }
 
-.ot-due--today {
+.ot-task--due-today .ot-title {
   color: var(--ot-due-today);
+}
+
+.ot-task--overdue .ot-title {
+  color: var(--ot-due-overdue);
 }
 
 /* Priority */

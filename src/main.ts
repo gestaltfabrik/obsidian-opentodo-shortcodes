@@ -5,6 +5,7 @@ import { OpenTodoAPI } from "./api";
 import { SyncEngine } from "./sync";
 import { ShortcodeRenderer } from "./renderer";
 import { extractDefaults } from "./filter/defaults";
+import { t, tf, setLocale } from "./i18n";
 
 export default class OpenTodoShortcodesPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
@@ -14,6 +15,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
 
   async onload() {
     await this.loadSettings();
+    setLocale();
 
     this.api = new OpenTodoAPI(this.settings.serverUrl, this.settings.apiToken);
     this.sync = new SyncEngine(this.api, {
@@ -53,7 +55,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       await this.sync.start();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      new Notice(`OpenTodo Shortcodes : échec de connexion — ${msg}`);
+      new Notice(tf("sync-failed")(msg));
       this.started = false;
     }
   }
@@ -111,11 +113,11 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new Notice(`Tâche créée : ${task.title}`);
+      new Notice(tf("task-created")(task.title));
       return task;
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      new Notice(`Échec de création : ${msg}`);
+      new Notice(tf("create-failed")(msg));
       return null;
     }
   }
@@ -156,18 +158,16 @@ class OpenTodoSettingsTab extends PluginSettingTab {
     const version = this.plugin.settings.connectedVersion ?? "";
 
     const statusSetting = new Setting(containerEl)
-      .setName("Connecté")
-      .setDesc(
-        `Connecté à ${serverUrl} en tant que ${user} · OpenTodo ${version}`,
-      );
+      .setName(t("settings.connected"))
+      .setDesc(tf("settings.connected-desc")(serverUrl, user, version));
     statusSetting.descEl.addClass("opentodo-connected-status");
 
     new Setting(containerEl)
-      .setName("Déconnexion")
-      .setDesc("Le jeton, les projets et étiquettes en cache seront supprimés de cet appareil.")
+      .setName(t("settings.disconnect"))
+      .setDesc(t("settings.disconnect-desc"))
       .addButton((btn) =>
         btn
-          .setButtonText("Déconnecter")
+          .setButtonText(t("settings.disconnect-btn"))
           .setWarning()
           .onClick(async () => {
             await this.plugin.disconnect();
@@ -176,8 +176,8 @@ class OpenTodoSettingsTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Projet par défaut")
-      .setDesc("Projet pour les tâches créées sans filtre de projet (vide = Inbox)")
+      .setName(t("settings.default-project"))
+      .setDesc(t("settings.default-project-desc"))
       .addText((text) =>
         text
           .setPlaceholder("Inbox")
@@ -191,8 +191,8 @@ class OpenTodoSettingsTab extends PluginSettingTab {
 
   private displayLoginForm(containerEl: HTMLElement) {
     new Setting(containerEl)
-      .setName("Adresse du serveur")
-      .setDesc("Votre serveur OpenTodo (ex. todo.example.com)")
+      .setName(t("settings.server-url"))
+      .setDesc(t("settings.server-url-desc"))
       .addText((text) =>
         text
           .setPlaceholder("todo.example.com")
@@ -204,8 +204,8 @@ class OpenTodoSettingsTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Jeton API")
-      .setDesc("Jeton d'accès complet depuis Réglages → Intégrations → Jetons API")
+      .setName(t("settings.api-token"))
+      .setDesc(t("settings.api-token-desc"))
       .addText((text) => {
         text
           .setPlaceholder("ot_…")
@@ -218,10 +218,10 @@ class OpenTodoSettingsTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("Connexion")
-      .setDesc("Tester la connexion et lancer la synchronisation")
+      .setName(t("settings.connect"))
+      .setDesc(t("settings.connect-desc"))
       .addButton((btn) =>
-        btn.setButtonText("Connecter").onClick(async () => {
+        btn.setButtonText(t("settings.connect-btn")).onClick(async () => {
           this.plugin.api.updateCredentials(
             this.plugin.settings.serverUrl,
             this.plugin.settings.apiToken,
@@ -233,17 +233,17 @@ class OpenTodoSettingsTab extends PluginSettingTab {
             ]);
             const userName = (me.user as Record<string, unknown>)?.name as string
               ?? (me.user as Record<string, unknown>)?.email as string
-              ?? "Inconnu";
+              ?? "?";
             this.plugin.settings.connectedUser = userName;
             this.plugin.settings.connectedVersion = `v${health.version}`;
             await this.plugin.saveSettings();
 
-            new Notice(`Connecté à OpenTodo ${health.version}`);
+            new Notice(tf("connected")(health.version));
             await this.plugin.restartSync();
             this.display();
           } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : String(e);
-            new Notice(`Échec de connexion : ${msg}`);
+            new Notice(tf("connect-failed")(msg));
           }
         }),
       );
