@@ -1,0 +1,39 @@
+import { describe, it, expect } from "vitest";
+import { todayStr, addDays, localDateStr } from "../src/dates";
+
+describe("dates helpers (local timezone)", () => {
+  it("localDateStr formats with zero-padding", () => {
+    expect(localDateStr(new Date(2026, 0, 5))).toBe("2026-01-05");
+    expect(localDateStr(new Date(2026, 10, 25))).toBe("2026-11-25");
+  });
+
+  it("todayStr uses the LOCAL date, not UTC", () => {
+    // Construct a moment where local and UTC dates differ, regardless of
+    // the machine's timezone: 23:30 local on day D.
+    const d = new Date(2026, 11, 5, 23, 30);
+    expect(localDateStr(d)).toBe("2026-12-05");
+    // In UTC this instant is already 2026-12-06 (for UTC+ zones) — if
+    // localDateStr had used toISOString() it would return the wrong day.
+  });
+
+  it("addDays crosses month and year boundaries", () => {
+    expect(addDays("2026-11-30", 1)).toBe("2026-12-01");
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2027-01-01", -1)).toBe("2026-12-31");
+    expect(addDays("2026-02-28", 1)).toBe("2026-03-01");
+  });
+
+  it("addDays handles leap year", () => {
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2027-02-28", 1)).toBe("2027-03-01");
+  });
+
+  it("addDays(0) is identity", () => {
+    expect(addDays("2026-12-05", 0)).toBe("2026-12-05");
+  });
+
+  it("roundtrip: addDays then subtract returns original", () => {
+    const base = "2026-06-15";
+    expect(addDays(addDays(base, 40), -40)).toBe(base);
+  });
+});

@@ -1,0 +1,294 @@
+import { describe, it, expect } from "vitest";
+import { parseFilter } from "../src/filter/parser";
+
+describe("parseFilter", () => {
+  // ─── Simple atoms ───
+
+  it("parses a project filter", () => {
+    expect(parseFilter("#Work")).toEqual({
+      type: "project",
+      name: "Work",
+      recursive: false,
+    });
+  });
+
+  it("parses a recursive project filter", () => {
+    expect(parseFilter("##Work")).toEqual({
+      type: "project",
+      name: "Work",
+      recursive: true,
+    });
+  });
+
+  it("parses a label filter", () => {
+    expect(parseFilter("@urgent")).toEqual({ type: "label", name: "urgent" });
+  });
+
+  it("parses priorities p1–p4", () => {
+    expect(parseFilter("p1")).toEqual({ type: "priority", value: 1 });
+    expect(parseFilter("p4")).toEqual({ type: "priority", value: 4 });
+  });
+
+  it("parses two-word keywords", () => {
+    expect(parseFilter("no date")).toEqual({ type: "noField", field: "date" });
+    expect(parseFilter("no project")).toEqual({ type: "noField", field: "project" });
+    expect(parseFilter("no labels")).toEqual({ type: "noField", field: "labels" });
+  });
+
+  it("parses single-word keywords", () => {
+    expect(parseFilter("overdue")).toEqual({ type: "keyword", name: "overdue" });
+    expect(parseFilter("today")).toEqual({ type: "keyword", name: "today" });
+    expect(parseFilter("completed")).toEqual({ type: "keyword", name: "completed" });
+  });
+
+  it("parses quoted project and label names", () => {
+    expect(parseFilter('#"My Project"')).toEqual({
+      type: "project",
+      name: "My Project",
+      recursive: false,
+    });
+    expect(parseFilter('@"Very Urgent"')).toEqual({
+      type: "label",
+      name: "Very Urgent",
+    });
+  });
+
+  it("parses escapes inside quoted names", () => {
+    expect(parseFilter('#"Say \\"Hi\\""')).toEqual({
+      type: "project",
+      name: 'Say "Hi"',
+      recursive: false,
+    });
+  });
+
+  // ─── Comparison operators ───
+
+  it("parses date comparisons with symbols", () => {
+    expect(parseFilter("due = today")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "today" },
+    });
+    expect(parseFilter("due < tomorrow")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "<",
+      value: { kind: "relative", name: "tomorrow" },
+    });
+    expect(parseFilter("due >= friday")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: ">=",
+      value: { kind: "relative", name: "friday" },
+    });
+  });
+
+  it("parses date comparisons with words", () => {
+    expect(parseFilter("deadline before friday")).toEqual({
+      type: "comparison",
+      field: "deadline",
+      op: "before",
+      value: { kind: "relative", name: "friday" },
+    });
+    expect(parseFilter("created after yesterday")).toEqual({
+      type: "comparison",
+      field: "created",
+      op: "after",
+      value: { kind: "relative", name: "yesterday" },
+    });
+  });
+
+  it("parses all comparable fields", () => {
+    for (const field of ["due", "created", "deadline", "start", "completed"]) {
+      const node = parseFilter(`${field} = today`);
+      expect(node).toEqual({
+        type: "comparison",
+        field,
+        op: "=",
+        value: { kind: "relative", name: "today" },
+      });
+    }
+  });
+
+  // ─── Date values ───
+
+  it("parses absolute dates", () => {
+    expect(parseFilter("due = 2026-12-05")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "absolute", date: "2026-12-05" },
+    });
+    expect(parseFilter("due = 05/12/2026")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "absolute", date: "2026-12-05" },
+    });
+  });
+
+  it("parses offsets", () => {
+    expect(parseFilter("due = 3 days")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "offset", days: 3, direction: "future" },
+    });
+    expect(parseFilter("due = 7 days ago")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "offset", days: 7, direction: "past" },
+    });
+  });
+
+  it("parses periods", () => {
+    for (const p of ["this week", "last month", "next quarter"]) {
+      expect(parseFilter(`due = ${p}`)).toEqual({
+        type: "comparison",
+        field: "due",
+        op: "=",
+        value: { kind: "period", name: p },
+      });
+    }
+  });
+
+  it("parses ISO weeks and months as periods", () => {
+    expect(parseFilter("due = 2026-W49")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", name: "2026-W49" },
+    });
+    expect(parseFilter("due = 2026-12")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", name: "2026-12" },
+    });
+  });
+
+  // ─── Search / section / energy ───
+
+  it("parses search filters", () => {
+    expect(parseFilter("search:invoice")).toEqual({
+      type: "search",
+      field: "both",
+      text: "invoice",
+    });
+    expect(parseFilter("notes:reminder")).toEqual({
+      type: "search",
+      field: "notes",
+      text: "reminder",
+    });
+  });
+
+  it("parses section filters", () => {
+    expect(parseFilter("section:In Progress")).toEqual({
+      type: "section",
+      name: "In Progress",
+    });
+  });
+
+  it("parses energy filters", () => {
+    for (const level of ["deep", "medium", "low"]) {
+      expect(parseFilter(`energy:${level}`)).toEqual({
+        type: "energy",
+        value: level,
+      });
+    }
+  });
+
+  it("rejects invalid energy values", () => {
+    expect(() => parseFilter("energy:hyperfocus")).toThrow();
+  });
+
+  // ─── Logical operators ───
+
+  it("parses AND with &", () => {
+    const node = parseFilter("#Work & p1");
+    expect(node).toEqual({
+      type: "and",
+      left: { type: "project", name: "Work", recursive: false },
+      right: { type: "priority", value: 1 },
+    });
+  });
+
+  it("parses OR with |", () => {
+    const node = parseFilter("overdue | due = today");
+    expect(node).toEqual({
+      type: "or",
+      left: { type: "keyword", name: "overdue" },
+      right: {
+        type: "comparison",
+        field: "due",
+        op: "=",
+        value: { kind: "relative", name: "today" },
+      },
+    });
+  });
+
+  it("parses NOT with !", () => {
+    expect(parseFilter("!completed")).toEqual({
+      type: "not",
+      child: { type: "keyword", name: "completed" },
+    });
+  });
+
+  it("parses grouping with parentheses", () => {
+    const node = parseFilter("(overdue | today) & #Work");
+    expect(node.type).toBe("and");
+    expect(node.type === "and" && node.left.type).toBe("or");
+  });
+
+  it("gives & higher precedence than |", () => {
+    // a | b & c  should parse as  a | (b & c), not (a | b) & c
+    const node = parseFilter("overdue | #Work & p1");
+    expect(node.type).toBe("or");
+    expect(node.type === "or" && node.right.type).toBe("and");
+  });
+
+  it("parses nested groups", () => {
+    const node = parseFilter("!(overdue & today)");
+    expect(node.type).toBe("not");
+    expect(node.type === "not" && node.child.type).toBe("and");
+  });
+
+  it("is case-insensitive on keywords and operators", () => {
+    expect(parseFilter("Overdue")).toEqual({ type: "keyword", name: "overdue" });
+    expect(parseFilter("TODAY")).toEqual({ type: "keyword", name: "today" });
+    expect(parseFilter("DUE = Today")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "today" },
+    });
+  });
+
+  it("does not treat a keyword as prefix of a longer word", () => {
+    // "today" should not match inside "todayish" (matchWord checks boundaries)
+    expect(() => parseFilter("todayish")).toThrow();
+  });
+
+  it("rejects empty input", () => {
+    expect(() => parseFilter("")).toThrow();
+    expect(() => parseFilter("   ")).toThrow();
+  });
+
+  it("rejects dangling operators", () => {
+    expect(() => parseFilter("#Work &")).toThrow();
+    expect(() => parseFilter("| overdue")).toThrow();
+    expect(() => parseFilter("!")).toThrow();
+  });
+
+  it("rejects unterminated quotes and parens", () => {
+    expect(() => parseFilter('#"Unterminated')).toThrow();
+    expect(() => parseFilter("(overdue")).toThrow();
+  });
+
+  it("rejects unknown terms", () => {
+    expect(() => parseFilter("frobnicate")).toThrow();
+    expect(() => parseFilter("p5")).toThrow();
+  });
+});

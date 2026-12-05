@@ -592,6 +592,26 @@ var TokenStream = class {
     }
     return this.input.substring(start, this.pos);
   }
+  /**
+   * Reads a name that may contain spaces (for `section:…`, `search:…`),
+   * up to a term boundary (&, |, !, parens, comparison chars) or end of
+   * input. Quoted names are still supported.
+   */
+  readMultiWordName() {
+    this.skipWhitespace();
+    if (this.pos < this.input.length && this.input[this.pos] === '"') {
+      return this.readQuotedName();
+    }
+    const start = this.pos;
+    while (this.pos < this.input.length && !/[&|!()=<>]/.test(this.input[this.pos])) {
+      this.pos++;
+    }
+    const result = this.input.substring(start, this.pos).trim();
+    if (!result) {
+      throw new ParseError("Expected a name", this.pos + 1);
+    }
+    return result;
+  }
   readQuotedName() {
     this.pos++;
     let result = "";
@@ -669,30 +689,6 @@ function parseAtom(s) {
       return { type: "keyword", name: kw };
     }
   }
-  for (const kw of KEYWORDS) {
-    if (!kw.includes(" ") && s.matchWord(kw)) {
-      return { type: "keyword", name: kw };
-    }
-  }
-  if (s.matchWord("search:")) {
-    const text = s.readName();
-    return { type: "search", field: "both", text };
-  }
-  if (s.matchWord("notes:")) {
-    const text = s.readName();
-    return { type: "search", field: "notes", text };
-  }
-  if (s.matchWord("energy:")) {
-    const val = s.readName().toLowerCase();
-    if (val === "deep" || val === "medium" || val === "low") {
-      return { type: "energy", value: val };
-    }
-    throw new ParseError(`Invalid energy value: ${val}`, s.pos + 1);
-  }
-  if (s.matchWord("section:")) {
-    const name = s.readName();
-    return { type: "section", name };
-  }
   for (const field of COMPARE_FIELDS) {
     const savedPos = s.pos;
     if (s.matchWord(field)) {
@@ -704,6 +700,30 @@ function parseAtom(s) {
       }
       s.pos = savedPos;
     }
+  }
+  for (const kw of KEYWORDS) {
+    if (!kw.includes(" ") && s.matchWord(kw)) {
+      return { type: "keyword", name: kw };
+    }
+  }
+  if (s.match("search:")) {
+    const text = s.readMultiWordName();
+    return { type: "search", field: "both", text };
+  }
+  if (s.match("notes:")) {
+    const text = s.readMultiWordName();
+    return { type: "search", field: "notes", text };
+  }
+  if (s.match("energy:")) {
+    const val = s.readName().toLowerCase();
+    if (val === "deep" || val === "medium" || val === "low") {
+      return { type: "energy", value: val };
+    }
+    throw new ParseError(`Invalid energy value: ${val}`, s.pos + 1);
+  }
+  if (s.match("section:")) {
+    const name = s.readMultiWordName();
+    return { type: "section", name };
   }
   if (s.match("##")) {
     const name = s.readName();

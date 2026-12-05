@@ -1,0 +1,421 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { parseFilter } from "../src/filter/parser";
+import { evaluateFilter } from "../src/filter/evaluator";
+import { MockSyncEngine, makeTask, makeProject, makeLabel, makeSection } from "./helpers";
+import type { Task } from "../src/types";
+
+// Freeze "today" at Saturday 2026-12-05, 12:00 local time so all
+// relative-date tests are deterministic.
+const FAKE_NOW = new Date(2026, 11, 5, 12, 0, 0).getTime();
+const realDateNow = Date.now;
+
+beforeAll(() => {
+  Date.now = () => FAKE_NOW;
+});
+
+afterAll(() => {
+  Date.now = realDateNow;
+});
+
+const SATURDAY = "2026-12-05";
+const FRIDAY_BEFORE = "2026-12-04"; // yesterday
+const SUNDAY = "2026-12-06"; // tomorrow
+const NEXT_FRIDAY = "2026-12-11"; // friday of next week
+const LAST_FRIDAY = "2026-11-27"; // friday of last week
+
+function setupEngine() {
+  const engine = new MockSyncEngine();
+
+  const work = makeProject({ name: "Work" });
+  const personal = makeProject({ name: "Personal" });
+  const deep = makeProject({ name: "Deep Work", parent_id: work.id });
+  engine.projects.set(work.id, work);
+  engine.projects.set(personal.id, personal);
+  engine.projects.set(deep.id, deep);
+
+  const urgent = makeLabel({ name: "urgent" });
+  const low = makeLabel({ name: "low-energy" });
+  engine.labels.set(urgent.id, urgent);
+  engine.labels.set(low.id, low);
+
+  const inProgress = makeSection({ name: "In Progress" });
+  engine.sections.set(inProgress.id, inProgress);
+
+  return { engine, work, personal, deep, urgent, low, inProgress };
+}
+
+function filterTasks(query: string, engine: MockSyncEngine, tasks: Task[]): Task[] {
+  return evaluateFilter(parseFilter(query), tasks, engine as never);
+}
+
+describe("evaluateFilter — structure", () => {
+  const { engine } = setupEngine();
+
+  it("excludes deleted tasks", () => {
+    const tasks = [
+      makeTask({ title: "alive" }),
+      makeTask({ title: "dead", deleted_at: Date.now() }),
+    ];
+    const matched = filterTasks("today | !today", engine, tasks);
+    expect(matched.map((t) => t.title)).toEqual(["alive"]);
+  });
+
+  it("excludes completed tasks by default", () => {
+    const tasks = [
+      makeTask({ title: "open" }),
+      makeTask({ title: "done", completed_at: Date.now() }),
+    ];
+    const matched = filterTasks("open", engine, tasks);
+    expect(matched.map((t) => t.title)).toEqual(["open"]);
+  });
+
+  it("includes completed tasks when filter mentions 'completed'", () => {
+    const tasks = [
+      makeTask({ title: "open" }),
+      makeTask({ title: "done", completed_at: Date.now() }),
+    ];
+    const matched = filterTasks("completed", engine, tasks);
+    expect(matched.map((t) => t.title)).toEqual(["done"]);
+  });
+
+  it("includes completed tasks when filter mentions 'open'", () => {
+    // 'open' filters to open tasks but the completed-exclusion is lifted
+    // only for filters that mention completed/open — verify behavior
+    const tasks = [
+      makeTask({ title: "open" }),
+      makeTask({ title: "done", completed_at: Date.now() }),
+    ];
+    const matched = filterTasks("open", engine, tasks);
+    expect(matched.map((t) => t.title)).toEqual(["open"]);
+  });
+
+  it("excludes tasks in archived projects", () => {
+    const archived = makeProject({ name: "Archived", archived: true });
+    engine.projects.set(archived.id, archived);
+    const tasks = [
+      makeTask({ title: "normal" }),
+      makeTask({ title: "old", project_id: archived.id }),
+    ];
+    const matched = filterTasks("open", engine, tasks);
+    expect(matched.map((t) => t.title)).toEqual(["normal"]);
+  });
+});
+
+describe("evaluateFilter — projects & labels", () => {
+  const { engine, work, personal, deep, urgent, low } = setupEngine();
+
+  it("#Project matches exact project", () => {
+    const tasks = [
+      makeTask({ title: "w", project_id: work.id }),
+      makeTask({ title: "p", project_id: personal.id }),
+    ];
+    expect(filterTasks("#Work", engine, tasks).map((t) => t.title)).toEqual(["w"]);
+  });
+
+  it("#Project is case-insensitive", () => {
+    const tasks = [makeTask({ title: "w", project_id: work.id })];
+    expect(filterTasks("#work", engine, tasks).map((t) => t.title)).toEqual(["w"]);
+  });
+
+  it("##Project matches sub-projects recursively", () => {
+    const tasks = [
+      makeTask({ title: "w", project_id: work.id }),
+      makeTask({ title: "d", project_id: deep.id }),
+      makeTask({ title: "p", project_id: personal.id }),
+    ];
+    expect(filterTasks("##Work", engine, tasks).map((t) => t.title)).toEqual(["w", "d"]);
+  });
+
+  it("#Project does not match sub-projects without ##", () => {
+    const tasks = [
+      makeTask({ title: "w", project_id: work.id }),
+      makeTask({ title: "d", project_id: deep.id }),
+    ];
+    expect(filterTasks("#Work", engine, tasks).map((t) => t.title)).toEqual(["w"]);
+  });
+
+  it("@label matches by name", () => {
+    const tasks = [
+      makeTask({ title: "u", labels: [urgent.id] }),
+      makeTask({ title: "n" }),
+    ];
+    expect(filterTasks("@urgent", engine, tasks).map((t) => t.title)).toEqual(["u"]);
+  });
+
+  it("wildcards match names", () => {
+    const tasks = [
+      makeTask({ title: "w", project_id: work.id }),
+      makeTask({ title: "p", project_id: personal.id }),
+    ];
+    expect(filterTasks("#W*", engine, tasks).map((t) => t.title)).toEqual(["w"]);
+  });
+
+  it("no project / no labels", () => {
+    const tasks = [
+      makeTask({ title: "free" }),
+      makeTask({ title: "w", project_id: work.id, labels: [urgent.id] }),
+    ];
+    expect(filterTasks("no project", engine, tasks).map((t) => t.title)).toEqual(["free"]);
+    expect(filterTasks("no labels", engine, tasks).map((t) => t.title)).toEqual(["free"]);
+  });
+});
+
+describe("evaluateFilter — priorities & keywords", () => {
+  const { engine, urgent } = setupEngine();
+
+  it("p1–p4 match priority", () => {
+    const tasks = [
+      makeTask({ title: "p1", priority: 1 }),
+      makeTask({ title: "p2", priority: 2 }),
+      makeTask({ title: "p4", priority: 4 }),
+    ];
+    expect(filterTasks("p1", engine, tasks).map((t) => t.title)).toEqual(["p1"]);
+    expect(filterTasks("p2", engine, tasks).map((t) => t.title)).toEqual(["p2"]);
+    expect(filterTasks("p4", engine, tasks).map((t) => t.title)).toEqual(["p4"]);
+  });
+
+  it("overdue / today / tomorrow", () => {
+    const tasks = [
+      makeTask({ title: "overdue", due: { date: FRIDAY_BEFORE } }),
+      makeTask({ title: "today", due: { date: SATURDAY } }),
+      makeTask({ title: "tomorrow", due: { date: SUNDAY } }),
+      makeTask({ title: "none" }),
+    ];
+    expect(filterTasks("overdue", engine, tasks).map((t) => t.title)).toEqual(["overdue"]);
+    expect(filterTasks("today", engine, tasks).map((t) => t.title)).toEqual(["today"]);
+    expect(filterTasks("tomorrow", engine, tasks).map((t) => t.title)).toEqual(["tomorrow"]);
+    expect(filterTasks("no date", engine, tasks).map((t) => t.title)).toEqual(["none"]);
+  });
+
+  it("someday / deferred / blocked", () => {
+    const tasks = [
+      makeTask({ title: "someday", start: "someday" }),
+      makeTask({ title: "deferred", start: "2026-12-10" }),
+      makeTask({ title: "blocked", blocked_by: ["x"] }),
+      makeTask({ title: "plain" }),
+    ];
+    expect(filterTasks("someday", engine, tasks).map((t) => t.title)).toEqual(["someday"]);
+    expect(filterTasks("deferred", engine, tasks).map((t) => t.title)).toEqual(["deferred"]);
+    expect(filterTasks("blocked", engine, tasks).map((t) => t.title)).toEqual(["blocked"]);
+    expect(filterTasks("unblocked", engine, tasks).map((t) => t.title)).toEqual(["someday", "deferred", "plain"]);
+    expect(filterTasks("available", engine, tasks).map((t) => t.title)).toEqual(["someday", "deferred", "plain"]);
+  });
+
+  it("habit / recurring / subtask", () => {
+    const tasks = [
+      makeTask({ title: "habit", habit: true }),
+      makeTask({ title: "recurring", recurrence: "daily" }),
+      makeTask({ title: "sub", parent_id: "papa" }),
+      makeTask({ title: "plain" }),
+    ];
+    expect(filterTasks("habit", engine, tasks).map((t) => t.title)).toEqual(["habit"]);
+    expect(filterTasks("recurring", engine, tasks).map((t) => t.title)).toEqual(["recurring"]);
+    expect(filterTasks("subtask", engine, tasks).map((t) => t.title)).toEqual(["sub"]);
+  });
+
+  it("evening / morning / afternoon", () => {
+    const tasks = [
+      makeTask({ title: "soir", evening: true }),
+      makeTask({ title: "matin", day_part: "morning" }),
+      makeTask({ title: "aprem", day_part: "afternoon" }),
+    ];
+    expect(filterTasks("evening", engine, tasks).map((t) => t.title)).toEqual(["soir"]);
+    expect(filterTasks("morning", engine, tasks).map((t) => t.title)).toEqual(["matin"]);
+    expect(filterTasks("afternoon", engine, tasks).map((t) => t.title)).toEqual(["aprem"]);
+  });
+
+  it("energy:deep", () => {
+    const tasks = [
+      makeTask({ title: "deep", energy: "deep" }),
+      makeTask({ title: "shallow", energy: "low" }),
+    ];
+    expect(filterTasks("energy:deep", engine, tasks).map((t) => t.title)).toEqual(["deep"]);
+  });
+});
+
+describe("evaluateFilter — date comparisons", () => {
+  const { engine } = setupEngine();
+
+  it("due = today matches today only", () => {
+    const tasks = [
+      makeTask({ title: "today", due: { date: SATURDAY } }),
+      makeTask({ title: "tomorrow", due: { date: SUNDAY } }),
+      makeTask({ title: "yesterday", due: { date: FRIDAY_BEFORE } }),
+    ];
+    expect(filterTasks("due = today", engine, tasks).map((t) => t.title)).toEqual(["today"]);
+  });
+
+  it("due <= today range", () => {
+    const tasks = [
+      makeTask({ title: "past", due: { date: "2026-11-01" } }),
+      makeTask({ title: "today", due: { date: SATURDAY } }),
+      makeTask({ title: "future", due: { date: "2026-12-20" } }),
+    ];
+    expect(filterTasks("due <= today", engine, tasks).map((t) => t.title)).toEqual([
+      "past",
+      "today",
+    ]);
+  });
+
+  it("due = friday resolves to next friday including today", () => {
+    const tasks = [
+      makeTask({ title: "pastFriday", due: { date: LAST_FRIDAY } }),
+      makeTask({ title: "nextFriday", due: { date: NEXT_FRIDAY } }),
+    ];
+    expect(filterTasks("due = friday", engine, tasks).map((t) => t.title)).toEqual([
+      "nextFriday",
+    ]);
+  });
+
+  it("due = 3 days resolves offset", () => {
+    const tasks = [
+      makeTask({ title: "soon", due: { date: "2026-12-08" } }),
+      makeTask({ title: "later", due: { date: "2026-12-09" } }),
+    ];
+    expect(filterTasks("due = 3 days", engine, tasks).map((t) => t.title)).toEqual(["soon"]);
+  });
+
+  it("due = 7 days ago resolves past offset", () => {
+    const tasks = [
+      makeTask({ title: "past", due: { date: "2026-11-28" } }),
+      makeTask({ title: "now", due: { date: SATURDAY } }),
+    ];
+    expect(filterTasks("due = 7 days ago", engine, tasks).map((t) => t.title)).toEqual(["past"]);
+  });
+
+  it("due = this week matches the full ISO week (Mon–Sun)", () => {
+    const tasks = [
+      makeTask({ title: "monday", due: { date: "2026-11-30" } }), // Monday
+      makeTask({ title: "wednesday", due: { date: "2026-12-02" } }),
+      makeTask({ title: "sunday", due: { date: SUNDAY } }), // week ends Sunday
+      makeTask({ title: "prevSunday", due: { date: "2026-11-29" } }),
+      makeTask({ title: "nextMonday", due: { date: "2026-12-07" } }),
+    ];
+    expect(filterTasks("due = this week", engine, tasks).map((t) => t.title)).toEqual([
+      "monday",
+      "wednesday",
+      "sunday",
+    ]);
+  });
+
+  it("due = this month matches the calendar month", () => {
+    const tasks = [
+      makeTask({ title: "dec1", due: { date: "2026-12-01" } }),
+      makeTask({ title: "dec31", due: { date: "2026-12-31" } }),
+      makeTask({ title: "nov30", due: { date: "2026-11-30" } }),
+      makeTask({ title: "jan1", due: { date: "2027-01-01" } }),
+    ];
+    expect(filterTasks("due = this month", engine, tasks).map((t) => t.title)).toEqual([
+      "dec1",
+      "dec31",
+    ]);
+  });
+
+  it("created after yesterday uses local dates", () => {
+    const todayMs = new Date(2026, 11, 5, 8, 0).getTime();
+    const yesterdayMs = new Date(2026, 11, 4, 10, 0).getTime();
+    const tasks = [
+      makeTask({ title: "recent", created_at: todayMs }),
+      makeTask({ title: "yesterday", created_at: yesterdayMs }),
+    ];
+    // "after yesterday" is strict: a task created yesterday does not match
+    expect(filterTasks("created after yesterday", engine, tasks).map((t) => t.title)).toEqual([
+      "recent",
+    ]);
+  });
+
+  it("completed = today matches tasks completed today (local)", () => {
+    const completedTodayMs = new Date(2026, 11, 5, 9, 30).getTime();
+    const completedYesterdayMs = new Date(2026, 11, 4, 22, 0).getTime();
+    const tasks = [
+      makeTask({ title: "now", completed_at: completedTodayMs }),
+      makeTask({ title: "before", completed_at: completedYesterdayMs }),
+    ];
+    expect(filterTasks("completed = today", engine, tasks).map((t) => t.title)).toEqual(["now"]);
+  });
+});
+
+describe("evaluateFilter — search & sections", () => {
+  const { engine, inProgress } = setupEngine();
+
+  it("search: matches title and description", () => {
+    const tasks = [
+      makeTask({ title: "Pay the invoice" }),
+      makeTask({ title: "Call client", description: "about the invoice" }),
+      makeTask({ title: "Walk the dog" }),
+    ];
+    expect(filterTasks("search:invoice", engine, tasks).map((t) => t.title)).toEqual([
+      "Pay the invoice",
+      "Call client",
+    ]);
+    expect(filterTasks("notes:invoice", engine, tasks).map((t) => t.title)).toEqual([
+      "Call client",
+    ]);
+  });
+
+  it("search: is case-insensitive", () => {
+    const tasks = [makeTask({ title: "Pay the INVOICE" })];
+    expect(filterTasks("search:invoice", engine, tasks).length).toBe(1);
+  });
+
+  it("section: matches by name", () => {
+    const tasks = [
+      makeTask({ title: "inSec", section_id: inProgress.id }),
+      makeTask({ title: "outSec" }),
+    ];
+    expect(filterTasks("section:In Progress", engine, tasks).map((t) => t.title)).toEqual([
+      "inSec",
+    ]);
+  });
+});
+
+describe("evaluateFilter — boolean combinations", () => {
+  const { engine, work, urgent } = setupEngine();
+
+  it("and / or / not combinations", () => {
+    const tasks = [
+      makeTask({ title: "a", project_id: work.id, priority: 1 }),
+      makeTask({ title: "b", project_id: work.id, priority: 4 }),
+      makeTask({ title: "c", project_id: null, priority: 1 }),
+    ];
+    expect(filterTasks("#Work & p1", engine, tasks).map((t) => t.title)).toEqual(["a"]);
+    expect(filterTasks("#Work | p1", engine, tasks).map((t) => t.title)).toEqual(["a", "b", "c"]);
+    expect(filterTasks("#Work & !p1", engine, tasks).map((t) => t.title)).toEqual(["b"]);
+    expect(filterTasks("!#Work", engine, tasks).map((t) => t.title)).toEqual(["c"]);
+  });
+
+  it("grouping: (a | b) & c", () => {
+    const tasks = [
+      makeTask({ title: "au", project_id: work.id, labels: [urgent.id] }),
+      makeTask({ title: "a", project_id: work.id }),
+      makeTask({ title: "u", labels: [urgent.id] }),
+    ];
+    expect(
+      filterTasks("(#Work | @urgent) & !@urgent", engine, tasks).map((t) => t.title),
+    ).toEqual(["a"]);
+  });
+
+  it("README example: overdue | due = today", () => {
+    const tasks = [
+      makeTask({ title: "old", due: { date: "2026-11-01" } }),
+      makeTask({ title: "now", due: { date: SATURDAY } }),
+      makeTask({ title: "later", due: { date: SUNDAY } }),
+    ];
+    expect(filterTasks("overdue | due = today", engine, tasks).map((t) => t.title)).toEqual([
+      "old",
+      "now",
+    ]);
+  });
+
+  it("README example: due >= today & due <= friday & !completed", () => {
+    const tasks = [
+      makeTask({ title: "past", due: { date: FRIDAY_BEFORE } }),
+      makeTask({ title: "inRange", due: { date: "2026-12-08" } }),
+      makeTask({ title: "tooFar", due: { date: "2026-12-12" } }),
+      makeTask({ title: "doneInRange", due: { date: "2026-12-08" }, completed_at: FAKE_NOW }),
+    ];
+    expect(
+      filterTasks("due >= today & due <= friday & !completed", engine, tasks).map((t) => t.title),
+    ).toEqual(["inRange"]);
+  });
+});

@@ -97,6 +97,27 @@ class TokenStream {
     return this.input.substring(start, this.pos);
   }
 
+  /**
+   * Reads a name that may contain spaces (for `section:…`, `search:…`),
+   * up to a term boundary (&, |, !, parens, comparison chars) or end of
+   * input. Quoted names are still supported.
+   */
+  readMultiWordName(): string {
+    this.skipWhitespace();
+    if (this.pos < this.input.length && this.input[this.pos] === '"') {
+      return this.readQuotedName();
+    }
+    const start = this.pos;
+    while (this.pos < this.input.length && !/[&|!()=<>]/.test(this.input[this.pos])) {
+      this.pos++;
+    }
+    const result = this.input.substring(start, this.pos).trim();
+    if (!result) {
+      throw new ParseError("Expected a name", this.pos + 1);
+    }
+    return result;
+  }
+
   private readQuotedName(): string {
     this.pos++; // skip opening quote
     let result = "";
@@ -184,39 +205,10 @@ function parseAtom(s: TokenStream): FilterNode {
     }
   }
 
-  // Single-word keywords
-  for (const kw of KEYWORDS) {
-    if (!kw.includes(" ") && s.matchWord(kw)) {
-      return { type: "keyword", name: kw };
-    }
-  }
-
-  // search: / notes:
-  if (s.matchWord("search:")) {
-    const text = s.readName();
-    return { type: "search", field: "both", text };
-  }
-  if (s.matchWord("notes:")) {
-    const text = s.readName();
-    return { type: "search", field: "notes", text };
-  }
-
-  // energy:
-  if (s.matchWord("energy:")) {
-    const val = s.readName().toLowerCase();
-    if (val === "deep" || val === "medium" || val === "low") {
-      return { type: "energy", value: val };
-    }
-    throw new ParseError(`Invalid energy value: ${val}`, s.pos + 1);
-  }
-
-  // section:
-  if (s.matchWord("section:")) {
-    const name = s.readName();
-    return { type: "section", name };
-  }
-
-  // Date field comparisons: due, created, deadline, start, completed
+  // Date field comparisons (due, created, deadline, start, completed).
+  // Checked BEFORE single-word keywords: "completed" is both a keyword and
+  // a comparable field — "completed = today" must parse as a comparison,
+  // while bare "completed" still falls through to the keyword below.
   for (const field of COMPARE_FIELDS) {
     const savedPos = s.pos;
     if (s.matchWord(field)) {
@@ -229,6 +221,40 @@ function parseAtom(s: TokenStream): FilterNode {
       // Not a comparison, restore position
       s.pos = savedPos;
     }
+  }
+
+  // Single-word keywords
+  for (const kw of KEYWORDS) {
+    if (!kw.includes(" ") && s.matchWord(kw)) {
+      return { type: "keyword", name: kw };
+    }
+  }
+
+  // search: / notes: — match() not matchWord(): the text follows the
+  // colon immediately ("search:invoice"), so no word boundary is required
+  // after the prefix. The text itself may contain spaces.
+  if (s.match("search:")) {
+    const text = s.readMultiWordName();
+    return { type: "search", field: "both", text };
+  }
+  if (s.match("notes:")) {
+    const text = s.readMultiWordName();
+    return { type: "search", field: "notes", text };
+  }
+
+  // energy:
+  if (s.match("energy:")) {
+    const val = s.readName().toLowerCase();
+    if (val === "deep" || val === "medium" || val === "low") {
+      return { type: "energy", value: val };
+    }
+    throw new ParseError(`Invalid energy value: ${val}`, s.pos + 1);
+  }
+
+  // section:
+  if (s.match("section:")) {
+    const name = s.readMultiWordName();
+    return { type: "section", name };
   }
 
   // ## project (recursive)
