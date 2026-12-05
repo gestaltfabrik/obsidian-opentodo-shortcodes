@@ -504,8 +504,115 @@ var SyncEngine = class {
 // src/renderer.ts
 var import_obsidian2 = require("obsidian");
 
+// src/dates.ts
+function localDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function todayStr() {
+  return localDateStr(/* @__PURE__ */ new Date());
+}
+function addDays(dateStr, n) {
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
+  d.setDate(d.getDate() + n);
+  return localDateStr(d);
+}
+
+// src/localized-dates.ts
+var WEEKDAY_WORDS = {
+  // English
+  "monday": 1,
+  "tuesday": 2,
+  "wednesday": 3,
+  "thursday": 4,
+  "friday": 5,
+  "saturday": 6,
+  "sunday": 0,
+  // French
+  "lundi": 1,
+  "mardi": 2,
+  "mercredi": 3,
+  "jeudi": 4,
+  "vendredi": 5,
+  "samedi": 6,
+  "dimanche": 0
+};
+var SIMPLE_DATE_KEYWORDS = {
+  "today": () => todayStr(),
+  "aujourd'hui": () => todayStr(),
+  "tomorrow": () => addDays(todayStr(), 1),
+  "demain": () => addDays(todayStr(), 1),
+  "yesterday": () => addDays(todayStr(), -1),
+  "hier": () => addDays(todayStr(), -1),
+  "apr\xE8s-demain": () => addDays(todayStr(), 2)
+};
+var PHRASE_RESOLVERS = [
+  {
+    // "day after tomorrow" → +2 days (multi-word, matched before the
+    // single-token loop in quickadd can't see it)
+    re: /^day\s+after\s+tomorrow(?![\p{L}\d])/iu,
+    resolve: (m) => ({ date: addDays(todayStr(), 2), length: m[0].length })
+  },
+  {
+    // "ce soir" / "this evening" → today
+    re: /^(?:ce soir|this evening)(?![\p{L}\d])/iu,
+    resolve: (m) => ({ date: todayStr(), length: m[0].length })
+  },
+  {
+    // "dans N jours" / "in N days"
+    re: /^(?:dans|in)\s+(\d+)\s+(?:jours?|days?)(?![\p{L}\d])/iu,
+    resolve: (m) => ({ date: addDays(todayStr(), parseInt(m[1])), length: m[0].length })
+  },
+  {
+    // "il y a N jours"
+    re: /^(?:il y a)\s+(\d+)\s+jours?(?![\p{L}\d])/iu,
+    resolve: (m) => ({ date: addDays(todayStr(), -parseInt(m[1])), length: m[0].length })
+  },
+  {
+    // "N days ago"
+    re: /^(\d+)\s+days?\s+ago(?![\p{L}\d])/iu,
+    resolve: (m) => ({ date: addDays(todayStr(), -parseInt(m[1])), length: m[0].length })
+  }
+];
+function matchDatePhrase(text) {
+  const trimmed = text.replace(/^\s+/, "");
+  const leading = trimmed.length - text.length;
+  for (const { re, resolve } of PHRASE_RESOLVERS) {
+    const m = trimmed.match(re);
+    if (m) {
+      const r = resolve(m);
+      return { date: r.date, length: r.length + leading };
+    }
+  }
+  return null;
+}
+function matchPeriodWords(text) {
+  const trimmed = text.replace(/^\s+/, "");
+  const leading = trimmed.length - text.length;
+  let m = trimmed.match(/^(this|last|next)\s+(week|month|quarter)(?![\p{L}\d])/iu);
+  if (m) {
+    return {
+      prefix: m[1].toLowerCase(),
+      unit: m[2].toLowerCase(),
+      length: m[0].length + leading
+    };
+  }
+  m = trimmed.match(/^(?:cette|ce|cet)\s+(semaine|mois|trimestre)(?![\p{L}\d])/iu);
+  if (m) {
+    const unit = m[1] === "semaine" ? "week" : m[1] === "mois" ? "month" : "quarter";
+    return { prefix: "this", unit, length: m[0].length + leading };
+  }
+  m = trimmed.match(/^(?:la|le)\s+(semaine|mois|trimestre)\s+(dernière?|prochaine?)(?![\p{L}\d])/iu);
+  if (m) {
+    const unit = m[1] === "semaine" ? "week" : m[1] === "mois" ? "month" : "quarter";
+    const prefix = m[2].startsWith("derni") ? "last" : "next";
+    return { prefix, unit, length: m[0].length + leading };
+  }
+  return null;
+}
+
 // src/filter/parser.ts
 var KEYWORDS = /* @__PURE__ */ new Set([
+  // English
   "overdue",
   "today",
   "tomorrow",
@@ -527,18 +634,88 @@ var KEYWORDS = /* @__PURE__ */ new Set([
   "recurring",
   "subtask",
   "completed",
-  "open"
+  "open",
+  // French
+  "en retard",
+  "aujourd'hui",
+  "demain",
+  "sans date",
+  "sans heure",
+  "sans \xE9ch\xE9ance",
+  "un jour",
+  "sans projet",
+  "sans \xE9tiquette",
+  "un de ces jours",
+  "report\xE9",
+  "soir",
+  "matin",
+  "apr\xE8s-midi",
+  "bloqu\xE9",
+  "d\xE9bloqu\xE9",
+  "disponible",
+  "habitude",
+  "r\xE9current",
+  "sous-t\xE2che",
+  "termin\xE9",
+  "ouvert"
 ]);
+var KEYWORD_ALIASES = {
+  "en retard": "overdue",
+  "aujourd'hui": "today",
+  "demain": "tomorrow",
+  "sans date": "date",
+  // noField below
+  "sans heure": "time",
+  "sans \xE9ch\xE9ance": "deadline",
+  "un jour": "someday",
+  "sans projet": "project",
+  "sans \xE9tiquette": "labels",
+  "un de ces jours": "someday",
+  "report\xE9": "deferred",
+  "soir": "evening",
+  "matin": "morning",
+  "apr\xE8s-midi": "afternoon",
+  "bloqu\xE9": "blocked",
+  "d\xE9bloqu\xE9": "unblocked",
+  "disponible": "available",
+  "habitude": "habit",
+  "r\xE9current": "recurring",
+  "sous-t\xE2che": "subtask",
+  "termin\xE9": "completed",
+  "ouvert": "open"
+};
 var COMPARE_FIELDS = /* @__PURE__ */ new Set(["due", "created", "deadline", "start", "completed"]);
 var WEEKDAYS = /* @__PURE__ */ new Set([
+  // English
   "monday",
   "tuesday",
   "wednesday",
   "thursday",
   "friday",
   "saturday",
-  "sunday"
+  "sunday",
+  // French
+  "lundi",
+  "mardi",
+  "mercredi",
+  "jeudi",
+  "vendredi",
+  "samedi",
+  "dimanche"
 ]);
+var DATE_WORD_ALIASES = {
+  "aujourd'hui": "today",
+  "demain": "tomorrow",
+  "hier": "yesterday",
+  "apr\xE8s-demain": "day after tomorrow",
+  "lundi": "monday",
+  "mardi": "tuesday",
+  "mercredi": "wednesday",
+  "jeudi": "thursday",
+  "vendredi": "friday",
+  "samedi": "saturday",
+  "dimanche": "sunday"
+};
 var ParseError = class extends Error {
   constructor(message, position) {
     super(message);
@@ -683,12 +860,15 @@ function parseUnary(s) {
 }
 function parseAtom(s) {
   s.skipWhitespace();
-  for (const kw of KEYWORDS) {
-    if (kw.includes(" ") && s.matchWord(kw)) {
-      if (kw.startsWith("no ")) {
-        return { type: "noField", field: kw.substring(3) };
+  const multiWordKeywords = [...KEYWORDS].filter((kw) => kw.includes(" ")).sort((a, b) => b.length - a.length);
+  for (const kw of multiWordKeywords) {
+    if (s.matchWord(kw)) {
+      const english = KEYWORD_ALIASES[kw] ?? kw;
+      if (kw.startsWith("no ") || kw.startsWith("sans ")) {
+        const field = kw.startsWith("no ") ? kw.substring(3) : english;
+        return { type: "noField", field };
       }
-      return { type: "keyword", name: kw };
+      return { type: "keyword", name: english };
     }
   }
   for (const field of COMPARE_FIELDS) {
@@ -703,9 +883,10 @@ function parseAtom(s) {
       s.pos = savedPos;
     }
   }
-  for (const kw of KEYWORDS) {
-    if (!kw.includes(" ") && s.matchWord(kw)) {
-      return { type: "keyword", name: kw };
+  const singleWordKeywords = [...KEYWORDS].filter((kw) => !kw.includes(" "));
+  for (const kw of singleWordKeywords) {
+    if (s.matchWord(kw)) {
+      return { type: "keyword", name: KEYWORD_ALIASES[kw] ?? kw };
     }
   }
   if (s.match("search:")) {
@@ -759,25 +940,30 @@ function tryReadOp(s) {
 }
 function readDateValue(s) {
   s.skipWhitespace();
-  if (s.matchWord("today")) return { kind: "relative", name: "today" };
-  if (s.matchWord("tomorrow")) return { kind: "relative", name: "tomorrow" };
-  if (s.matchWord("yesterday")) return { kind: "relative", name: "yesterday" };
-  for (const prefix of ["this", "last", "next"]) {
-    if (s.matchWord(prefix)) {
-      s.skipWhitespace();
-      for (const unit of ["week", "month", "quarter"]) {
-        if (s.matchWord(unit)) {
-          return { kind: "period", name: `${prefix} ${unit}` };
-        }
+  const simpleKeywords = [
+    "today",
+    "tomorrow",
+    "yesterday",
+    "day after tomorrow",
+    "aujourd'hui",
+    "demain",
+    "hier",
+    "apr\xE8s-demain"
+  ].sort((a, b) => b.length - a.length);
+  for (const kw of simpleKeywords) {
+    if (s.matchWord(kw)) {
+      const english = DATE_WORD_ALIASES[kw] ?? kw;
+      if (english === "day after tomorrow") {
+        return { kind: "offset", days: 2, direction: "future" };
       }
-      throw new ParseError(`Expected week, month, or quarter after "${prefix}"`, s.pos + 1);
+      return { kind: "relative", name: english };
     }
   }
   const savedPos = s.pos;
   const numStr = readNumber(s);
   if (numStr !== null) {
     s.skipWhitespace();
-    if (s.matchWord("days")) {
+    if (s.matchWord("days") || s.matchWord("jours")) {
       s.skipWhitespace();
       if (s.matchWord("ago")) {
         return { kind: "offset", days: parseInt(numStr), direction: "past" };
@@ -785,6 +971,16 @@ function readDateValue(s) {
       return { kind: "offset", days: parseInt(numStr), direction: "future" };
     }
     s.pos = savedPos;
+  }
+  const phrase = matchDatePhrase(s.remaining());
+  if (phrase) {
+    s.pos += phrase.length;
+    return { kind: "absolute", date: phrase.date };
+  }
+  const period = matchPeriodWords(s.remaining());
+  if (period) {
+    s.pos += period.length;
+    return { kind: "period", name: `${period.prefix} ${period.unit}` };
   }
   const dmy = s.remaining().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
   if (dmy) {
@@ -798,7 +994,7 @@ function readDateValue(s) {
   }
   for (const day of WEEKDAYS) {
     if (s.matchWord(day)) {
-      return { kind: "relative", name: day };
+      return { kind: "relative", name: DATE_WORD_ALIASES[day] ?? day };
     }
   }
   const weekMatch = s.remaining().match(/^(\d{4}-W\d{2})/i);
@@ -821,19 +1017,6 @@ function readNumber(s) {
     return match[1];
   }
   return null;
-}
-
-// src/dates.ts
-function localDateStr(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-function todayStr() {
-  return localDateStr(/* @__PURE__ */ new Date());
-}
-function addDays(dateStr, n) {
-  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + n);
-  return localDateStr(d);
 }
 
 // src/filter/evaluator.ts
@@ -1207,27 +1390,6 @@ function weekdayIndex2(name) {
 }
 
 // src/quickadd.ts
-var DATE_KEYWORDS = {
-  "aujourd'hui": (d) => fmt(d),
-  "today": (d) => fmt(d),
-  "demain": (d) => fmt(addD(d, 1)),
-  "tomorrow": (d) => fmt(addD(d, 1)),
-  "apr\xE8s-demain": (d) => fmt(addD(d, 2)),
-  "lundi": (d) => fmt(nextWeekday(d, 1)),
-  "mardi": (d) => fmt(nextWeekday(d, 2)),
-  "mercredi": (d) => fmt(nextWeekday(d, 3)),
-  "jeudi": (d) => fmt(nextWeekday(d, 4)),
-  "vendredi": (d) => fmt(nextWeekday(d, 5)),
-  "samedi": (d) => fmt(nextWeekday(d, 6)),
-  "dimanche": (d) => fmt(nextWeekday(d, 0)),
-  "monday": (d) => fmt(nextWeekday(d, 1)),
-  "tuesday": (d) => fmt(nextWeekday(d, 2)),
-  "wednesday": (d) => fmt(nextWeekday(d, 3)),
-  "thursday": (d) => fmt(nextWeekday(d, 4)),
-  "friday": (d) => fmt(nextWeekday(d, 5)),
-  "saturday": (d) => fmt(nextWeekday(d, 6)),
-  "sunday": (d) => fmt(nextWeekday(d, 0))
-};
 function parseQuickAdd(input, engine) {
   const result = {
     title: "",
@@ -1237,27 +1399,61 @@ function parseQuickAdd(input, engine) {
     due: null
   };
   const parts = [];
-  const tokens = tokenize(input);
   const today = /* @__PURE__ */ new Date();
-  for (const token of tokens) {
-    if (token.startsWith("#")) {
-      const name = token.slice(1);
-      if (name) {
+  let rest = input;
+  while (rest.length > 0) {
+    const wsMatch = rest.match(/^\s+/);
+    if (wsMatch) {
+      rest = rest.slice(wsMatch[0].length);
+      continue;
+    }
+    const quotedMatch = rest.match(/^([#@])"([^"]*)"/);
+    if (quotedMatch) {
+      const name = quotedMatch[2];
+      rest = rest.slice(quotedMatch[0].length);
+      if (quotedMatch[1] === "#") {
         const proj = engine.findProjectByName(name);
         if (proj) {
           result.projectId = proj.id;
           continue;
         }
-      }
-    }
-    if (token.startsWith("@")) {
-      const name = token.slice(1);
-      if (name) {
+      } else {
         const label = engine.findLabelByName(name);
         if (label) {
           result.labels.push(label.id);
           continue;
         }
+      }
+      parts.push(quotedMatch[0]);
+      continue;
+    }
+    const phrase = matchDatePhrase(rest);
+    if (phrase) {
+      const phraseText = rest.slice(0, phrase.length);
+      if (!result.due) {
+        result.due = { date: phrase.date };
+      } else {
+        parts.push(phraseText);
+      }
+      rest = rest.slice(phrase.length);
+      continue;
+    }
+    const wordMatch = rest.match(/^\S+/);
+    if (!wordMatch) break;
+    const token = wordMatch[0];
+    rest = rest.slice(token.length);
+    if (token.startsWith("#") && token.length > 1) {
+      const proj = engine.findProjectByName(token.slice(1));
+      if (proj) {
+        result.projectId = proj.id;
+        continue;
+      }
+    }
+    if (token.startsWith("@") && token.length > 1) {
+      const label = engine.findLabelByName(token.slice(1));
+      if (label) {
+        result.labels.push(label.id);
+        continue;
       }
     }
     if (/^p[1-3]$/i.test(token)) {
@@ -1266,72 +1462,34 @@ function parseQuickAdd(input, engine) {
     }
     const dmyMatch = token.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
     if (dmyMatch) {
-      result.due = { date: `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` };
+      if (!result.due) result.due = { date: `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` };
       continue;
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(token)) {
-      result.due = { date: token };
+      if (!result.due) result.due = { date: token };
       continue;
     }
     const lower = token.toLowerCase();
-    if (lower in DATE_KEYWORDS) {
-      result.due = { date: DATE_KEYWORDS[lower](today) };
+    if (lower in SIMPLE_DATE_KEYWORDS) {
+      if (!result.due) result.due = { date: SIMPLE_DATE_KEYWORDS[lower]() };
+      else parts.push(token);
+      continue;
+    }
+    if (lower in WEEKDAY_WORDS) {
+      if (!result.due) {
+        const dayIndex = WEEKDAY_WORDS[lower];
+        let diff = dayIndex - today.getDay();
+        if (diff <= 0) diff += 7;
+        result.due = { date: addDays(todayStr(), diff) };
+      } else {
+        parts.push(token);
+      }
       continue;
     }
     parts.push(token);
   }
-  result.title = parts.join(" ").trim();
+  result.title = parts.join(" ").replace(/\s+/g, " ").trim();
   return result;
-}
-function tokenize(input) {
-  const tokens = [];
-  let i = 0;
-  while (i < input.length) {
-    while (i < input.length && input[i] === " ") i++;
-    if (i >= input.length) break;
-    if ((input[i] === "#" || input[i] === "@") && i + 1 < input.length && input[i + 1] === '"') {
-      const prefix = input[i];
-      i += 2;
-      let name = "";
-      while (i < input.length && input[i] !== '"') {
-        name += input[i];
-        i++;
-      }
-      if (i < input.length) i++;
-      tokens.push(prefix + name);
-    } else if (input[i] === '"') {
-      i++;
-      let word = "";
-      while (i < input.length && input[i] !== '"') {
-        word += input[i];
-        i++;
-      }
-      if (i < input.length) i++;
-      tokens.push(word);
-    } else {
-      let word = "";
-      while (i < input.length && input[i] !== " ") {
-        word += input[i];
-        i++;
-      }
-      tokens.push(word);
-    }
-  }
-  return tokens;
-}
-function fmt(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-function addD(d, n) {
-  const r = new Date(d);
-  r.setDate(r.getDate() + n);
-  return r;
-}
-function nextWeekday(from, day) {
-  const current = from.getDay();
-  let diff = day - current;
-  if (diff <= 0) diff += 7;
-  return addD(from, diff);
 }
 
 // src/i18n/fr.ts

@@ -418,4 +418,42 @@ describe("evaluateFilter — boolean combinations", () => {
       filterTasks("due >= today & due <= friday & !completed", engine, tasks).map((t) => t.title),
     ).toEqual(["inRange"]);
   });
+
+  // ─── French filters, end-to-end (#12) ───
+
+  it("French filter equivalents evaluate identically to English", () => {
+    const tasks = [
+      makeTask({ title: "overdue", due: { date: FRIDAY_BEFORE } }),
+      makeTask({ title: "today", due: { date: SATURDAY } }),
+      makeTask({ title: "tomorrow", due: { date: SUNDAY } }),
+      makeTask({ title: "done", due: { date: SATURDAY }, completed_at: FAKE_NOW }),
+    ];
+    expect(filterTasks("en retard | aujourd'hui", engine, tasks).map((t) => t.title)).toEqual(
+      filterTasks("overdue | today", engine, tasks).map((t) => t.title),
+    );
+    expect(filterTasks("demain & !terminé", engine, tasks).map((t) => t.title)).toEqual(
+      filterTasks("tomorrow & !completed", engine, tasks).map((t) => t.title),
+    );
+  });
+
+  it("French date phrases work in comparisons", () => {
+    const tasks = [
+      makeTask({ title: "today", due: { date: SATURDAY } }),
+      makeTask({ title: "tomorrow", due: { date: SUNDAY } }),
+    ];
+    expect(filterTasks("due = ce soir", engine, tasks).map((t) => t.title)).toEqual(["today"]);
+    expect(filterTasks("due = dans 1 jour", engine, tasks).map((t) => t.title)).toEqual([
+      "tomorrow",
+    ]);
+  });
+
+  it("French periods evaluate identically", () => {
+    const tasks = [
+      makeTask({ title: "inWeek", due: { date: "2026-12-02" } }),
+      makeTask({ title: "outWeek", due: { date: "2026-12-14" } }),
+    ];
+    expect(filterTasks("due = cette semaine", engine, tasks).map((t) => t.title)).toEqual(
+      filterTasks("due = this week", engine, tasks).map((t) => t.title),
+    );
+  });
 });

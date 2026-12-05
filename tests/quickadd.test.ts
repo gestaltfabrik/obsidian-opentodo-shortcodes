@@ -127,12 +127,61 @@ describe("parseQuickAdd", () => {
     expect(r.due).toEqual({ date: "2026-12-06" });
   });
 
-  it("handles quoted words in the title", () => {
-    // The tokenizer strips quotes from title words (quotes are reserved
-    // for #\"...\" and @\"...\"); documented actual behavior.
+  it("handles quoted words in the title (quotes preserved)", () => {
+    // Bare quotes are not consumed — only #\"…\" and @\"…\" are. Quotes
+    // typed in a title are kept as-is.
     const r = parseQuickAdd('Say "hello world" tomorrow', engine as never);
-    expect(r.title).toBe("Say hello world");
+    expect(r.title).toBe('Say "hello world"');
     expect(r.due).toEqual({ date: "2026-12-06" });
+  });
+
+  // ─── French date phrases (#11) ───
+
+  it("ce soir → today", () => {
+    const r = parseQuickAdd("Appeler maman ce soir", engine as never);
+    expect(r.due).toEqual({ date: "2026-12-05" });
+    expect(r.title).toBe("Appeler maman");
+  });
+
+  it("dans N jours → future offset", () => {
+    expect(parseQuickAdd("Rapport dans 3 jours", engine as never).due).toEqual({
+      date: "2026-12-08",
+    });
+    expect(parseQuickAdd("Rapport dans 10 jours", engine as never).due).toEqual({
+      date: "2026-12-15",
+    });
+  });
+
+  it("il y a N jours → past offset", () => {
+    expect(parseQuickAdd("Revue il y a 2 jours", engine as never).due).toEqual({
+      date: "2026-12-03",
+    });
+  });
+
+  it("in N days / N days ago (English phrases)", () => {
+    expect(parseQuickAdd("Report in 3 days", engine as never).due).toEqual({
+      date: "2026-12-08",
+    });
+    expect(parseQuickAdd("Review 2 days ago", engine as never).due).toEqual({
+      date: "2026-12-03",
+    });
+  });
+
+  it("day after tomorrow (multi-word English keyword)", () => {
+    // Documented in the README — must resolve, not stay in the title
+    const r = parseQuickAdd("Report day after tomorrow", engine as never);
+    expect(r.due).toEqual({ date: "2026-12-07" });
+    expect(r.title).toBe("Report");
+  });
+
+  it("hier is now recognized (was not before)", () => {
+    expect(parseQuickAdd("Tâche hier", engine as never).due).toEqual({ date: "2026-12-04" });
+  });
+
+  it("first date wins, second stays in title", () => {
+    const r = parseQuickAdd("Tâche demain ce soir", engine as never);
+    expect(r.due).toEqual({ date: "2026-12-06" });
+    expect(r.title).toBe("Tâche ce soir");
   });
 
   it("weekday tokens that look like titles stay when unknown", () => {

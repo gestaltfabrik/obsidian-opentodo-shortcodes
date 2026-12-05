@@ -69,7 +69,7 @@ Chaque tâche montre son titre (lien vers OpenTodo), sa date, sa priorité, son 
 
 ## Syntaxe des filtres
 
-Les filtres utilisent la syntaxe de requête d'OpenTodo. Ils sont évalués côté client sur l'ensemble des tâches synchronisées.
+Les filtres utilisent la syntaxe de requête d'OpenTodo. Ils sont évalués côté client sur l'ensemble des tâches synchronisées. **Les mots-clés et les valeurs de date sont compris en français et en anglais** (voir [Syntaxe française](#syntaxe-française)).
 
 ### Opérateurs logiques
 
@@ -181,15 +181,55 @@ Le champ de saisie en haut du bloc permet de créer des tâches avec une syntaxe
 | `@"Nom avec espaces"` | Étiquette avec espaces |
 | `p1`, `p2`, `p3` | Définit la priorité |
 | `demain`, `lundi`, `vendredi`… | Date relative (français et anglais) |
-| `aujourd'hui`, `après-demain` | Dates en français |
+| `aujourd'hui`, `après-demain`, `hier` | Dates en français |
+| `ce soir`, `dans 3 jours`, `il y a 2 jours` | Phrases de date |
 | `05/12/2026` | Date absolue DD/MM/YYYY |
 | `2026-12-05` | Date absolue YYYY-MM-DD |
 
-Les éléments reconnus sont retirés du titre de la tâche. Si un `#projet` ou une `@étiquette` n'existe pas dans OpenTodo, le texte reste dans le titre.
+Les éléments reconnus sont retirés du titre de la tâche. Si un `#projet` ou une `@étiquette` n'existe pas dans OpenTodo, le texte reste dans le titre. Si plusieurs dates sont saisies, la **première gagne** et les suivantes restent dans le titre.
 
 Les valeurs saisies ont priorité sur les défauts extraits du filtre. Par exemple, dans un bloc filtré par `#Travail & due = today`, une tâche créée sans `#` ni date héritera du projet « Travail » et de la date du jour.
 
 **Exemple :** `Appeler le client #Travail @urgent p2 demain` crée une tâche « Appeler le client » avec le projet Travail, l'étiquette urgent, la priorité 2 et l'échéance à demain.
+
+## Syntaxe française
+
+Les filtres et la création rapide comprennent les mots-clés et valeurs de date en français. La syntaxe anglaise reste entièrement supportée.
+
+### Mots-clés de filtre
+
+| Français | Anglais |
+|----------|---------|
+| `aujourd'hui` | `today` |
+| `demain` | `tomorrow` |
+| `en retard` | `overdue` |
+| `terminé` | `completed` |
+| `ouvert` | `open` |
+| `sous-tâche` | `subtask` |
+| `bloqué` / `débloqué` | `blocked` / `unblocked` |
+| `sans date` / `sans projet` / `sans étiquette` | `no date` / `no project` / `no labels` |
+| `matin` / `après-midi` / `soir` | `morning` / `afternoon` / `evening` |
+| `habitude` / `récurrent` | `habit` / `recurring` |
+| `un jour` | `someday` |
+
+### Valeurs de date (après `=`, `<`, `>`, `before`, `after`…)
+
+| Français | Résout en |
+|---------|-----------|
+| `aujourd'hui`, `demain`, `hier`, `après-demain` | Dates relatives |
+| `lundi` … `dimanche` | Jours de la semaine |
+| `ce soir` | Aujourd'hui |
+| `dans 3 jours` | +3 jours |
+| `il y a 2 jours` | −2 jours |
+| `3 jours` | +3 jours |
+| `cette semaine` / `ce mois` / `ce trimestre` | Période en cours |
+| `la semaine dernière` / `le mois prochain`… | Périodes relatives |
+
+### Création rapide
+
+`Appeler le client #Travail @urgent p2 demain` fonctionne comme l'exemple anglais. En plus : `ce soir`, `dans 3 jours`, `il y a 2 jours`, `hier`.
+
+**Exemple :** `Rapport dans 3 jours #Travail` crée une tâche « Rapport » à échéance dans 3 jours, dans le projet Travail.
 
 ## Intégration avec les modèles
 

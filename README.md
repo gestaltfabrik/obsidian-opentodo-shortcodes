@@ -69,7 +69,7 @@ Each task shows its title (link to OpenTodo), due date, priority, project and la
 
 ## Filter syntax
 
-Filters use OpenTodo's query syntax. They are evaluated client-side on all synced tasks.
+Filters use OpenTodo's query syntax. They are evaluated client-side on all synced tasks. **Keywords and date values are understood in English and French** (see [French syntax](#french-syntax)).
 
 ### Logical operators
 
@@ -182,14 +182,54 @@ The input field at the top of the block lets you create tasks with a quick synta
 | `p1`, `p2`, `p3` | Set the priority |
 | `tomorrow`, `monday`, `friday`… | Relative date (English and French) |
 | `today`, `day after tomorrow` | Relative dates |
+| `in 3 days`, `2 days ago` | Offset dates |
 | `05/12/2026` | Absolute date DD/MM/YYYY |
 | `2026-12-05` | Absolute date YYYY-MM-DD |
 
-Recognized elements are removed from the task title. If a `#project` or `@label` doesn't exist in OpenTodo, the text stays in the title.
+Recognized elements are removed from the task title. If a `#project` or `@label` doesn't exist in OpenTodo, the text stays in the title. If several dates are typed, the **first one wins** and the others stay in the title.
 
 Entered values take priority over defaults extracted from the filter. For example, in a block filtered by `#Work & due = today`, a task created without `#` or a date will inherit the "Work" project and today's date.
 
 **Example:** `Call the client #Work @urgent p2 tomorrow` creates a task "Call the client" with the Work project, the urgent label, priority 2, and due tomorrow.
+
+## French syntax
+
+Filters and quick-add understand French keywords and date values. The English syntax remains fully supported.
+
+### Filter keywords
+
+| French | English |
+|--------|---------|
+| `aujourd'hui` | `today` |
+| `demain` | `tomorrow` |
+| `en retard` | `overdue` |
+| `terminé` | `completed` |
+| `ouvert` | `open` |
+| `sous-tâche` | `subtask` |
+| `bloqué` / `débloqué` | `blocked` / `unblocked` |
+| `sans date` / `sans projet` / `sans étiquette` | `no date` / `no project` / `no labels` |
+| `matin` / `après-midi` / `soir` | `morning` / `afternoon` / `evening` |
+| `habitude` / `récurrent` | `habit` / `recurring` |
+| `un jour` | `someday` |
+
+### Date values (after `=`, `<`, `>`, `before`, `after`…)
+
+| French | Resolves to |
+|--------|-------------|
+| `aujourd'hui`, `demain`, `hier`, `après-demain` | Relative dates |
+| `lundi` … `dimanche` | Weekdays |
+| `ce soir` | Today |
+| `dans 3 jours` | +3 days |
+| `il y a 2 jours` | −2 days |
+| `3 jours` | +3 days |
+| `cette semaine` / `ce mois` / `ce trimestre` | Current period |
+| `la semaine dernière` / `le mois prochain`… | Relative periods |
+
+### Quick-add
+
+`Appeler le client #Travail @urgent p2 demain` works like the English example. In addition: `ce soir`, `dans 3 jours`, `il y a 2 jours`, `hier`.
+
+**Example:** `Rapport dans 3 jours #Travail` creates a task "Rapport" due in 3 days, in the Travail project.
 
 ## Template integration
 

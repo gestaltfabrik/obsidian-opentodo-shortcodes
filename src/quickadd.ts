@@ -1,27 +1,13 @@
 import type { DueDate } from "./types";
 import type { SyncEngine } from "./sync";
+import { todayStr, addDays } from "./dates";
+import { WEEKDAY_WORDS, SIMPLE_DATE_KEYWORDS, matchDatePhrase } from "./localized-dates";
 
-const DATE_KEYWORDS: Record<string, (today: Date) => string> = {
-  "aujourd'hui": (d) => fmt(d),
-  "today": (d) => fmt(d),
-  "demain": (d) => fmt(addD(d, 1)),
-  "tomorrow": (d) => fmt(addD(d, 1)),
-  "après-demain": (d) => fmt(addD(d, 2)),
-  "lundi": (d) => fmt(nextWeekday(d, 1)),
-  "mardi": (d) => fmt(nextWeekday(d, 2)),
-  "mercredi": (d) => fmt(nextWeekday(d, 3)),
-  "jeudi": (d) => fmt(nextWeekday(d, 4)),
-  "vendredi": (d) => fmt(nextWeekday(d, 5)),
-  "samedi": (d) => fmt(nextWeekday(d, 6)),
-  "dimanche": (d) => fmt(nextWeekday(d, 0)),
-  "monday": (d) => fmt(nextWeekday(d, 1)),
-  "tuesday": (d) => fmt(nextWeekday(d, 2)),
-  "wednesday": (d) => fmt(nextWeekday(d, 3)),
-  "thursday": (d) => fmt(nextWeekday(d, 4)),
-  "friday": (d) => fmt(nextWeekday(d, 5)),
-  "saturday": (d) => fmt(nextWeekday(d, 6)),
-  "sunday": (d) => fmt(nextWeekday(d, 0)),
-};
+// Date keywords are resolved via the shared localized-dates module:
+// weekday words from WEEKDAY_WORDS, simple keywords from
+// SIMPLE_DATE_KEYWORDS, and multi-word phrases ("dans 3 jours", "ce
+// soir"…) via matchDatePhrase over the raw input, since they span
+// several space-separated words.
 
 export interface QuickAddResult {
   title: string;
@@ -41,32 +27,76 @@ export function parseQuickAdd(input: string, engine: SyncEngine): QuickAddResult
   };
 
   const parts: string[] = [];
-  const tokens = tokenize(input);
   const today = new Date();
+  let rest = input;
 
-  for (const token of tokens) {
-    if (token.startsWith("#")) {
-      const name = token.slice(1);
-      if (name) {
+  while (rest.length > 0) {
+    // Skip whitespace
+    const wsMatch = rest.match(/^\s+/);
+    if (wsMatch) {
+      rest = rest.slice(wsMatch[0].length);
+      continue;
+    }
+
+    // #"Nom avec espaces" / @"Nom avec espaces" — quoted names handled
+    // before date phrases and word tokens.
+    const quotedMatch = rest.match(/^([#@])"([^"]*)"/);
+    if (quotedMatch) {
+      const name = quotedMatch[2];
+      rest = rest.slice(quotedMatch[0].length);
+      if (quotedMatch[1] === "#") {
         const proj = engine.findProjectByName(name);
         if (proj) {
           result.projectId = proj.id;
           continue;
         }
-      }
-    }
-
-    if (token.startsWith("@")) {
-      const name = token.slice(1);
-      if (name) {
+      } else {
         const label = engine.findLabelByName(name);
         if (label) {
           result.labels.push(label.id);
           continue;
         }
       }
+      parts.push(quotedMatch[0]);
+      continue;
     }
 
+    // Multi-word date phrases (they span several tokens):
+    // "ce soir", "dans 3 jours", "il y a 2 jours", "in 3 days"…
+    const phrase = matchDatePhrase(rest);
+    if (phrase) {
+      const phraseText = rest.slice(0, phrase.length);
+      if (!result.due) {
+        result.due = { date: phrase.date };
+      } else {
+        // First date wins; subsequent date phrases stay in the title
+        parts.push(phraseText);
+      }
+      rest = rest.slice(phrase.length);
+      continue;
+    }
+
+    // Single word token
+    const wordMatch = rest.match(/^\S+/);
+    if (!wordMatch) break;
+    const token = wordMatch[0];
+    rest = rest.slice(token.length);
+
+    if (token.startsWith("#") && token.length > 1) {
+      const proj = engine.findProjectByName(token.slice(1));
+      if (proj) {
+        result.projectId = proj.id;
+        continue;
+      }
+    }
+
+    if (token.startsWith("@") && token.length > 1) {
+      const label = engine.findLabelByName(token.slice(1));
+      if (label) {
+        result.labels.push(label.id);
+        continue;
+      }
+    }
 
     if (/^p[1-3]$/i.test(token)) {
       result.priority = parseInt(token[1]);
@@ -76,83 +106,39 @@ export function parseQuickAdd(input: string, engine: SyncEngine): QuickAddResult
     // DD/MM/YYYY
     const dmyMatch = token.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
     if (dmyMatch) {
-      result.due = { date: `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` };
+      if (!result.due) result.due = { date: `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` };
       continue;
     }
 
     // YYYY-MM-DD
     if (/^\d{4}-\d{2}-\d{2}$/.test(token)) {
-      result.due = { date: token };
+      if (!result.due) result.due = { date: token };
       continue;
     }
 
     const lower = token.toLowerCase();
-    if (lower in DATE_KEYWORDS) {
-      result.due = { date: DATE_KEYWORDS[lower](today) };
+
+    // Simple date keywords (aujourd'hui, demain, hier, today, weekdays FR/EN)
+    if (lower in SIMPLE_DATE_KEYWORDS) {
+      if (!result.due) result.due = { date: SIMPLE_DATE_KEYWORDS[lower]() };
+      else parts.push(token);
+      continue;
+    }
+    if (lower in WEEKDAY_WORDS) {
+      if (!result.due) {
+        const dayIndex = WEEKDAY_WORDS[lower];
+        let diff = dayIndex - today.getDay();
+        if (diff <= 0) diff += 7;
+        result.due = { date: addDays(todayStr(), diff) };
+      } else {
+        parts.push(token);
+      }
       continue;
     }
 
     parts.push(token);
   }
 
-  result.title = parts.join(" ").trim();
+  result.title = parts.join(" ").replace(/\s+/g, " ").trim();
   return result;
-}
-
-function tokenize(input: string): string[] {
-  const tokens: string[] = [];
-  let i = 0;
-
-  while (i < input.length) {
-    while (i < input.length && input[i] === " ") i++;
-    if (i >= input.length) break;
-
-    // #"Nom avec espaces" ou @"Nom avec espaces"
-    if ((input[i] === "#" || input[i] === "@") && i + 1 < input.length && input[i + 1] === '"') {
-      const prefix = input[i];
-      i += 2;
-      let name = "";
-      while (i < input.length && input[i] !== '"') {
-        name += input[i];
-        i++;
-      }
-      if (i < input.length) i++;
-      tokens.push(prefix + name);
-    } else if (input[i] === '"') {
-      i++;
-      let word = "";
-      while (i < input.length && input[i] !== '"') {
-        word += input[i];
-        i++;
-      }
-      if (i < input.length) i++;
-      tokens.push(word);
-    } else {
-      let word = "";
-      while (i < input.length && input[i] !== " ") {
-        word += input[i];
-        i++;
-      }
-      tokens.push(word);
-    }
-  }
-
-  return tokens;
-}
-
-function fmt(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function addD(d: Date, n: number): Date {
-  const r = new Date(d);
-  r.setDate(r.getDate() + n);
-  return r;
-}
-
-function nextWeekday(from: Date, day: number): Date {
-  const current = from.getDay();
-  let diff = day - current;
-  if (diff <= 0) diff += 7;
-  return addD(from, diff);
 }

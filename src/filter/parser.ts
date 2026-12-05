@@ -1,3 +1,5 @@
+import { matchDatePhrase, matchPeriodWords } from "../localized-dates";
+
 export type FilterNode =
   | { type: "and"; left: FilterNode; right: FilterNode }
   | { type: "or"; left: FilterNode; right: FilterNode }
@@ -15,24 +17,70 @@ export type FilterNode =
 export type CompareOp = "<" | "<=" | "=" | ">=" | ">" | "before" | "after";
 
 export type DateValue =
-  | { kind: "relative"; name: string } // today, tomorrow, yesterday, weekday
+  | { kind: "relative"; name: string } // today, demain, yesterday, weekday…
   | { kind: "absolute"; date: string } // YYYY-MM-DD
-  | { kind: "offset"; days: number; direction: "future" | "past" } // N days, N days ago
-  | { kind: "period"; name: string }; // this week, last month, etc.
+  | { kind: "offset"; days: number; direction: "future" | "past" } // N days, dans N jours…
+  | { kind: "period"; name: string }; // this week, cette semaine, etc.
 
 const KEYWORDS = new Set([
+  // English
   "overdue", "today", "tomorrow", "no date", "no time", "no deadline",
   "no start", "no project", "no labels", "someday", "deferred", "evening",
   "morning", "afternoon", "blocked", "unblocked", "available", "habit",
   "recurring", "subtask", "completed", "open",
+  // French
+  "en retard", "aujourd'hui", "demain", "sans date", "sans heure",
+  "sans échéance", "un jour", "sans projet", "sans étiquette",
+  "un de ces jours", "reporté", "soir", "matin", "après-midi",
+  "bloqué", "débloqué", "disponible", "habitude", "récurrent",
+  "sous-tâche", "terminé", "ouvert",
 ]);
+
+/** French keyword → English semantic keyword used by the evaluator. */
+const KEYWORD_ALIASES: Record<string, string> = {
+  "en retard": "overdue",
+  "aujourd'hui": "today",
+  "demain": "tomorrow",
+  "sans date": "date", // noField below
+  "sans heure": "time",
+  "sans échéance": "deadline",
+  "un jour": "someday",
+  "sans projet": "project",
+  "sans étiquette": "labels",
+  "un de ces jours": "someday",
+  "reporté": "deferred",
+  "soir": "evening",
+  "matin": "morning",
+  "après-midi": "afternoon",
+  "bloqué": "blocked",
+  "débloqué": "unblocked",
+  "disponible": "available",
+  "habitude": "habit",
+  "récurrent": "recurring",
+  "sous-tâche": "subtask",
+  "terminé": "completed",
+  "ouvert": "open",
+};
 
 const COMPARE_FIELDS = new Set(["due", "created", "deadline", "start", "completed"]);
-const COMPARE_OPS = new Set(["<", "<=", "=", ">=", ">", "before", "after"]);
 
 const WEEKDAYS = new Set([
+  // English
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  // French
+  "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
 ]);
+
+/** French date keyword → English semantic used by the evaluator. */
+const DATE_WORD_ALIASES: Record<string, string> = {
+  "aujourd'hui": "today",
+  "demain": "tomorrow",
+  "hier": "yesterday",
+  "après-demain": "day after tomorrow",
+  "lundi": "monday", "mardi": "tuesday", "mercredi": "wednesday",
+  "jeudi": "thursday", "vendredi": "friday", "samedi": "saturday",
+  "dimanche": "sunday",
+};
 
 class ParseError extends Error {
   constructor(
@@ -195,13 +243,20 @@ function parseUnary(s: TokenStream): FilterNode {
 function parseAtom(s: TokenStream): FilterNode {
   s.skipWhitespace();
 
-  // Two-word keywords: "no date", "no time", etc.
-  for (const kw of KEYWORDS) {
-    if (kw.includes(" ") && s.matchWord(kw)) {
-      if (kw.startsWith("no ")) {
-        return { type: "noField", field: kw.substring(3) };
+  // Two-word keywords: "no date", "sans projet", etc. Longest first so
+  // "un de ces jours" wins over "un jour".
+  const multiWordKeywords = [...KEYWORDS]
+    .filter((kw) => kw.includes(" "))
+    .sort((a, b) => b.length - a.length);
+  for (const kw of multiWordKeywords) {
+    if (s.matchWord(kw)) {
+      const english = KEYWORD_ALIASES[kw] ?? kw;
+      if (kw.startsWith("no ") || kw.startsWith("sans ")) {
+        // Strip the prefix: "no date" → "date", "sans étiquette" → "labels"
+        const field = kw.startsWith("no ") ? kw.substring(3) : english;
+        return { type: "noField", field };
       }
-      return { type: "keyword", name: kw };
+      return { type: "keyword", name: english };
     }
   }
 
@@ -223,10 +278,11 @@ function parseAtom(s: TokenStream): FilterNode {
     }
   }
 
-  // Single-word keywords
-  for (const kw of KEYWORDS) {
-    if (!kw.includes(" ") && s.matchWord(kw)) {
-      return { type: "keyword", name: kw };
+  // Single-word keywords (French mapped to English semantics)
+  const singleWordKeywords = [...KEYWORDS].filter((kw) => !kw.includes(" "));
+  for (const kw of singleWordKeywords) {
+    if (s.matchWord(kw)) {
+      return { type: "keyword", name: KEYWORD_ALIASES[kw] ?? kw };
     }
   }
 
@@ -300,29 +356,29 @@ function tryReadOp(s: TokenStream): CompareOp | null {
 function readDateValue(s: TokenStream): DateValue {
   s.skipWhitespace();
 
-  if (s.matchWord("today")) return { kind: "relative", name: "today" };
-  if (s.matchWord("tomorrow")) return { kind: "relative", name: "tomorrow" };
-  if (s.matchWord("yesterday")) return { kind: "relative", name: "yesterday" };
-
-  // Periods: this/last/next week/month/quarter
-  for (const prefix of ["this", "last", "next"]) {
-    if (s.matchWord(prefix)) {
-      s.skipWhitespace();
-      for (const unit of ["week", "month", "quarter"]) {
-        if (s.matchWord(unit)) {
-          return { kind: "period", name: `${prefix} ${unit}` };
-        }
+  // Simple keywords (English and French, longest first: "après-demain"
+  // before "demain", "un de ces jours" before "un jour")
+  const simpleKeywords = [
+    "today", "tomorrow", "yesterday", "day after tomorrow",
+    "aujourd'hui", "demain", "hier", "après-demain",
+  ].sort((a, b) => b.length - a.length);
+  for (const kw of simpleKeywords) {
+    if (s.matchWord(kw)) {
+      const english = DATE_WORD_ALIASES[kw] ?? kw;
+      if (english === "day after tomorrow") {
+        return { kind: "offset", days: 2, direction: "future" };
       }
-      throw new ParseError(`Expected week, month, or quarter after "${prefix}"`, s.pos + 1);
+      return { kind: "relative", name: english };
     }
   }
 
-  // N days / N days ago / N weeks ago / N months ago
+  // N days / N days ago / N jours (numbers-first form) — tried BEFORE
+  // multi-word phrases so "7 days ago" keeps its canonical offset form
   const savedPos = s.pos;
   const numStr = readNumber(s);
   if (numStr !== null) {
     s.skipWhitespace();
-    if (s.matchWord("days")) {
+    if (s.matchWord("days") || s.matchWord("jours")) {
       s.skipWhitespace();
       if (s.matchWord("ago")) {
         return { kind: "offset", days: parseInt(numStr), direction: "past" };
@@ -331,6 +387,22 @@ function readDateValue(s: TokenStream): DateValue {
     }
     // Not a recognized offset, try as date
     s.pos = savedPos;
+  }
+
+  // Localized multi-word phrases: "ce soir", "dans N jours",
+  // "il y a N jours"…
+  const phrase = matchDatePhrase(s.remaining());
+  if (phrase) {
+    s.pos += phrase.length;
+    // resolved to an absolute date
+    return { kind: "absolute", date: phrase.date };
+  }
+
+  // Periods: this/last/next week/month/quarter (+ French equivalents)
+  const period = matchPeriodWords(s.remaining());
+  if (period) {
+    s.pos += period.length;
+    return { kind: "period", name: `${period.prefix} ${period.unit}` };
   }
 
   // DD/MM/YYYY
@@ -347,10 +419,10 @@ function readDateValue(s: TokenStream): DateValue {
     return { kind: "absolute", date: dateMatch[1] };
   }
 
-  // Weekday names
+  // Weekday names (English and French)
   for (const day of WEEKDAYS) {
     if (s.matchWord(day)) {
-      return { kind: "relative", name: day };
+      return { kind: "relative", name: DATE_WORD_ALIASES[day] ?? day };
     }
   }
 

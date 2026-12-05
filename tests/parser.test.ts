@@ -291,4 +291,108 @@ describe("parseFilter", () => {
     expect(() => parseFilter("frobnicate")).toThrow();
     expect(() => parseFilter("p5")).toThrow();
   });
+
+  // ─── French keywords (#12) ───
+
+  it("parses French keywords to English semantics", () => {
+    expect(parseFilter("aujourd'hui")).toEqual({ type: "keyword", name: "today" });
+    expect(parseFilter("demain")).toEqual({ type: "keyword", name: "tomorrow" });
+    expect(parseFilter("en retard")).toEqual({ type: "keyword", name: "overdue" });
+    expect(parseFilter("terminé")).toEqual({ type: "keyword", name: "completed" });
+    expect(parseFilter("ouvert")).toEqual({ type: "keyword", name: "open" });
+    expect(parseFilter("sous-tâche")).toEqual({ type: "keyword", name: "subtask" });
+    expect(parseFilter("bloqué")).toEqual({ type: "keyword", name: "blocked" });
+  });
+
+  it("parses French noField keywords", () => {
+    expect(parseFilter("sans date")).toEqual({ type: "noField", field: "date" });
+    expect(parseFilter("sans projet")).toEqual({ type: "noField", field: "project" });
+    expect(parseFilter("sans étiquette")).toEqual({ type: "noField", field: "labels" });
+  });
+
+  it("does not confuse après-midi with après-demain", () => {
+    // "après-midi" is a keyword (afternoon), "après-demain" a date value
+    expect(parseFilter("après-midi")).toEqual({ type: "keyword", name: "afternoon" });
+    expect(parseFilter("due = après-demain")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "offset", days: 2, direction: "future" },
+    });
+  });
+
+  it("parses French date values after operators", () => {
+    expect(parseFilter("due = aujourd'hui")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "today" },
+    });
+    expect(parseFilter("due = demain")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "tomorrow" },
+    });
+    expect(parseFilter("due = vendredi")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "friday" },
+    });
+    expect(parseFilter("due = hier")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "yesterday" },
+    });
+  });
+
+  it("parses French date phrases as absolute values", () => {
+    expect(parseFilter("due = ce soir")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "absolute", date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+    });
+    expect(parseFilter("due = dans 3 jours")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "absolute", date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+    });
+  });
+
+  it("parses French periods", () => {
+    expect(parseFilter("due = cette semaine")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", name: "this week" },
+    });
+    expect(parseFilter("due = la semaine dernière")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", name: "last week" },
+    });
+    expect(parseFilter("due = le mois prochain")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", name: "next month" },
+    });
+    expect(parseFilter("due = ce trimestre")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", name: "this quarter" },
+    });
+  });
+
+  it("keeps English semantics: French keyword evaluates identically", () => {
+    // Sanity: the alias maps to the same node as the English original
+    expect(parseFilter("aujourd'hui")).toEqual(parseFilter("today"));
+    expect(parseFilter("demain & !terminé")).toEqual(parseFilter("tomorrow & !completed"));
+  });
 });
