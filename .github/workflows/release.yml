@@ -5,6 +5,9 @@ on:
     tags:
       - "*"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,8 +19,8 @@ jobs:
         with:
           node-version: 22
 
-      - run: npm install
-
+      - run: npm install --ignore-scripts
+      - run: node node_modules/esbuild/install.js
       - run: npm run build
 
       - name: Create release
