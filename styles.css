@@ -1,5 +1,44 @@
 /* ── OpenTodo Shortcodes ── */
 
+/* ── Priority & status colors (from OpenTodo index.css) ── */
+
+body {
+  --ot-p1: oklch(0.5771 0.2152 27.33);
+  --ot-p2: oklch(0.6461 0.1943 41.12);
+  --ot-p3: oklch(0.5461 0.2152 262.88);
+  --ot-p4: oklch(0.5544 0.0407 257.42);
+  --ot-due-overdue: oklch(0.5283 0.1796 27.4);
+  --ot-due-today: oklch(0.5071 0.162 260.46);
+}
+
+body.theme-dark {
+  --ot-p1: oklch(0.7106 0.1661 22.22);
+  --ot-p2: oklch(0.7576 0.159 55.93);
+  --ot-p3: oklch(0.7137 0.1434 254.62);
+  --ot-p4: oklch(0.5544 0.0407 257.42);
+  --ot-due-overdue: oklch(0.6986 0.1576 23.81);
+  --ot-due-today: oklch(0.6988 0.133 259.53);
+}
+
+@supports not (color: oklch(0 0 0)) {
+  body {
+    --ot-p1: #c93d2a;
+    --ot-p2: #c97a1e;
+    --ot-p3: #2a6ee0;
+    --ot-p4: #757a8c;
+    --ot-due-overdue: #bf4030;
+    --ot-due-today: #3064d0;
+  }
+  body.theme-dark {
+    --ot-p1: #e07868;
+    --ot-p2: #d4a048;
+    --ot-p3: #7da8e0;
+    --ot-p4: #757a8c;
+    --ot-due-overdue: #d07060;
+    --ot-due-today: #7098e0;
+  }
+}
+
 .opentodo-shortcode {
   padding: 4px 0;
 }
@@ -215,7 +254,8 @@
 }
 
 .ot-check--done {
-  background: var(--ot-prio-color, var(--text-muted));
+  background: var(--text-muted);
+  border-color: var(--text-muted) !important;
   color: var(--background-primary);
 }
 
@@ -288,11 +328,11 @@
 }
 
 .ot-due--overdue {
-  color: #ef4444;
+  color: var(--ot-due-overdue);
 }
 
 .ot-due--today {
-  color: #818cf8;
+  color: var(--ot-due-today);
 }
 
 /* Priority */
@@ -315,27 +355,27 @@
 }
 
 .ot-prio--1 {
-  color: #ef4444;
+  color: var(--ot-p1);
 }
 
 .ot-prio--1 .ot-prio-icon .svg-icon {
-  color: #ef4444;
+  color: var(--ot-p1);
 }
 
 .ot-prio--2 {
-  color: #f97316;
+  color: var(--ot-p2);
 }
 
 .ot-prio--2 .ot-prio-icon .svg-icon {
-  color: #f97316;
+  color: var(--ot-p2);
 }
 
 .ot-prio--3 {
-  color: #3b82f6;
+  color: var(--ot-p3);
 }
 
 .ot-prio--3 .ot-prio-icon .svg-icon {
-  color: #3b82f6;
+  color: var(--ot-p3);
 }
 
 /* Project */

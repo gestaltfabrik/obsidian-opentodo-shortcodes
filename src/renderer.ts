@@ -60,11 +60,11 @@ function parseBlockOptions(source: string): BlockOptions {
   return { filterSource: filterLines.join("\n").trim(), sortMode, limit, more, subtasks, sections };
 }
 
-const PRIORITY_COLORS: Record<number, string> = {
-  1: "#ef4444", // red
-  2: "#f97316", // orange
-  3: "#3b82f6", // blue
-  4: "#6b7280", // gray (default)
+const PRIORITY_CSS_VARS: Record<number, string> = {
+  1: "var(--ot-p1)",
+  2: "var(--ot-p2)",
+  3: "var(--ot-p3)",
+  4: "var(--ot-p4)",
 };
 
 function formatDueLabel(dateStr: string): string {
@@ -409,7 +409,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     if (task.completed_at) row.addClass("ot-task--done");
 
     const prio = task.priority ?? 4;
-    const color = PRIORITY_COLORS[prio] ?? PRIORITY_COLORS[4];
+    const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
 
     // Checkbox (round, colored by priority)
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
