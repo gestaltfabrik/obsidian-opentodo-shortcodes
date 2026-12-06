@@ -20,21 +20,11 @@ Cas d'usage typiques :
 
 ## Installation
 
-Le plugin n'est pas encore publié dans le catalogue communautaire d'Obsidian. En attendant, deux options d'installation :
+Depuis Obsidian : **Réglages → Modules complémentaires → Parcourir**, chercher **« OpenTodo Shortcodes »**, installer et activer. Également disponible sur la [page du catalogue officiel](https://community.obsidian.md/plugins/opentodo-shortcodes).
 
-### Avec BRAT (recommandé en attendant le catalogue)
+Prérequis : Obsidian **1.13.2 ou supérieur**.
 
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) est un plugin Obsidian qui installe les plugins directement depuis les releases GitHub et les maintient à jour automatiquement.
-
-1. Installer BRAT depuis le catalogue communautaire
-2. Dans les réglages de BRAT : **Add Beta plugin** → coller l'URL de ce dépôt :
-   ```
-   https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes
-   ```
-3. Activer « OpenTodo Shortcodes » dans Réglages → Modules complémentaires
-4. BRAT proposera la mise à jour à chaque nouvelle release
-
-### Manuellement, depuis une release
+### Manuellement, depuis une release (alternative)
 
 1. Aller sur la [page des releases](https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/releases)
 2. Télécharger les trois fichiers de la dernière version : `main.js`, `manifest.json` et `styles.css`
@@ -42,7 +32,7 @@ Le plugin n'est pas encore publié dans le catalogue communautaire d'Obsidian. E
 4. Y copier les trois fichiers
 5. Dans Obsidian : Réglages → Modules complémentaires → Activer « OpenTodo Shortcodes »
 
-> Les releases sont générées automatiquement par GitHub Actions à chaque nouveau tag. Pour mettre à jour, remplacer les trois fichiers par ceux de la dernière release.
+> Les releases sont générées automatiquement par GitHub Actions à chaque nouveau tag. Pour mettre à jour, remplacer les trois fichiers par ceux de la dernière release — ou simplement mettre à jour depuis le panneau Modules complémentaires, qui propose chaque nouvelle release automatiquement.
 
 ### Depuis les sources
 
