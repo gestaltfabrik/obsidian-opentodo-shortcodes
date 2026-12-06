@@ -1807,11 +1807,6 @@ var locales = {
 };
 var loc = locales.en;
 function detectLang() {
-  try {
-    const stored = window.localStorage.getItem("language");
-    if (stored) return stored.slice(0, 2);
-  } catch {
-  }
   return navigator.language.slice(0, 2);
 }
 function setLocale() {
@@ -3418,7 +3413,9 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
           if (created) {
             input.value = "";
           }
-        }).finally(() => {
+          input.disabled = false;
+          input.focus();
+        }).catch(() => {
           input.disabled = false;
           input.focus();
         });
@@ -3629,19 +3626,117 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
     super(app, plugin);
     this.plugin = plugin;
   }
-  display() {
-    const { containerEl } = this;
-    containerEl.empty();
-    const isConnected = this.plugin.api.configured && this.plugin.settings.connectedUser;
-    if (isConnected) {
-      this.displayConnectedState(containerEl);
+  /**
+   * Declarative settings (Obsidian 1.13+, our minAppVersion): makes the
+   * connection settings searchable in the settings dialog. Action rows
+   * (connect/disconnect) and the credits section use `render` definitions.
+   */
+  getSettingDefinitions() {
+    const connected = this.plugin.api.configured && this.plugin.settings.connectedUser;
+    const definitions = [
+      {
+        name: t("settings.server-url"),
+        desc: t("settings.server-url-desc"),
+        control: {
+          type: "text",
+          key: "serverUrl",
+          placeholder: "todo.example.com",
+          defaultValue: ""
+        },
+        visible: () => !connected
+      },
+      {
+        name: t("settings.api-token"),
+        desc: t("settings.api-token-desc"),
+        control: {
+          type: "secret",
+          key: "apiToken",
+          defaultValue: ""
+        },
+        visible: () => !connected
+      }
+    ];
+    if (connected) {
+      const serverUrl = this.plugin.serverBaseUrl();
+      const user = this.plugin.settings.connectedUser ?? "";
+      const version = (this.plugin.settings.connectedVersion ?? "").replace(/^v{2,}/, "v");
+      definitions.push({
+        name: t("settings.connected"),
+        desc: tf("settings.connected-desc")(serverUrl, user, version),
+        render: (setting) => {
+          setting.addButton(
+            (btn) => btn.setButtonText(t("settings.disconnect-btn")).setDestructive().onClick(async () => {
+              await this.plugin.disconnect();
+              this.update();
+            })
+          );
+        }
+      });
+      definitions.push({
+        name: "OpenTodo Shortcodes",
+        searchable: false,
+        render: () => {
+          this.displayCredits();
+        }
+      });
     } else {
-      this.displayLoginForm(containerEl);
+      definitions.push({
+        name: t("settings.connect"),
+        desc: t("settings.connect-desc"),
+        render: (setting) => {
+          setting.addButton(
+            (btn) => btn.setButtonText(t("settings.connect-btn")).onClick(async () => {
+              await this.connect();
+            })
+          );
+        }
+      });
+      definitions.push({
+        name: "OpenTodo Shortcodes",
+        searchable: false,
+        render: () => {
+          this.displayCredits();
+        }
+      });
     }
-    this.displayCredits(containerEl);
+    return definitions;
   }
-  /** Plugin info + support links, shown on both the login and connected screens. */
-  displayCredits(containerEl) {
+  /** Wire the declarative controls to plugin.settings (framework contract). */
+  getControlValue(key) {
+    return this.plugin.settings[key];
+  }
+  setControlValue(key, value) {
+    this.plugin.settings[key] = value;
+    this.plugin.saveSettingsDebounced();
+  }
+  /** Test the credentials and start syncing (Connect button). */
+  async connect() {
+    this.plugin.api.updateCredentials(
+      this.plugin.settings.serverUrl,
+      this.plugin.settings.apiToken
+    );
+    try {
+      const [health, me] = await Promise.all([
+        this.plugin.api.healthz(),
+        this.plugin.api.me()
+      ]);
+      const meUser = me.user;
+      const userName = meUser?.name ?? meUser?.email ?? "?";
+      this.plugin.settings.connectedUser = userName;
+      const rawVersion = String(health.version);
+      this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
+      await this.plugin.saveSettings();
+      new import_obsidian3.Notice(tf("connected")(health.version));
+      await this.plugin.restartSync();
+      this.update();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      new import_obsidian3.Notice(tf("connect-failed")(msg));
+    }
+  }
+  /** Credits: plugin info + support links (rendered by the last definition). */
+  displayCredits() {
+    const { containerEl } = this;
     containerEl.createDiv({ cls: "opentodo-credits-sep" });
     const info = containerEl.createDiv({ cls: "opentodo-credits" });
     const link = (href, text, external = true) => {
@@ -3675,58 +3770,5 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
       }
     });
     coffee.appendChild(coffeeLink);
-  }
-  displayConnectedState(containerEl) {
-    const serverUrl = this.plugin.serverBaseUrl();
-    const user = this.plugin.settings.connectedUser ?? "";
-    const version = (this.plugin.settings.connectedVersion ?? "").replace(/^v{2,}/, "v");
-    const statusSetting = new import_obsidian3.Setting(containerEl).setName(t("settings.connected")).setDesc(tf("settings.connected-desc")(serverUrl, user, version));
-    statusSetting.descEl.addClass("opentodo-connected-status");
-    new import_obsidian3.Setting(containerEl).setName(t("settings.disconnect")).setDesc(t("settings.disconnect-desc")).addButton(
-      (btn) => btn.setButtonText(t("settings.disconnect-btn")).setDestructive().onClick(async () => {
-        await this.plugin.disconnect();
-        this.display();
-      })
-    );
-  }
-  displayLoginForm(containerEl) {
-    new import_obsidian3.Setting(containerEl).setName(t("settings.server-url")).setDesc(t("settings.server-url-desc")).addText(
-      (text) => text.setPlaceholder("todo.example.com").setValue(this.plugin.settings.serverUrl).onChange(async (value) => {
-        this.plugin.settings.serverUrl = value;
-        this.plugin.saveSettingsDebounced();
-      })
-    );
-    new import_obsidian3.Setting(containerEl).setName(t("settings.api-token")).setDesc(t("settings.api-token-desc")).addText((text) => {
-      text.setPlaceholder("ot_\u2026").setValue(this.plugin.settings.apiToken).onChange(async (value) => {
-        this.plugin.settings.apiToken = value;
-        this.plugin.saveSettingsDebounced();
-      });
-      text.inputEl.type = "password";
-    });
-    new import_obsidian3.Setting(containerEl).setName(t("settings.connect")).setDesc(t("settings.connect-desc")).addButton(
-      (btn) => btn.setButtonText(t("settings.connect-btn")).onClick(async () => {
-        this.plugin.api.updateCredentials(
-          this.plugin.settings.serverUrl,
-          this.plugin.settings.apiToken
-        );
-        try {
-          const [health, me] = await Promise.all([
-            this.plugin.api.healthz(),
-            this.plugin.api.me()
-          ]);
-          const userName = me.user?.name ?? me.user?.email ?? "?";
-          this.plugin.settings.connectedUser = userName;
-          const rawVersion = String(health.version);
-          this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
-          await this.plugin.saveSettings();
-          new import_obsidian3.Notice(tf("connected")(health.version));
-          await this.plugin.restartSync();
-          this.display();
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e);
-          new import_obsidian3.Notice(tf("connect-failed")(msg));
-        }
-      })
-    );
   }
 };

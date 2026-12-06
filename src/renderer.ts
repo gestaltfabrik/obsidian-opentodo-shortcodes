@@ -712,9 +712,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
   /** Inline title edit: replaces the row with an input, Enter saves. */
   private editTaskTitle(task: Task) {
-    const titleEl = this.containerEl.querySelector(
+    const titleEl = this.containerEl.querySelector<HTMLElement>(
       `[data-task-id="${CSS.escape(task.id)}"] .ot-title`,
-    ) as HTMLElement | null;
+    );
     if (!titleEl) return;
 
     const input = this.containerEl.ownerDocument.body.createEl("input", {
@@ -854,8 +854,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
             if (created) {
               input.value = "";
             }
+            input.disabled = false;
+            input.focus();
           })
-          .finally(() => {
+          .catch(() => {
             input.disabled = false;
             input.focus();
           });

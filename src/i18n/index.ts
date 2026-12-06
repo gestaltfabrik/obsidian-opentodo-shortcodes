@@ -35,16 +35,8 @@ const locales: Record<string, Locale> = {
 
 let loc: Locale = locales.en;
 
-/**
- * Detects the interface language. We only READ Obsidian's own "language"
- * localStorage key (set by the app's language setting) — the plugin never
- * persists anything there, it follows the app language.
- */
+/** Interface language from the browser/Obsidian webview locale. */
 function detectLang(): string {
-  try {
-    const stored = window.localStorage.getItem("language");
-    if (stored) return stored.slice(0, 2);
-  } catch { /* sandboxed or missing */ }
   return navigator.language.slice(0, 2);
 }
 

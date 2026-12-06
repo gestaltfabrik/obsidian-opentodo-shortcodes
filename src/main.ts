@@ -1,4 +1,5 @@
 import { Plugin, PluginSettingTab, Setting, Notice, App } from "obsidian";
+import type { SettingDefinitionItem } from "obsidian";
 import type { PluginSettings, Task, DueDate } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 import { OpenTodoAPI } from "./api";
@@ -248,23 +249,137 @@ class OpenTodoSettingsTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
+  /**
+   * Declarative settings (Obsidian 1.13+, our minAppVersion): makes the
+   * connection settings searchable in the settings dialog. Action rows
+   * (connect/disconnect) and the credits section use `render` definitions.
+   */
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    const connected = this.plugin.api.configured && this.plugin.settings.connectedUser;
 
-    const isConnected = this.plugin.api.configured && this.plugin.settings.connectedUser;
+    const definitions: SettingDefinitionItem[] = [
+      {
+        name: t("settings.server-url"),
+        desc: t("settings.server-url-desc"),
+        control: {
+          type: "text",
+          key: "serverUrl",
+          placeholder: "todo.example.com",
+          defaultValue: "",
+        },
+        visible: () => !connected,
+      },
+      {
+        name: t("settings.api-token"),
+        desc: t("settings.api-token-desc"),
+        control: {
+          type: "secret",
+          key: "apiToken",
+          defaultValue: "",
+        },
+        visible: () => !connected,
+      },
+    ];
 
-    if (isConnected) {
-      this.displayConnectedState(containerEl);
+    if (connected) {
+      const serverUrl = this.plugin.serverBaseUrl();
+      const user = this.plugin.settings.connectedUser ?? "";
+      // Clean up historical "vv" entries persisted before the prefix fix.
+      const version = (this.plugin.settings.connectedVersion ?? "")
+        .replace(/^v{2,}/, "v");
+      definitions.push({
+        name: t("settings.connected"),
+        desc: tf("settings.connected-desc")(serverUrl, user, version),
+        render: (setting) => {
+          setting.addButton((btn) =>
+            btn
+              .setButtonText(t("settings.disconnect-btn"))
+              .setDestructive()
+              .onClick(async () => {
+                await this.plugin.disconnect();
+                this.update();
+              }),
+          );
+        },
+      });
+      // Credits at the bottom of the connected screen
+      definitions.push({
+        name: "OpenTodo Shortcodes",
+        searchable: false,
+        render: () => {
+          this.displayCredits();
+        },
+      });
     } else {
-      this.displayLoginForm(containerEl);
+      definitions.push({
+        name: t("settings.connect"),
+        desc: t("settings.connect-desc"),
+        render: (setting) => {
+          setting.addButton((btn) =>
+            btn.setButtonText(t("settings.connect-btn")).onClick(async () => {
+              await this.connect();
+            }),
+          );
+        },
+      });
+      // Credits at the bottom of the login screen
+      definitions.push({
+        name: "OpenTodo Shortcodes",
+        searchable: false,
+        render: () => {
+          this.displayCredits();
+        },
+      });
     }
 
-    this.displayCredits(containerEl);
+    return definitions;
   }
 
-  /** Plugin info + support links, shown on both the login and connected screens. */
-  private displayCredits(containerEl: HTMLElement) {
+  /** Wire the declarative controls to plugin.settings (framework contract). */
+  override getControlValue(key: string): unknown {
+    return this.plugin.settings[key as keyof PluginSettings];
+  }
+
+  override setControlValue(key: string, value: unknown): void {
+    (this.plugin.settings as unknown as Record<string, unknown>)[key] = value;
+    this.plugin.saveSettingsDebounced();
+  }
+
+  /** Test the credentials and start syncing (Connect button). */
+  private async connect() {
+    this.plugin.api.updateCredentials(
+      this.plugin.settings.serverUrl,
+      this.plugin.settings.apiToken,
+    );
+    try {
+      const [health, me] = await Promise.all([
+        this.plugin.api.healthz(),
+        this.plugin.api.me(),
+      ]);
+      const meUser = me.user as Record<string, unknown> | undefined;
+      const userName = (meUser?.name as string | undefined)
+        ?? (meUser?.email as string | undefined)
+        ?? "?";
+      this.plugin.settings.connectedUser = userName;
+      // Some server versions already carry the "v" prefix — don't double it.
+      const rawVersion = String(health.version);
+      this.plugin.settings.connectedVersion = rawVersion.startsWith("v")
+        ? rawVersion
+        : `v${rawVersion}`;
+      await this.plugin.saveSettings();
+
+      new Notice(tf("connected")(health.version));
+      await this.plugin.restartSync();
+      this.update();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      new Notice(tf("connect-failed")(msg));
+    }
+  }
+
+  /** Credits: plugin info + support links (rendered by the last definition). */
+  private displayCredits() {
+    const { containerEl } = this;
     containerEl.createDiv({ cls: "opentodo-credits-sep" });
 
     const info = containerEl.createDiv({ cls: "opentodo-credits" });
@@ -306,95 +421,5 @@ class OpenTodoSettingsTab extends PluginSettingTab {
       },
     });
     coffee.appendChild(coffeeLink);
-  }
-
-  private displayConnectedState(containerEl: HTMLElement) {
-    const serverUrl = this.plugin.serverBaseUrl();
-    const user = this.plugin.settings.connectedUser ?? "";
-    // Clean up historical "vv" entries persisted before the prefix fix.
-    const version = (this.plugin.settings.connectedVersion ?? "")
-      .replace(/^v{2,}/, "v");
-
-    const statusSetting = new Setting(containerEl)
-      .setName(t("settings.connected"))
-      .setDesc(tf("settings.connected-desc")(serverUrl, user, version));
-    statusSetting.descEl.addClass("opentodo-connected-status");
-
-    new Setting(containerEl)
-      .setName(t("settings.disconnect"))
-      .setDesc(t("settings.disconnect-desc"))
-      .addButton((btn) =>
-        btn
-          .setButtonText(t("settings.disconnect-btn"))
-          .setDestructive()
-          .onClick(async () => {
-            await this.plugin.disconnect();
-            this.display();
-          }),
-      );
-  }
-
-  private displayLoginForm(containerEl: HTMLElement) {
-    new Setting(containerEl)
-      .setName(t("settings.server-url"))
-      .setDesc(t("settings.server-url-desc"))
-      .addText((text) =>
-        text
-          .setPlaceholder("todo.example.com")
-          .setValue(this.plugin.settings.serverUrl)
-          .onChange(async (value) => {
-            this.plugin.settings.serverUrl = value;
-            this.plugin.saveSettingsDebounced();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("settings.api-token"))
-      .setDesc(t("settings.api-token-desc"))
-      .addText((text) => {
-        text
-          .setPlaceholder("ot_…")
-          .setValue(this.plugin.settings.apiToken)
-          .onChange(async (value) => {
-            this.plugin.settings.apiToken = value;
-            this.plugin.saveSettingsDebounced();
-          });
-        text.inputEl.type = "password";
-      });
-
-    new Setting(containerEl)
-      .setName(t("settings.connect"))
-      .setDesc(t("settings.connect-desc"))
-      .addButton((btn) =>
-        btn.setButtonText(t("settings.connect-btn")).onClick(async () => {
-          this.plugin.api.updateCredentials(
-            this.plugin.settings.serverUrl,
-            this.plugin.settings.apiToken,
-          );
-          try {
-            const [health, me] = await Promise.all([
-              this.plugin.api.healthz(),
-              this.plugin.api.me(),
-            ]);
-            const userName = (me.user as Record<string, unknown>)?.name as string
-              ?? (me.user as Record<string, unknown>)?.email as string
-              ?? "?";
-            this.plugin.settings.connectedUser = userName;
-            // Some server versions already carry the "v" prefix — don't double it.
-            const rawVersion = String(health.version);
-            this.plugin.settings.connectedVersion = rawVersion.startsWith("v")
-              ? rawVersion
-              : `v${rawVersion}`;
-            await this.plugin.saveSettings();
-
-            new Notice(tf("connected")(health.version));
-            await this.plugin.restartSync();
-            this.display();
-          } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : String(e);
-            new Notice(tf("connect-failed")(msg));
-          }
-        }),
-      );
   }
 }

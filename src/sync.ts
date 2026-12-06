@@ -369,6 +369,9 @@ export class SyncEngine implements SyncStore {
   private async startSSE(url: string, signal: AbortSignal) {
     if (this.stopped) return;
     try {
+      // requestUrl() cannot be used here: it buffers the whole response,
+      // while Server-Sent Events require incremental streaming of resp.body.
+      // eslint-disable-next-line no-restricted-globals
       const resp = await fetch(url, {
         headers: {
           Authorization: this.api.authHeader,
