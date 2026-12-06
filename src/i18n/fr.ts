@@ -20,8 +20,6 @@ export const strings = {
   "settings.disconnect": "Déconnexion",
   "settings.disconnect-desc": "Le jeton, les projets et étiquettes en cache seront supprimés de cet appareil.",
   "settings.disconnect-btn": "Déconnecter",
-  "settings.default-project": "Projet par défaut",
-  "settings.default-project-desc": "Projet pour les tâches créées sans filtre de projet (vide = Inbox)",
   "settings.server-url": "Adresse du serveur",
   "settings.server-url-desc": "Votre serveur OpenTodo (ex. todo.example.com)",
   "settings.api-token": "Jeton API",
@@ -29,6 +27,13 @@ export const strings = {
   "settings.connect": "Connexion",
   "settings.connect-desc": "Tester la connexion et lancer la synchronisation",
   "settings.connect-btn": "Connecter",
+  "cancel": "Annuler",
+  "create": "Créer",
+  "subtask-of": "Sous-tâche de « {title} »",
+  "subtask-placeholder": "Titre… (@étiquette p1 demain acceptés)",
+  "command.refresh": "OpenTodo : rafraîchir",
+  "command.insert-block": "OpenTodo : insérer un bloc",
+  "command.not-configured": "OpenTodo Shortcodes : non connecté — réglages du plugin",
 };
 
 export const templates = {
@@ -59,4 +64,16 @@ export const templates = {
   "connected": (version: string) => `Connecté à OpenTodo ${version}`,
   "settings.connected-desc": (url: string, user: string, version: string) =>
     `Connecté à ${url} en tant que ${user} · OpenTodo ${version}`,
+  // Credits: sentences split into segments so links sit on the text itself
+  "credits.made-by": () => " par ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Signaler un bug",
+    after: " · ",
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "Demander une nouvelle fonctionnalité",
+    after: "",
+  }),
 };

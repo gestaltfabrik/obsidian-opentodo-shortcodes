@@ -22,8 +22,6 @@ export const strings: typeof frStrings = {
   "settings.disconnect": "切断",
   "settings.disconnect-desc": "トークン、キャッシュされたプロジェクトとラベルがこのデバイスから削除されます。",
   "settings.disconnect-btn": "切断する",
-  "settings.default-project": "デフォルトプロジェクト",
-  "settings.default-project-desc": "プロジェクトフィルターなしで作成されたタスク用のプロジェクト（空 = Inbox）",
   "settings.server-url": "サーバーアドレス",
   "settings.server-url-desc": "OpenTodoサーバー（例：todo.example.com）",
   "settings.api-token": "APIトークン",
@@ -31,6 +29,13 @@ export const strings: typeof frStrings = {
   "settings.connect": "接続",
   "settings.connect-desc": "接続をテストして同期を開始する",
   "settings.connect-btn": "接続する",
+  "cancel": "キャンセル",
+  "create": "作成",
+  "subtask-of": "「{title}」のサブタスク",
+  "subtask-placeholder": "タイトル…（@ラベル p1 明日 が使えます）",
+  "command.refresh": "OpenTodo: 更新",
+  "command.insert-block": "OpenTodo: ブロックを挿入",
+  "command.not-configured": "OpenTodo Shortcodes: 未接続 — プラグインの設定",
 };
 
 export const templates: typeof frTemplates = {
@@ -61,4 +66,15 @@ export const templates: typeof frTemplates = {
   "connected": (version) => `OpenTodo ${version} に接続しました`,
   "settings.connected-desc": (url, user, version) =>
     `${url} に ${user} として接続済み · OpenTodo ${version}`,
+  "credits.made-by": () => " 作者：",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "バグを報告",
+    after: " · ",
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "新機能をリクエスト",
+    after: "",
+  }),
 };

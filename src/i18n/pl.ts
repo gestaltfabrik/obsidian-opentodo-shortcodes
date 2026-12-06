@@ -22,8 +22,6 @@ export const strings: typeof frStrings = {
   "settings.disconnect": "Rozłącz",
   "settings.disconnect-desc": "Token, zapisane projekty i etykiety zostaną usunięte z tego urządzenia.",
   "settings.disconnect-btn": "Rozłącz",
-  "settings.default-project": "Domyślny projekt",
-  "settings.default-project-desc": "Projekt dla zadań tworzonych bez filtra projektu (puste = Inbox)",
   "settings.server-url": "Adres serwera",
   "settings.server-url-desc": "Twój serwer OpenTodo (np. todo.example.com)",
   "settings.api-token": "Token API",
@@ -31,6 +29,13 @@ export const strings: typeof frStrings = {
   "settings.connect": "Połączenie",
   "settings.connect-desc": "Przetestuj połączenie i rozpocznij synchronizację",
   "settings.connect-btn": "Połącz",
+  "cancel": "Anuluj",
+  "create": "Utwórz",
+  "subtask-of": "Podzadanie dla \"{title}\"",
+  "subtask-placeholder": "Tytuł… (@etykieta p1 jutro dozwolone)",
+  "command.refresh": "OpenTodo: odśwież",
+  "command.insert-block": "OpenTodo: wstaw blok",
+  "command.not-configured": "OpenTodo Shortcodes: nie połączono — ustawienia wtyczki",
 };
 
 export const templates: typeof frTemplates = {
@@ -61,4 +66,15 @@ export const templates: typeof frTemplates = {
   "connected": (version) => `Połączono z OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `Połączono z ${url} jako ${user} · OpenTodo ${version}`,
+  "credits.made-by": () => " autorstwa ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Zgłoś błąd",
+    after: " · ",
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "zasugeruj nową funkcję",
+    after: "",
+  }),
 };

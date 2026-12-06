@@ -22,8 +22,6 @@ export const strings: typeof frStrings = {
   "settings.disconnect": "Bağlantıyı kes",
   "settings.disconnect-desc": "Token, önbelleğe alınmış projeler ve etiketler bu cihazdan kaldırılacak.",
   "settings.disconnect-btn": "Bağlantıyı kes",
-  "settings.default-project": "Varsayılan proje",
-  "settings.default-project-desc": "Proje filtresi olmadan oluşturulan görevler için proje (boş = Inbox)",
   "settings.server-url": "Sunucu adresi",
   "settings.server-url-desc": "OpenTodo sunucunuz (ör. todo.example.com)",
   "settings.api-token": "API anahtarı",
@@ -31,6 +29,13 @@ export const strings: typeof frStrings = {
   "settings.connect": "Bağlantı",
   "settings.connect-desc": "Bağlantıyı test et ve senkronizasyonu başlat",
   "settings.connect-btn": "Bağlan",
+  "cancel": "İptal",
+  "create": "Oluştur",
+  "subtask-of": "\"{title}\" alt görevi",
+  "subtask-placeholder": "Başlık… (@etiket p1 yarın kabul edilir)",
+  "command.refresh": "OpenTodo: yenile",
+  "command.insert-block": "OpenTodo: blok ekle",
+  "command.not-configured": "OpenTodo Shortcodes: bağlı değil — eklenti ayarları",
 };
 
 export const templates: typeof frTemplates = {
@@ -61,4 +66,15 @@ export const templates: typeof frTemplates = {
   "connected": (version) => `OpenTodo ${version} ile bağlandı`,
   "settings.connected-desc": (url, user, version) =>
     `${url} adresine ${user} olarak bağlandı · OpenTodo ${version}`,
+  "credits.made-by": () => " — ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Hata bildir",
+    after: " · ",
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "yeni özellik iste",
+    after: "",
+  }),
 };

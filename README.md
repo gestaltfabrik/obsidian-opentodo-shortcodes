@@ -2,6 +2,8 @@
 
 Obsidian plugin to display and manage [OpenTodo](https://open-todo.app/) tasks directly in your notes, using filtered code blocks.
 
+![OpenTodo Shortcodes — task block in a note](assets/opentodo-shortcodes.png)
+
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
 
 🇫🇷 [Lire en français](README-FR.md)
@@ -61,7 +63,7 @@ Copy `main.js`, `manifest.json` and `styles.css` into the plugin folder.
 3. Enter the **API token** (from OpenTodo: Settings → Integrations → API tokens)
 4. Click **Connect**
 
-Once connected, the screen shows the username and server version. You can also set a **default project** for tasks created without a project filter.
+Once connected, the screen shows the username and server version.
 
 ## Usage
 
@@ -73,13 +75,18 @@ due = today
 ```
 ````
 
+Two commands are available from the command palette (Ctrl/Cmd+P):
+
+- **OpenTodo: refresh** — force a sync exchange;
+- **OpenTodo: insert a block** — insert an `opentodo` code block snippet at the cursor.
+
 The block displays:
 
 - a task counter (open / done);
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title, due date, priority, project and labels. **Click a task title to edit it inline** (Enter saves, Escape cancels); the small link icon (or Ctrl/Cmd+click) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p3`, dates… are extracted from the edited text and the rest stays the title.
+Each task shows its title, due date, priority, project and labels. **Click a task title to edit it inline** (Enter saves, Escape cancels); the small link icon (or Ctrl/Cmd+click) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
@@ -87,6 +94,7 @@ Each task shows its title, due date, priority, project and labels. **Click a tas
 
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
+- **Labels**: toggle any synced label (✓ marks the ones the task already has)
 - **Edit title**: inline editing (same as clicking the title)
 - **Add a subtask**: inherits the parent's project and due date
 - **Delete** (with confirmation)
@@ -184,10 +192,13 @@ more: 10
 | `sort: due` | Sort by due date | all |
 | `sort: created` | Sort by creation date | all |
 | `sort: title` | Alphabetical sort | all |
+| `sort: … desc` | Reverse any sort order (e.g. `sort: due desc`) | all |
 | `limit: N` | Show only the first N tasks | `sort`, `sections`, `subtasks` |
 | `more: N` | Show N tasks then a "Show more" button that loads N more | `sort`, `sections`, `subtasks` |
 | `subtasks` | Show subtasks indented under their parent | `sort`, `limit`, `more`, `sections` |
 | `sections` | Group tasks by section with headers | `sort`, `limit`, `more`, `subtasks` |
+| `show: completed` | Include completed tasks (shown struck through at the end of the list) | all |
+| `noinput` | Hide the quick-add input (read-only dashboards, projected views) | all |
 
 > **Note:** `limit` and `more` are mutually exclusive. If both are present, `limit` takes precedence.
 >
@@ -203,7 +214,8 @@ The input field at the top of the block lets you create tasks with a quick synta
 | `#"Name with spaces"` | Project with spaces in the name |
 | `@Label` | Add the label |
 | `@"Name with spaces"` | Label with spaces |
-| `p1`, `p2`, `p3` | Set the priority |
+| `p1`, `p2`, `p3`, `p4` | Set the priority |
+| `14:00`, `9h`, `15h30` | Set a time of day (applies to the due date) |
 | `tomorrow`, `monday`, `friday`… | Relative date (English and French) |
 | `today`, `day after tomorrow` | Relative dates |
 | `in 3 days`, `2 days ago` | Offset dates |

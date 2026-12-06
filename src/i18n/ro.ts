@@ -22,8 +22,6 @@ export const strings: typeof frStrings = {
   "settings.disconnect": "Deconectare",
   "settings.disconnect-desc": "Tokenul, proiectele și etichetele din cache vor fi șterse de pe acest dispozitiv.",
   "settings.disconnect-btn": "Deconectează",
-  "settings.default-project": "Proiect implicit",
-  "settings.default-project-desc": "Proiect pentru sarcinile create fără filtru de proiect (gol = Inbox)",
   "settings.server-url": "Adresa serverului",
   "settings.server-url-desc": "Serverul dumneavoastră OpenTodo (ex. todo.example.com)",
   "settings.api-token": "Token API",
@@ -31,6 +29,13 @@ export const strings: typeof frStrings = {
   "settings.connect": "Conectare",
   "settings.connect-desc": "Testează conexiunea și pornește sincronizarea",
   "settings.connect-btn": "Conectează",
+  "cancel": "Anulare",
+  "create": "Creare",
+  "subtask-of": "Subsarcină a „{title}”",
+  "subtask-placeholder": "Titlu… (@etichetă p1 mâine acceptate)",
+  "command.refresh": "OpenTodo: reîmprospătează",
+  "command.insert-block": "OpenTodo: inserează un bloc",
+  "command.not-configured": "OpenTodo Shortcodes: neconectat — setările pluginului",
 };
 
 export const templates: typeof frTemplates = {
@@ -67,4 +72,15 @@ export const templates: typeof frTemplates = {
   "connected": (version) => `Conectat la OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `Conectat la ${url} ca ${user} · OpenTodo ${version}`,
+  "credits.made-by": () => " de ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Raportează o eroare",
+    after: " · ",
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "solicită o nouă funcție",
+    after: "",
+  }),
 };

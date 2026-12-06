@@ -2,6 +2,8 @@
 
 Plugin Obsidian pour afficher et gérer des tâches [OpenTodo](https://open-todo.app/) directement dans vos notes, via des blocs de code filtrés.
 
+![OpenTodo Shortcodes — bloc de tâches dans une note](assets/opentodo-shortcodes.png)
+
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
 
 🇬🇧 [Read in English](README.md)
@@ -61,7 +63,7 @@ Copier `main.js`, `manifest.json` et `styles.css` dans le dossier du plugin.
 3. Renseigner le **jeton API** (depuis OpenTodo : Réglages → Intégrations → Jetons API)
 4. Cliquer sur **Connecter**
 
-Une fois connecté, l'écran affiche le nom d'utilisateur et la version du serveur. Vous pouvez aussi définir un **projet par défaut** pour les tâches créées sans filtre de projet.
+Une fois connecté, l'écran affiche le nom d'utilisateur et la version du serveur.
 
 ## Utilisation
 
@@ -73,13 +75,18 @@ due = today
 ```
 ````
 
+Deux commandes sont disponibles depuis la palette de commandes (Ctrl/Cmd+P) :
+
+- **OpenTodo : rafraîchir** — force un échange de synchronisation ;
+- **OpenTodo : insérer un bloc** — insère un snippet de bloc `opentodo` au curseur.
+
 Le bloc affiche :
 
 - un compteur de tâches (ouvertes / terminées) ;
 - un champ de saisie pour créer une tâche ;
 - la liste des tâches correspondant au filtre.
 
-Chaque tâche montre son titre, sa date, sa priorité, son projet et ses étiquettes. **Cliquez sur le titre d'une tâche pour l'éditer en ligne** (Entrée valide, Échap annule) ; la petite icône de lien (ou Ctrl/Cmd+clic) ouvre la tâche dans OpenTodo. À l'enregistrement, la même syntaxe rapide que la création s'applique : `@étiquette`, `#projet`, `p1`–`p3`, dates… sont extraits du texte modifié, le reste devient le titre.
+Chaque tâche montre son titre, sa date, sa priorité, son projet et ses étiquettes. **Cliquez sur le titre d'une tâche pour l'éditer en ligne** (Entrée valide, Échap annule) ; la petite icône de lien (ou Ctrl/Cmd+clic) ouvre la tâche dans OpenTodo. À l'enregistrement, la même syntaxe rapide que la création s'applique : `@étiquette`, `#projet`, `p1`–`p4`, dates… sont extraits du texte modifié, le reste devient le titre.
 
 ### Éditer les tâches
 
@@ -87,6 +94,7 @@ Chaque tâche montre son titre, sa date, sa priorité, son projet et ses étique
 
 - **Replanifier** : pour aujourd'hui, demain, dans une semaine, ou retirer la date
 - **Priorité** : P1 à P4
+- **Étiquettes** : ajouter/retirer une étiquette synchronisée (✓ marque celles déjà posées)
 - **Modifier le titre** : édition en ligne (idem clic sur le titre)
 - **Ajouter une sous-tâche** : hérite du projet et de la date du parent
 - **Supprimer** (avec confirmation)
@@ -184,10 +192,13 @@ more: 10
 | `sort: due` | Tri par date d'échéance | toutes |
 | `sort: created` | Tri par date de création | toutes |
 | `sort: title` | Tri alphabétique | toutes |
+| `sort: … desc` | Inverse n'importe quel tri (ex. `sort: due desc`) | toutes |
 | `limit: N` | Affiche uniquement les N premières tâches | `sort`, `sections`, `subtasks` |
 | `more: N` | Affiche N tâches puis un bouton « Voir plus » qui en charge N de plus | `sort`, `sections`, `subtasks` |
 | `subtasks` | Affiche les sous-tâches indentées sous leur parent | `sort`, `limit`, `more`, `sections` |
 | `sections` | Groupe les tâches par section avec en-têtes | `sort`, `limit`, `more`, `subtasks` |
+| `show: completed` | Inclut les tâches terminées (barrées en fin de liste) | toutes |
+| `noinput` | Masque le champ de création (dashboards lecture seule, vues projetées) | toutes |
 
 > **Note :** `limit` et `more` sont mutuellement exclusifs. Si les deux sont présents, `limit` a priorité.
 >
@@ -203,7 +214,8 @@ Le champ de saisie en haut du bloc permet de créer des tâches avec une syntaxe
 | `#"Nom avec espaces"` | Projet dont le nom contient des espaces |
 | `@Étiquette` | Ajoute l'étiquette |
 | `@"Nom avec espaces"` | Étiquette avec espaces |
-| `p1`, `p2`, `p3` | Définit la priorité |
+| `p1`, `p2`, `p3`, `p4` | Définit la priorité |
+| `14:00`, `9h`, `15h30` | Définit une heure (appliquée à la date d'échéance) |
 | `demain`, `lundi`, `vendredi`… | Date relative (français et anglais) |
 | `aujourd'hui`, `après-demain`, `hier` | Dates en français |
 | `ce soir`, `dans 3 jours`, `il y a 2 jours` | Phrases de date |

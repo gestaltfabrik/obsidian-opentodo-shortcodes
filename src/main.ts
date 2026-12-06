@@ -35,6 +35,30 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
 
     this.addSettingTab(new OpenTodoSettingsTab(this.app, this));
 
+    this.addCommand({
+      id: "refresh",
+      name: t("command.refresh"),
+      callback: async () => {
+        if (!this.api.configured) {
+          new Notice(t("command.not-configured"));
+          return;
+        }
+        try {
+          await this.sync.refresh();
+        } catch { /* rendered state unchanged */ }
+      },
+    });
+
+    this.addCommand({
+      id: "insert-block",
+      name: t("command.insert-block"),
+      editorCheckCallback: (checking, editor) => {
+        if (checking) return true;
+        const snippet = "```opentodo\ndue = today\n```\n";
+        editor.replaceSelection(snippet);
+      },
+    });
+
     if (this.api.configured) {
       this.startSync();
       // If the server was unreachable at startup, retry when the app
@@ -84,11 +108,29 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       initialCursor: this.settings.syncCursor,
       initialGeneration: this.settings.syncGeneration,
       deviceId: this.settings.deviceId,
+      initialCache: this.settings.cache ?? null,
       onSyncStateChange: (state) => {
         this.settings.syncCursor = state.cursor;
         this.settings.syncGeneration = state.generation;
         this.settings.deviceId = engine.persistentDeviceId;
         this.saveSettingsDebounced();
+      },
+      onCacheChange: () => {
+        // Snapshot the current data into settings. Persisted debounced —
+        // bursts of ops (initial load, SSE storms) coalesce into one write.
+        if (!this.cacheSaveTimer) this.cacheSaveTimer = setTimeout(() => {
+          this.cacheSaveTimer = null;
+          const snap = engine.snapshot();
+          // Guard: never overwrite a non-empty cache with an empty snapshot
+          // (e.g. a generation-bump initialLoad against a emptied project).
+          // The network state stays authoritative in memory either way.
+          const hasData = snap.tasks.length > 0 || snap.projects.length > 0;
+          const hadData = (this.settings.cache?.tasks.length ?? 0) > 0
+            || (this.settings.cache?.projects.length ?? 0) > 0;
+          if (!hasData && hadData) return;
+          this.settings.cache = snap;
+          this.saveSettingsDebounced();
+        }, 2000);
       },
     });
     return engine;
@@ -114,6 +156,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     this.settings.syncCursor = 0;
     this.settings.syncGeneration = null;
     this.settings.deviceId = null;
+    this.settings.cache = null;
     await this.saveSettings();
     this.api.updateCredentials("", "");
   }
@@ -160,10 +203,6 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
   }
 
-  async saveSettings() {
-    await this.saveData(this.settings);
-  }
-
   /**
    * Debounced save for text inputs: onChange fires on every keystroke, and
    * writing data.json to disk per character is wasteful. Coalesces bursts
@@ -172,12 +211,32 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
    */
   private settingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /** Debounced cache-snapshot timer (see createSyncEngine's onCacheChange). */
+  private cacheSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
   saveSettingsDebounced(): void {
     if (this.settingsSaveTimer) clearTimeout(this.settingsSaveTimer);
     this.settingsSaveTimer = setTimeout(() => {
       this.settingsSaveTimer = null;
       void this.saveSettings();
     }, 400);
+  }
+
+  async saveSettings() {
+    if (this.cacheSaveTimer) {
+      clearTimeout(this.cacheSaveTimer);
+      this.cacheSaveTimer = null;
+      // Flush a pending cache snapshot synchronously so disconnect()/unload
+      // don't lose the latest state.
+      const snap = this.sync?.snapshot?.();
+      if (snap && this.api.configured) {
+        const hasData = snap.tasks.length > 0 || snap.projects.length > 0;
+        const hadData = (this.settings.cache?.tasks.length ?? 0) > 0
+          || (this.settings.cache?.projects.length ?? 0) > 0;
+        if (hasData || !hadData) this.settings.cache = snap;
+      }
+    }
+    await this.saveData(this.settings);
   }
 }
 
@@ -200,12 +259,65 @@ class OpenTodoSettingsTab extends PluginSettingTab {
     } else {
       this.displayLoginForm(containerEl);
     }
+
+    this.displayCredits(containerEl);
+  }
+
+  /** Plugin info + support links, shown on both the login and connected screens. */
+  private displayCredits(containerEl: HTMLElement) {
+    const sep = containerEl.createDiv({ cls: "opentodo-credits-sep" });
+    sep.style.cssText = "height:1px;background:var(--background-modifier-border);margin:24px 0 8px;";
+
+    const info = containerEl.createDiv();
+    info.style.cssText = "font-size:var(--font-ui-small);color:var(--text-muted);line-height:1.7;";
+
+    const link = (href: string, text: string, external = true) => {
+      const a = document.createElement("a");
+      a.href = href;
+      a.textContent = text;
+      if (external) {
+        a.target = "_blank";
+        a.rel = "noopener";
+      }
+      return a;
+    };
+
+    // Links are applied directly on the sentence text, not next to it.
+    // Line 1: "OpenTodo Shortcodes [repo] <made-by> Andrei Bocan [author]"
+    const line1 = info.createDiv();
+    line1.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes", "OpenTodo Shortcodes"));
+    line1.appendText(tf("credits.made-by")());
+    line1.appendChild(link("https://github.com/gestaltfabrik", "Andrei Bocan"));
+
+    const line2 = info.createDiv();
+    const bug = tf("credits.report-bug")();
+    line2.appendText(bug.before);
+    line2.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/issues", bug.linkText));
+    line2.appendText(bug.after);
+    const feat = tf("credits.request-feature")();
+    line2.appendText(feat.before);
+    line2.appendChild(link("mailto:code@bocan.work", feat.linkText, false));
+    line2.appendText(feat.after);
+
+    // Same discreet badge as the README (static shields.io image)
+    const coffee = info.createDiv();
+    coffee.style.cssText = "margin-top:8px;";
+    const coffeeLink = link("https://buymeacoffee.com/gstltfbrk", "");
+    const img = document.createElement("img");
+    img.src = "https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black";
+    img.alt = "Buy Me A Coffee";
+    img.style.height = "20px";
+    img.style.verticalAlign = "middle";
+    coffeeLink.appendChild(img);
+    coffee.appendChild(coffeeLink);
   }
 
   private displayConnectedState(containerEl: HTMLElement) {
     const serverUrl = this.plugin.serverBaseUrl();
     const user = this.plugin.settings.connectedUser ?? "";
-    const version = this.plugin.settings.connectedVersion ?? "";
+    // Clean up historical "vv" entries persisted before the prefix fix.
+    const version = (this.plugin.settings.connectedVersion ?? "")
+      .replace(/^v{2,}/, "v");
 
     const statusSetting = new Setting(containerEl)
       .setName(t("settings.connected"))
@@ -222,19 +334,6 @@ class OpenTodoSettingsTab extends PluginSettingTab {
           .onClick(async () => {
             await this.plugin.disconnect();
             this.display();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t("settings.default-project"))
-      .setDesc(t("settings.default-project-desc"))
-      .addText((text) =>
-        text
-          .setPlaceholder("Inbox")
-          .setValue(this.plugin.settings.defaultProjectId ?? "")
-          .onChange(async (value) => {
-            this.plugin.settings.defaultProjectId = value || null;
-            this.plugin.saveSettingsDebounced();
           }),
       );
   }
@@ -285,7 +384,11 @@ class OpenTodoSettingsTab extends PluginSettingTab {
               ?? (me.user as Record<string, unknown>)?.email as string
               ?? "?";
             this.plugin.settings.connectedUser = userName;
-            this.plugin.settings.connectedVersion = `v${health.version}`;
+            // Some server versions already carry the "v" prefix — don't double it.
+            const rawVersion = String(health.version);
+            this.plugin.settings.connectedVersion = rawVersion.startsWith("v")
+              ? rawVersion
+              : `v${rawVersion}`;
             await this.plugin.saveSettings();
 
             new Notice(tf("connected")(health.version));

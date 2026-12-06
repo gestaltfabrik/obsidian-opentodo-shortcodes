@@ -1,5 +1,5 @@
 import type { OpenTodoAPI } from "./api";
-import type { Task, Project, Label, Section, SyncOp, DueDate } from "./types";
+import type { Task, Project, Label, Section, SyncOp, DueDate, SyncCache } from "./types";
 
 type Entity = Task | Project | Label | Section;
 
@@ -53,6 +53,7 @@ export class SyncEngine implements SyncStore {
   private syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private syncInFlight: Promise<void> | null = null;
   private onSyncStateChange: ((state: { cursor: number; generation: string | null }) => void) | null = null;
+  private onCacheChange: (() => void) | null = null;
 
   /** Non-null when the initial load failed (server unreachable). */
   loadError: string | null = null;
@@ -75,6 +76,10 @@ export class SyncEngine implements SyncStore {
       deviceId?: string | null;
       /** Called whenever cursor/generation change (for persistence). */
       onSyncStateChange?: (state: { cursor: number; generation: string | null }) => void;
+      /** Persisted cache — hydrated immediately so blocks render instantly. */
+      initialCache?: SyncCache | null;
+      /** Called whenever the data snapshot should be persisted (debounced by the caller). */
+      onCacheChange?: () => void;
     },
   ) {
     this.api = api;
@@ -82,8 +87,45 @@ export class SyncEngine implements SyncStore {
     this.cursor = opts.initialCursor ?? 0;
     this.generation = opts.initialGeneration ?? null;
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
+    this.onCacheChange = opts.onCacheChange ?? null;
     this.pollIntervalConnected = opts.pollIntervalConnected;
     this.pollIntervalDisconnected = opts.pollIntervalDisconnected;
+    if (opts.initialCache) this.hydrateCache(opts.initialCache);
+  }
+
+  /**
+   * Restore the maps from the persisted snapshot so blocks render instantly
+   * (and stay readable offline) before/without the network fetch.
+   */
+  private hydrateCache(cache: SyncCache) {
+    const fill = <T extends Entity>(map: Map<string, T>, list: T[]) => {
+      for (const item of list) {
+        // Never overwrite live data with cache data
+        if (!map.has(item.id)) map.set(item.id, item);
+      }
+    };
+    fill(this.tasks, cache.tasks ?? []);
+    fill(this.projects, cache.projects ?? []);
+    fill(this.labels, cache.labels ?? []);
+    fill(this.sections, cache.sections ?? []);
+    // Hydrated data counts as "loaded" only in the offline/error sense:
+    // blocks render instantly; initialLoad() still refreshes from the API
+    // and replaces everything authoritatively.
+  }
+
+  /** Build a snapshot of the current maps for persistence. */
+  snapshot(): SyncCache {
+    return {
+      savedAt: Date.now(),
+      tasks: [...this.tasks.values()],
+      projects: [...this.projects.values()],
+      labels: [...this.labels.values()],
+      sections: [...this.sections.values()],
+    };
+  }
+
+  private notifyCacheChange() {
+    this.onCacheChange?.();
   }
 
   addListener(cb: () => void) {
@@ -156,6 +198,7 @@ export class SyncEngine implements SyncStore {
     for (const l of labels) this.labels.set(l.id, l);
     this.sections.clear();
     for (const s of sections) this.sections.set(s.id, s);
+    this.notifyCacheChange();
 
     // Do an initial sync exchange (from the persisted cursor if any) to
     // catch up on changes missed while the plugin was not running.
@@ -264,6 +307,7 @@ export class SyncEngine implements SyncStore {
             hasMore = next.hasMore;
           }
           this.persistSyncState();
+          this.notifyCacheChange();
           this.notifyListeners();
         } else {
           this.cursor = resp.cursor;
@@ -419,6 +463,7 @@ export class SyncEngine implements SyncStore {
   async pushCreateTask(task: Partial<Task> & { title: string }): Promise<Task> {
     const created = await this.api.createTask(task);
     this.tasks.set(created.id, created);
+    this.notifyCacheChange();
     this.notifyListeners();
     return created;
   }
@@ -429,6 +474,7 @@ export class SyncEngine implements SyncStore {
     const now = Date.now();
     await this.api.updateTask(id, { completed_at: now });
     task.completed_at = now;
+    this.notifyCacheChange();
     this.notifyListeners();
   }
 
@@ -437,18 +483,21 @@ export class SyncEngine implements SyncStore {
     if (!task) return;
     await this.api.updateTask(id, { completed_at: null });
     task.completed_at = null;
+    this.notifyCacheChange();
     this.notifyListeners();
   }
 
   async pushUpdateTask(id: string, patch: Partial<Task>): Promise<void> {
     const updated = await this.api.updateTask(id, patch);
     this.tasks.set(updated.id, updated);
+    this.notifyCacheChange();
     this.notifyListeners();
   }
 
   async pushDeleteTask(id: string): Promise<void> {
     await this.api.deleteTask(id);
     this.tasks.delete(id);
+    this.notifyCacheChange();
     this.notifyListeners();
   }
 
@@ -463,6 +512,7 @@ export class SyncEngine implements SyncStore {
     if (defaults.due) payload.due = defaults.due;
     const created = await this.api.createTask(payload);
     this.tasks.set(created.id, created);
+    this.notifyCacheChange();
     this.notifyListeners();
     return created;
   }

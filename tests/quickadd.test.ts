@@ -1,17 +1,15 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { parseQuickAdd } from "../src/quickadd";
 import { MockSyncEngine, makeProject, makeLabel } from "./helpers";
 
-// Freeze "today" at Saturday 2026-12-05, 12:00 local.
-const FAKE_NOW = new Date(2026, 11, 5, 12, 0, 0).getTime();
-const realDateNow = Date.now;
-
+// Freeze "today" at Saturday 2026-12-05, 12:00 local — fake timers mock
+// both Date.now() and new Date(), which the source code uses.
 beforeAll(() => {
-  Date.now = () => FAKE_NOW;
+  vi.useFakeTimers({ now: new Date(2026, 11, 5, 12, 0, 0) });
 });
 
 afterAll(() => {
-  Date.now = realDateNow;
+  vi.useRealTimers();
 });
 
 function setup() {
@@ -75,19 +73,12 @@ describe("parseQuickAdd", () => {
     expect(r.labels).toEqual([]);
   });
 
-  it("extracts p1–p3 priorities", () => {
-    for (const p of [1, 2, 3]) {
+  it("extracts p1–p4 priorities", () => {
+    for (const p of [1, 2, 3, 4]) {
       const r = parseQuickAdd(`Task p${p}`, engine);
       expect(r.priority).toBe(p);
       expect(r.title).toBe("Task");
     }
-  });
-
-  it("p4 is NOT a quickadd priority (stays in title)", () => {
-    // The regex only accepts p1-p3 — p4 (default) is not recognized
-    const r = parseQuickAdd("Task p4", engine);
-    expect(r.priority).toBeNull();
-    expect(r.title).toBe("Task p4");
   });
 
   it("extracts English date keywords", () => {
@@ -194,5 +185,41 @@ describe("parseQuickAdd", () => {
   it("is case-insensitive on project names", () => {
     const r = parseQuickAdd("Task #work", engine);
     expect(r.projectId).toBe(work.id);
+  });
+
+  // ─── Time in quick-add ───
+
+  it("extracts HH:MM time (14:00)", () => {
+    const r = parseQuickAdd("Réunion demain 14:00", engine);
+    expect(r.due).toEqual({ date: "2026-12-06", time: "14:00" });
+    expect(r.title).toBe("Réunion");
+  });
+
+  it("extracts French time format (15h30, 9h)", () => {
+    expect(parseQuickAdd("Task demain 15h30", engine).due).toEqual({ date: "2026-12-06", time: "15:30" });
+    expect(parseQuickAdd("Task today 9h", engine).due).toEqual({ date: "2026-12-05", time: "09:00" });
+    expect(parseQuickAdd("Task today 9h", engine).title).toBe("Task");
+  });
+
+  it("time without a date is parsed but not attached to a due", () => {
+    const r = parseQuickAdd("Task 14:00", engine);
+    expect(r.due).toBeNull();
+    expect(r.time).toBe("14:00");
+    expect(r.title).toBe("Task");
+  });
+
+  it("invalid times stay in the title", () => {
+    expect(parseQuickAdd("Task 25:00", engine).title).toBe("Task 25:00");
+    expect(parseQuickAdd("Task 14:75", engine).title).toBe("Task 14:75");
+    // 300 is not a valid time token (3 digits before separator)
+    expect(parseQuickAdd("Task 300:00", engine).title).toBe("Task 300:00");
+    // Bare number without separator or 'h' is not a time
+    expect(parseQuickAdd("Task 9", engine).title).toBe("Task 9");
+  });
+
+  it("time works with absolute dates too", () => {
+    const r = parseQuickAdd("Task 24/12/2026 18:30", engine);
+    expect(r.due).toEqual({ date: "2026-12-24", time: "18:30" });
+    expect(r.title).toBe("Task");
   });
 });

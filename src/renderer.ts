@@ -1,66 +1,13 @@
 import { MarkdownRenderChild, setIcon, Notice, Menu } from "obsidian";
 import type { Task, DueDate } from "./types";
 import type { SyncEngine } from "./sync";
+import { parseBlockOptions, type SortMode } from "./blockoptions";
 import { parseFilter, type FilterNode } from "./filter/parser";
 import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
 import { parseQuickAdd } from "./quickadd";
 import { t, tf } from "./i18n";
 import { todayStr, addDays } from "./dates";
-
-type SortMode = "priority" | "due" | "created" | "title";
-
-interface BlockOptions {
-  filterSource: string;
-  sortMode: SortMode | null;
-  limit: number | null;
-  more: number | null;
-  subtasks: boolean;
-  sections: boolean;
-}
-
-function parseBlockOptions(source: string): BlockOptions {
-  const lines = source.split("\n");
-  let sortMode: SortMode | null = null;
-  let limit: number | null = null;
-  let more: number | null = null;
-  let subtasks = false;
-  let sections = false;
-  const filterLines: string[] = [];
-
-  for (const line of lines) {
-    const trimmed = line.trim().toLowerCase();
-    if (trimmed === "subtasks") {
-      subtasks = true;
-      continue;
-    }
-    if (trimmed === "sections") {
-      sections = true;
-      continue;
-    }
-    const sortMatch = line.trim().match(/^sort:\s*(.+)$/i);
-    if (sortMatch) {
-      const val = sortMatch[1].trim().toLowerCase();
-      if (val === "priority" || val === "due" || val === "created" || val === "title") {
-        sortMode = val;
-      }
-      continue;
-    }
-    const limitMatch = line.trim().match(/^limit:\s*(\d+)$/i);
-    if (limitMatch) {
-      limit = parseInt(limitMatch[1]);
-      continue;
-    }
-    const moreMatch = line.trim().match(/^more:\s*(\d+)$/i);
-    if (moreMatch) {
-      more = parseInt(moreMatch[1]);
-      continue;
-    }
-    filterLines.push(line);
-  }
-
-  return { filterSource: filterLines.join("\n").trim(), sortMode, limit, more, subtasks, sections };
-}
 
 const PRIORITY_CSS_VARS: Record<number, string> = {
   1: "var(--ot-p1)",
@@ -115,10 +62,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   private parseError: string | null = null;
   private unsubscribe: (() => void) | null = null;
   private sortMode: SortMode | null = null;
+  private sortDesc = false;
   private limit: number | null = null;
   private more: number | null = null;
   private showSubtasks = false;
   private showSections = false;
+  private showCompleted = false;
+  private noinput = false;
   private visibleCount = 0;
   private sectionVisibleCounts: Map<string, number> = new Map();
 
@@ -135,10 +85,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     try {
       const opts = parseBlockOptions(source);
       this.sortMode = opts.sortMode;
+      this.sortDesc = opts.sortDesc;
       this.limit = opts.limit;
       this.more = opts.more;
       this.showSubtasks = opts.subtasks;
       this.showSections = opts.sections;
+      this.showCompleted = opts.showCompleted;
+      this.noinput = opts.noinput;
       this.visibleCount = this.more ?? 0;
       this.filter = parseFilter(opts.filterSource);
     } catch (e: unknown) {
@@ -178,66 +131,38 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     if (!this.filter) return;
 
     if (!this.engine.loaded) {
-      if (this.engine.loadError) {
-        const errEl = el.createDiv({ cls: "opentodo-error" });
-        errEl.createSpan({ text: tf("load-error")(this.engine.loadError) });
-        const retryBtn = errEl.createEl("button", {
-          cls: "ot-more-btn ot-retry-btn",
-          text: t("retry"),
-        });
-        retryBtn.addEventListener("click", async () => {
-          retryBtn.setAttribute("disabled", "true");
-          retryBtn.setText(t("loading"));
-          // retry() notifies listeners on both success and failure, which
-          // re-renders this block — no explicit render() here.
-          await this.engine.retry();
-        });
-      } else {
+      // Disk-cache hydration: if data was restored from the previous
+      // session, render it immediately instead of "loading…" — the
+      // ongoing initialLoad() will re-render when it completes.
+      const hasHydratedData = this.engine.tasks.size > 0;
+      if (!hasHydratedData || this.engine.loadError) {
+        if (this.engine.loadError) {
+          const errEl = el.createDiv({ cls: "opentodo-error" });
+          errEl.createSpan({ text: tf("load-error")(this.engine.loadError) });
+          const retryBtn = errEl.createEl("button", {
+            cls: "ot-more-btn ot-retry-btn",
+            text: t("retry"),
+          });
+          retryBtn.addEventListener("click", async () => {
+            retryBtn.setAttribute("disabled", "true");
+            retryBtn.setText(t("loading"));
+            // retry() notifies listeners on both success and failure, which
+            // re-renders this block — no explicit render() here.
+            await this.engine.retry();
+          });
+          if (hasHydratedData) {
+            // Show cached data below the error banner (offline reading)
+            this.renderTaskData(el);
+          }
+          return;
+        }
         el.createDiv({ cls: "ot-loading", text: t("loading") });
+        return;
       }
-      return;
     }
 
     const allTasks = Array.from(this.engine.tasks.values());
-    let matched = evaluateFilter(this.filter, allTasks, this.engine);
-
-    // By default only root tasks are listed; but if the filter explicitly
-    // targets subtasks, don't strip them out.
-    if (!filterMentionsSubtasks(this.filter)) {
-      matched = matched.filter((t) => !t.parent_id);
-    }
-
-    if (this.showSubtasks) {
-      const matchedIds = new Set(matched.map((t) => t.id));
-      const subtasks = allTasks.filter(
-        (t) => t.parent_id && matchedIds.has(t.parent_id) && !t.deleted_at,
-      );
-      matched = [...matched, ...subtasks];
-    }
-
-    matched.sort((a, b) => {
-      if (a.completed_at && !b.completed_at) return 1;
-      if (!a.completed_at && b.completed_at) return -1;
-
-      switch (this.sortMode) {
-        case "due":
-          if (a.due && b.due) return a.due.date.localeCompare(b.due.date);
-          if (a.due && !b.due) return -1;
-          if (!a.due && b.due) return 1;
-          return 0;
-        case "created":
-          return a.created_at - b.created_at;
-        case "title":
-          return a.title.localeCompare(b.title);
-        case "priority":
-        default:
-          if ((a.priority ?? 4) !== (b.priority ?? 4)) return (a.priority ?? 4) - (b.priority ?? 4);
-          if (a.due && b.due) return a.due.date.localeCompare(b.due.date);
-          if (a.due && !b.due) return -1;
-          if (!a.due && b.due) return 1;
-          return 0;
-      }
-    });
+    const matched = this.filterTasks(allTasks);
 
     // Header: count + refresh
     const header = el.createDiv({ cls: "ot-header" });
@@ -258,8 +183,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.render();
     });
 
-    // New task input
-    this.renderNewTaskInput(el);
+    // New task input (hidden by the `noinput` option)
+    if (!this.noinput) {
+      this.renderNewTaskInput(el);
+    }
 
     // Task list
     if (matched.length === 0) {
@@ -269,6 +196,86 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     } else {
       this.renderTaskList(el, matched);
     }
+  }
+
+  /** Shared by the loaded path and the hydrated-cache path. */
+  private renderTaskData(el: HTMLElement) {
+    const allTasks = Array.from(this.engine.tasks.values());
+    const matched = this.filterTasks(allTasks);
+
+    // Header: count only (no refresh — the load path shows it)
+    const header = el.createDiv({ cls: "ot-header" });
+    const openCount = matched.filter((t) => !t.completed_at).length;
+    const doneCount = matched.filter((t) => t.completed_at).length;
+    const countEl = header.createSpan({ cls: "ot-count" });
+    countEl.setText(tf("task-count")(openCount, doneCount));
+
+    // No new-task input while not loaded (writes would race the initial load)
+
+    // Task list
+    if (matched.length === 0) {
+      el.createDiv({ cls: "ot-empty", text: t("empty") });
+    } else if (this.showSections) {
+      this.renderWithSections(el, matched);
+    } else {
+      this.renderTaskList(el, matched);
+    }
+  }
+
+  /** Filter + subtask expansion + sort, shared by both render paths. */
+  private filterTasks(allTasks: Task[]): Task[] {
+    let matched = evaluateFilter(this.filter!, allTasks, this.engine, {
+      includeCompleted: this.showCompleted,
+    });
+
+    // By default only root tasks are listed; but if the filter explicitly
+    // targets subtasks, don't strip them out.
+    if (!filterMentionsSubtasks(this.filter!)) {
+      matched = matched.filter((t) => !t.parent_id);
+    }
+
+    if (this.showSubtasks) {
+      const matchedIds = new Set(matched.map((t) => t.id));
+      const subtasks = allTasks.filter(
+        (t) => t.parent_id && matchedIds.has(t.parent_id) && !t.deleted_at,
+      );
+      matched = [...matched, ...subtasks];
+    }
+
+    matched.sort((a, b) => {
+      if (a.completed_at && !b.completed_at) return 1;
+      if (!a.completed_at && b.completed_at) return -1;
+
+      let cmp = 0;
+      switch (this.sortMode) {
+        case "due":
+          if (a.due && b.due) cmp = a.due.date.localeCompare(b.due.date);
+          else if (a.due && !b.due) cmp = -1;
+          else if (!a.due && b.due) cmp = 1;
+          break;
+        case "created":
+          cmp = a.created_at - b.created_at;
+          break;
+        case "title":
+          cmp = a.title.localeCompare(b.title);
+          break;
+        case "priority":
+        default:
+          if ((a.priority ?? 4) !== (b.priority ?? 4)) {
+            cmp = (a.priority ?? 4) - (b.priority ?? 4);
+          } else if (a.due && b.due) {
+            cmp = a.due.date.localeCompare(b.due.date);
+          } else if (a.due && !b.due) {
+            cmp = -1;
+          } else if (!a.due && b.due) {
+            cmp = 1;
+          }
+          break;
+      }
+      return this.sortDesc ? -cmp : cmp;
+    });
+
+    return matched;
   }
 
   private renderTaskList(el: HTMLElement, tasks: Task[]) {
@@ -630,6 +637,28 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     menu.addSeparator();
 
+    // Labels: add/remove — the only attribute not editable from the menu
+    // before. Tasks with no labels at all and no labels synced: skip.
+    const allLabels = [...this.engine.labels.values()].filter((l) => !l.deleted_at);
+    if (allLabels.length > 0) {
+      const taskLabels = new Set(task.labels ?? []);
+      for (const label of allLabels) {
+        const has = taskLabels.has(label.id);
+        menu.addItem((item) =>
+          item
+            .setTitle(`${has ? "✓ " : ""}${label.name}`)
+            .setIcon(has ? "check" : "tag")
+            .onClick(async () => {
+              const next = has
+                ? (task.labels ?? []).filter((id) => id !== label.id)
+                : [...(task.labels ?? []), label.id];
+              await this.updateTaskSafe(task.id, { labels: next });
+            }),
+        );
+      }
+      menu.addSeparator();
+    }
+
     menu.addItem((item) =>
       item.setTitle(t("edit-title")).setIcon("pencil").onClick(() => {
         this.editTaskTitle(task);
@@ -647,15 +676,27 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         .setTitle(t("delete-task"))
         .setIcon("trash-2")
         .onClick(async () => {
-          const confirmed = window.confirm(tf("delete-confirm")(task.title));
-          if (!confirmed) return;
-          try {
-            await this.engine.pushDeleteTask(task.id);
-            new Notice(t("task-deleted"));
-          } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : String(e);
-            new Notice(tf("update-failed")(msg));
-          }
+          // window.confirm is broken on Obsidian mobile webviews — use a
+          // plain Obsidian Menu as the confirmation dialog instead.
+          const confirmMenu = new Menu();
+          confirmMenu.addItem((cItem) =>
+            cItem
+              .setTitle(t("delete-task"))
+              .setIcon("trash-2")
+              .onClick(async () => {
+                try {
+                  await this.engine.pushDeleteTask(task.id);
+                  new Notice(t("task-deleted"));
+                } catch (e: unknown) {
+                  const msg = e instanceof Error ? e.message : String(e);
+                  new Notice(tf("update-failed")(msg));
+                }
+              }),
+          );
+          confirmMenu.addItem((cItem) =>
+            cItem.setTitle(t("cancel")).setIcon("x").onClick(() => {}),
+          );
+          confirmMenu.showAtMouseEvent(evt);
         }),
     );
 
@@ -695,8 +736,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       settled = true;
       const raw = input.value.trim();
       if (raw && raw !== task.title) {
-        // Same quick-add syntax as task creation: @label, #project,
-        // p1-p3, dates… are extracted; unrecognized text stays the title.
+        // p1-p4, dates… are extracted; unrecognized text stays the title.
         const qa = parseQuickAdd(raw, this.engine);
         const patch: Partial<Task> = { title: qa.title };
         if (qa.due) patch.due = qa.due;
@@ -728,27 +768,92 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     });
   }
 
-  /** Prompts for a subtask title, creating it under `parent`. */
-  private async addSubtaskTo(parent: Task) {
-    const title = window.prompt(t("add-subtask"));
-    if (!title?.trim()) return;
+  /**
+   * Modal asking for a subtask title, creating it under `parent`.
+   * Replaces window.prompt, which is broken in Obsidian mobile webviews.
+   */
+  private addSubtaskTo(parent: Task) {
+    const doc = this.containerEl.ownerDocument;
+    const overlay = doc.createElement("div");
+    Object.assign(overlay.style, {
+      position: "fixed", inset: "0", background: "rgba(0,0,0,.6)",
+      zIndex: "var(--layer-modal, 40)", display: "flex",
+      alignItems: "center", justifyContent: "center",
+    } as CSSStyleDeclaration);
 
-    const filterDefaults = this.filter
-      ? extractDefaults(this.filter, this.engine)
-      : { projectId: null, due: null };
+    const box = doc.createElement("div");
+    Object.assign(box.style, {
+      background: "var(--background-secondary)", border: "1px solid var(--background-modifier-border)",
+      borderRadius: "10px", padding: "18px", width: "min(360px, 90vw)",
+    } as CSSStyleDeclaration);
 
-    try {
-      await this.engine.pushCreateSubtask(parent.id, title.trim(), {
-        projectId: parent.project_id ?? filterDefaults.projectId,
-        // Inherit the block's default due date so the subtask stays
-        // visible in date-filtered blocks (e.g. "due = today")
-        due: parent.due ?? filterDefaults.due,
-      });
-      new Notice(tf("task-created")(title.trim()));
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      new Notice(tf("create-failed")(msg));
-    }
+    const label = doc.createElement("div");
+    label.textContent = t("subtask-of").replace("{title}", parent.title);
+    Object.assign(label.style, {
+      fontSize: "var(--font-ui-small)", color: "var(--text-muted)", marginBottom: "10px",
+    } as CSSStyleDeclaration);
+
+    const input = doc.createElement("input");
+    input.type = "text";
+    input.placeholder = t("subtask-placeholder");
+    Object.assign(input.style, {
+      width: "100%", background: "var(--background-primary)",
+      border: "1px solid var(--background-modifier-border-hover)",
+      borderRadius: "6px", color: "var(--text-normal)",
+      padding: "8px 10px", font: "inherit", outline: "none",
+    } as CSSStyleDeclaration);
+
+    const btns = doc.createElement("div");
+    Object.assign(btns.style, { display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "14px" } as CSSStyleDeclaration);
+
+    const cancelBtn = doc.createElement("button");
+    cancelBtn.textContent = t("cancel");
+    cancelBtn.className = "mod-muted";
+
+    const okBtn = doc.createElement("button");
+    okBtn.textContent = t("create");
+    okBtn.className = "mod-cta";
+
+    const close = () => overlay.remove();
+
+    const create = async () => {
+      const raw = input.value.trim();
+      if (!raw) return close();
+      // Same quick-add syntax as task creation: @label #project p1 p2 demain…
+      const qa = parseQuickAdd(raw, this.engine);
+      if (!qa.title) return close();
+      okBtn.setAttribute("disabled", "true");
+      try {
+        await this.engine.pushCreateSubtask(parent.id, qa.title, {
+          projectId: qa.projectId ?? parent.project_id,
+          // Inherit the parent's due date so the subtask stays visible in
+          // date-filtered blocks (e.g. "due = today")
+          due: qa.due ?? parent.due,
+        });
+        new Notice(tf("task-created")(qa.title));
+        close();
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
+        new Notice(tf("create-failed")(msg));
+        okBtn.removeAttribute("disabled");
+      }
+    };
+
+    okBtn.addEventListener("click", () => void create());
+    cancelBtn.addEventListener("click", close);
+    input.addEventListener("keydown", (e: KeyboardEvent) => {
+      if (e.key === "Enter") void create();
+      if (e.key === "Escape") close();
+    });
+    overlay.addEventListener("mousedown", (e) => {
+      if (e.target === overlay) close();
+    });
+
+    btns.append(cancelBtn, okBtn);
+    box.append(label, input, btns);
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+    input.focus();
   }
 
   private renderNewTaskInput(el: HTMLElement) {

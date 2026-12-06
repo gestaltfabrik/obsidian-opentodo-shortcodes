@@ -96,7 +96,6 @@ export interface PluginSettings {
   apiToken: string;
   pollIntervalConnected: number;
   pollIntervalDisconnected: number;
-  defaultProjectId: string | null;
   connectedUser: string | null;
   connectedVersion: string | null;
   /** Persisted sync cursor — enables incremental resume on startup. */
@@ -104,6 +103,20 @@ export interface PluginSettings {
   /** Persisted generation — full reload is triggered when it changes. */
   syncGeneration: string | null;
   deviceId: string | null;
+  /**
+   * Disk cache of the synced data — hydrated at startup for instant
+   * rendering (before the network fetch completes) and offline reading.
+   */
+  cache?: SyncCache | null;
+}
+
+export interface SyncCache {
+  /** Saved when the cache was written; used as created_at fallback. */
+  savedAt: number;
+  tasks: Task[];
+  projects: Project[];
+  labels: Label[];
+  sections: Section[];
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -111,10 +124,10 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   apiToken: "",
   pollIntervalConnected: 300_000,
   pollIntervalDisconnected: 30_000,
-  defaultProjectId: null,
   connectedUser: null,
   connectedVersion: null,
   syncCursor: 0,
   syncGeneration: null,
   deviceId: null,
+  cache: null,
 };

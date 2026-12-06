@@ -22,8 +22,6 @@ export const strings: typeof frStrings = {
   "settings.disconnect": "Отключиться",
   "settings.disconnect-desc": "Токен, кэшированные проекты и метки будут удалены с этого устройства.",
   "settings.disconnect-btn": "Отключить",
-  "settings.default-project": "Проект по умолчанию",
-  "settings.default-project-desc": "Проект для задач, созданных без фильтра проекта (пусто = Inbox)",
   "settings.server-url": "Адрес сервера",
   "settings.server-url-desc": "Ваш сервер OpenTodo (напр. todo.example.com)",
   "settings.api-token": "API-токен",
@@ -31,6 +29,13 @@ export const strings: typeof frStrings = {
   "settings.connect": "Подключение",
   "settings.connect-desc": "Проверить подключение и запустить синхронизацию",
   "settings.connect-btn": "Подключить",
+  "cancel": "Отмена",
+  "create": "Создать",
+  "subtask-of": "Подзадача для «{title}»",
+  "subtask-placeholder": "Название… (@метка p1 завтра поддерживаются)",
+  "command.refresh": "OpenTodo: обновить",
+  "command.insert-block": "OpenTodo: вставить блок",
+  "command.not-configured": "OpenTodo Shortcodes: не подключено — настройки плагина",
 };
 
 export const templates: typeof frTemplates = {
@@ -70,4 +75,15 @@ export const templates: typeof frTemplates = {
   "connected": (version) => `Подключено к OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `Подключено к ${url} как ${user} · OpenTodo ${version}`,
+  "credits.made-by": () => " — автор ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Сообщить об ошибке",
+    after: " · ",
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "предложить новую функцию",
+    after: "",
+  }),
 };

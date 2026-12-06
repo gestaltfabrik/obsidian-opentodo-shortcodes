@@ -1,18 +1,16 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { parseFilter } from "../src/filter/parser";
 import { extractDefaults } from "../src/filter/defaults";
 import { MockSyncEngine, makeProject } from "./helpers";
 
-// Freeze "today" at Saturday 2026-12-05, 12:00 local.
-const FAKE_NOW = new Date(2026, 11, 5, 12, 0, 0).getTime();
-const realDateNow = Date.now;
-
+// Freeze "today" at Saturday 2026-12-05, 12:00 local — fake timers mock
+// both Date.now() and new Date(), which the source code uses.
 beforeAll(() => {
-  Date.now = () => FAKE_NOW;
+  vi.useFakeTimers({ now: new Date(2026, 11, 5, 12, 0, 0) });
 });
 
 afterAll(() => {
-  Date.now = realDateNow;
+  vi.useRealTimers();
 });
 
 function defaultsOf(query: string, engine: MockSyncEngine) {

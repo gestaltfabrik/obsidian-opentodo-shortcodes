@@ -22,8 +22,6 @@ export const strings: typeof frStrings = {
   "settings.disconnect": "中斷連線",
   "settings.disconnect-desc": "權杖、快取的專案和標籤將從此裝置中移除。",
   "settings.disconnect-btn": "中斷連線",
-  "settings.default-project": "預設專案",
-  "settings.default-project-desc": "未指定專案篩選時建立任務所用的專案（空白 = Inbox）",
   "settings.server-url": "伺服器位址",
   "settings.server-url-desc": "您的 OpenTodo 伺服器（例如 todo.example.com）",
   "settings.api-token": "API 權杖",
@@ -31,6 +29,13 @@ export const strings: typeof frStrings = {
   "settings.connect": "連線",
   "settings.connect-desc": "測試連線並開始同步",
   "settings.connect-btn": "連線",
+  "cancel": "取消",
+  "create": "建立",
+  "subtask-of": "「{title}」的子任務",
+  "subtask-placeholder": "標題…（可用 @標籤 p1 明天）",
+  "command.refresh": "OpenTodo：重新整理",
+  "command.insert-block": "OpenTodo：插入區塊",
+  "command.not-configured": "OpenTodo Shortcodes：未連線 — 外掛設定",
 };
 
 export const templates: typeof frTemplates = {
@@ -61,4 +66,15 @@ export const templates: typeof frTemplates = {
   "connected": (version) => `已連線至 OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
     `已連線至 ${url}，使用者 ${user} · OpenTodo ${version}`,
+  "credits.made-by": () => " 作者：",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "回報錯誤",
+    after: " · ",
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "建議新功能",
+    after: "",
+  }),
 };

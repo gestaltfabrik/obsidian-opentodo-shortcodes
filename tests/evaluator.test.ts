@@ -1,20 +1,17 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { parseFilter } from "../src/filter/parser";
 import { evaluateFilter } from "../src/filter/evaluator";
 import { MockSyncEngine, makeTask, makeProject, makeLabel, makeSection } from "./helpers";
 import type { Task } from "../src/types";
 
-// Freeze "today" at Saturday 2026-12-05, 12:00 local time so all
-// relative-date tests are deterministic.
-const FAKE_NOW = new Date(2026, 11, 5, 12, 0, 0).getTime();
-const realDateNow = Date.now;
-
+// Freeze "today" at Saturday 2026-12-05, 12:00 local — fake timers mock
+// both Date.now() and new Date(), which the source code uses.
 beforeAll(() => {
-  Date.now = () => FAKE_NOW;
+  vi.useFakeTimers({ now: new Date(2026, 11, 5, 12, 0, 0) });
 });
 
 afterAll(() => {
-  Date.now = realDateNow;
+  vi.useRealTimers();
 });
 
 const SATURDAY = "2026-12-05";
@@ -412,7 +409,7 @@ describe("evaluateFilter — boolean combinations", () => {
       makeTask({ title: "past", due: { date: FRIDAY_BEFORE } }),
       makeTask({ title: "inRange", due: { date: "2026-12-08" } }),
       makeTask({ title: "tooFar", due: { date: "2026-12-12" } }),
-      makeTask({ title: "doneInRange", due: { date: "2026-12-08" }, completed_at: FAKE_NOW }),
+      makeTask({ title: "doneInRange", due: { date: "2026-12-08" }, completed_at: Date.now() }),
     ];
     expect(
       filterTasks("due >= today & due <= friday & !completed", engine, tasks).map((t) => t.title),
@@ -426,7 +423,7 @@ describe("evaluateFilter — boolean combinations", () => {
       makeTask({ title: "overdue", due: { date: FRIDAY_BEFORE } }),
       makeTask({ title: "today", due: { date: SATURDAY } }),
       makeTask({ title: "tomorrow", due: { date: SUNDAY } }),
-      makeTask({ title: "done", due: { date: SATURDAY }, completed_at: FAKE_NOW }),
+      makeTask({ title: "done", due: { date: SATURDAY }, completed_at: Date.now() }),
     ];
     expect(filterTasks("en retard | aujourd'hui", engine, tasks).map((t) => t.title)).toEqual(
       filterTasks("overdue | today", engine, tasks).map((t) => t.title),

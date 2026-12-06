@@ -15,6 +15,8 @@ export interface QuickAddResult {
   labels: string[];
   priority: number | null;
   due: DueDate | null;
+  /** Time of day (HH:MM) — applies to the due date. */
+  time: string | null;
 }
 
 export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult {
@@ -24,6 +26,7 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
     labels: [],
     priority: null,
     due: null,
+    time: null,
   };
 
   const parts: string[] = [];
@@ -98,9 +101,24 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
       }
     }
 
-    if (/^p[1-3]$/i.test(token)) {
+    if (/^p[1-4]$/i.test(token)) {
       result.priority = parseInt(token[1]);
       continue;
+    }
+
+    // Time of day: 14:00, 9h, 15h30 → applies to the due date.
+    // Either ":MM" or "h" with optional minutes ("9h", "9h30"); a bare
+    // number ("9") is not a time.
+    const hmMatch = token.match(/^(\d{1,2})(?::(\d{2})|h(\d{2})?)(?!\d)$/i);
+    if (hmMatch) {
+      const hh = parseInt(hmMatch[1]);
+      const mm = (hmMatch[2] ?? hmMatch[3]) !== undefined
+        ? parseInt(hmMatch[2] ?? hmMatch[3]!)
+        : 0;
+      if (hh < 24 && mm < 60) {
+        result.time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+        continue;
+      }
     }
 
     // DD/MM/YYYY
@@ -140,5 +158,8 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
   }
 
   result.title = parts.join(" ").replace(/\s+/g, " ").trim();
+  if (result.due && result.time) {
+    result.due.time = result.time;
+  }
   return result;
 }
