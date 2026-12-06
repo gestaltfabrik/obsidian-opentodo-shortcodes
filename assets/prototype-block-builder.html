@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prototype — Modale « OpenTodo : construire un bloc »</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --bg-modal: #ffffff;
+    --bg-input: #f2f2f2;
+    --bg-hover: #e8e8e8;
+    --text: #222222;
+    --text-muted: #8a8a8a;
+    --text-faint: #b8b8b8;
+    --accent: #7c4dff;
+    --accent-hover: #651fff;
+    --border: #d8d8d8;
+    --ot-p1: #c93d2a;
+    --ot-p2: #c97a1e;
+    --ot-p3: #2a6ee0;
+    --ot-p4: #757a8c;
+  }
+  body.theme-dark {
+    --bg: #1e1e1e;
+    --bg-modal: #1e1e1e;
+    --bg-input: #262626;
+    --bg-hover: #303030;
+    --text: #dadada;
+    --text-muted: #999999;
+    --text-faint: #666666;
+    --accent: #a78bfa;
+    --accent-hover: #bfa5fc;
+    --border: #3a3a3a;
+    --ot-p1: #e07868;
+    --ot-p2: #d4a048;
+    --ot-p3: #7da8e0;
+    --ot-p4: #8a8fa0;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 24px;
+    font-size: 14px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    min-height: 100vh;
+  }
+
+  .theme-toggle {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    z-index: 50;
+  }
+
+  /* Cadre page de démonstration */
+  .demo-frame {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    max-width: 620px;
+    width: 100%;
+    box-shadow: 0 8px 32px rgba(0,0,0,.12);
+    padding: 12px;
+  }
+  .demo-note {
+    padding: 16px 24px;
+    font-family: Georgia, serif;
+    font-size: 16px;
+    line-height: 1.6;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    margin: 8px;
+    min-height: 80px;
+  }
+  .demo-note .fake-h1 { font-weight: 700; font-size: 1.4em; }
+  .open-modal-link { color: var(--accent); cursor: pointer; }
+  .inserted-block {
+    margin-top: 12px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--accent);
+    background: var(--bg-input);
+    border-radius: 4px;
+    font-family: Menlo, monospace;
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: pre-wrap;
+  }
+
+  /* ── Modale ── */
+  .modal {
+    background: var(--bg-modal);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.25);
+    width: 560px;
+    max-width: 94vw;
+    overflow: hidden;
+    margin-top: 24px;
+    animation: modal-in .15s ease-out;
+  }
+  @keyframes modal-in {
+    from { transform: translateY(8px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+
+  .modal-title { font-size: 20px; font-weight: 700; padding: 18px 24px 0; }
+
+  .modal-content { padding: 12px 24px 16px; }
+
+  .section-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--text-muted);
+    margin: 14px 0 6px;
+    font-weight: 700;
+  }
+
+  .condition {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    flex-wrap: wrap;
+  }
+  .connector {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    min-width: 30px;
+    cursor: pointer;
+    padding: 5px 0;
+    text-align: center;
+    border-radius: 4px;
+    user-select: none;
+  }
+  .connector:hover { background: var(--bg-hover); color: var(--accent); }
+  .cond-select, .cond-input {
+    background: var(--bg-input);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 13px;
+    color: var(--text);
+    outline: none;
+  }
+  .cond-select { cursor: pointer; }
+  .cond-select:focus, .cond-input:focus { border-color: var(--accent); }
+  .cond-input { width: 140px; }
+  .cond-remove {
+    background: none;
+    border: none;
+    color: var(--text-faint);
+    cursor: pointer;
+    font-size: 15px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin-left: auto;
+  }
+  .cond-remove:hover { color: #ff5555; background: var(--bg-hover); }
+
+  .add-condition {
+    background: none;
+    border: 1px dashed var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 4px 12px;
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  .add-condition:hover { color: var(--accent); border-color: var(--accent); }
+
+  .options-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .opt:hover { background: var(--bg-hover); }
+  .opt.on { background: var(--accent); color: #fff; border-color: transparent; }
+  .opt select, .opt input[type="number"] {
+    background: transparent;
+    border: none;
+    font-size: 12px;
+    color: inherit;
+    cursor: pointer;
+    outline: none;
+  }
+  .opt input[type="number"] { width: 44px; cursor: text; }
+  .opt select option { color: var(--text); background: var(--bg-modal); }
+  .opt .mini-check { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+  .opt .mini-check input { accent-color: currentColor; }
+
+  .code-preview {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-family: Menlo, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    color: var(--text);
+    margin-top: 8px;
+  }
+  .code-preview .lang { color: var(--accent); font-weight: 700; }
+  .code-preview .kw { color: var(--ot-p2); }
+  .code-preview .opt-line { color: var(--text-muted); }
+  .copy-code-btn { margin-top: 6px; font-size: 12px; padding: 4px 12px; }
+
+  .task-preview {
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px;
+    max-height: 140px;
+    overflow-y: auto;
+  }
+  .preview-task {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    padding: 3px 4px;
+    border-radius: 4px;
+  }
+  .preview-task:hover { background: var(--bg-hover); }
+  .tp { font-weight: 700; }
+  .tp.p1 { color: var(--ot-p1); }
+  .tp.p2 { color: var(--ot-p2); }
+  .tp.p3 { color: var(--ot-p3); }
+  .tp.p4 { color: var(--ot-p4); }
+  .preview-task .meta { color: var(--text-muted); margin-left: auto; font-size: 11px; }
+
+  .modal-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 24px;
+    border-top: 1px solid var(--border);
+    gap: 8px;
+  }
+  .footer-info { font-size: 12px; color: var(--text-muted); }
+  .footer-actions { display: flex; gap: 8px; }
+  .btn {
+    border: none;
+    border-radius: 4px;
+    padding: 6px 16px;
+    font-size: 13px;
+    cursor: pointer;
+    background: var(--bg-input);
+    color: var(--text);
+  }
+  .btn:hover { background: var(--bg-hover); }
+  .btn.primary { background: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: var(--accent-hover); }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #2ecc71;
+    color: #fff;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.25);
+    opacity: 0;
+    transition: opacity .2s;
+    pointer-events: none;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <button class="theme-toggle" onclick="toggleTheme()">🌙 Thème sombre</button>
+
+  <div class="demo-frame">
+    <div class="demo-note">
+      <span class="fake-h1">Réunion équipe</span><br><br>
+      Notes et ordre du jour…<br>
+      <span class="open-modal-link" onclick="openModal()">▸ Palette de commandes → « OpenTodo : construire un bloc » (cliquez pour tester la modale)</span>
+    </div>
+  </div>
+
+  <div id="modal" class="modal" style="display: none;">
+    <div class="modal-title">Construire un bloc</div>
+
+    <div class="modal-content">
+      <div class="section-label">Filtre</div>
+      <div id="conditions"></div>
+      <button class="add-condition" onclick="addCondition()">+ Ajouter une condition</button>
+
+      <div class="section-label">Options du bloc</div>
+      <div class="options-row">
+        <div class="opt" id="opt-subtasks" onclick="toggleOpt('subtasks')">⟂ Sous-tâches</div>
+        <div class="opt" id="opt-sections" onclick="toggleOpt('sections')">▤ Sections</div>
+        <div class="opt" id="opt-showcompleted" onclick="toggleOpt('showCompleted')">✓ Terminées</div>
+        <div class="opt" id="opt-noinput" onclick="toggleOpt('noinput')">⃰ Sans saisie</div>
+        <div class="opt" id="opt-sort">
+          ↕ Tri
+          <select id="sort-select" onchange="setSort(this.value)">
+            <option value="">défaut</option>
+            <option value="priority">priorité</option>
+            <option value="due">échéance</option>
+            <option value="created">création</option>
+            <option value="title">titre</option>
+          </select>
+          <span class="mini-check"><input type="checkbox" id="sort-desc" onchange="setSortDesc(this.checked)"> desc</span>
+        </div>
+        <div class="opt" id="opt-limit">
+          # Limite <input type="number" min="1" id="limit-input" onchange="setLimit(this.value)">
+        </div>
+        <div class="opt" id="opt-more">
+          + Voir plus <input type="number" min="1" id="more-input" onchange="setMore(this.value)">
+        </div>
+      </div>
+
+      <div class="section-label">Aperçu du code</div>
+      <div class="code-preview" id="code-preview"></div>
+      <button class="btn copy-code-btn" onclick="copyBlock()">⧉ Copier le code</button>
+
+      <div class="section-label">Tâches correspondantes</div>
+      <div class="task-preview" id="task-preview"></div>
+    </div>
+
+    <div class="modal-footer">
+      <div class="footer-info" id="footer-info"></div>
+      <div class="footer-actions">
+        <button class="btn" onclick="closeModal()">Annuler</button>
+        <button class="btn primary" onclick="insertBlock()">Insérer</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Bloc inséré au curseur ✓</div>
+
+<script>
+  /* ── Données factices (simulent le sync store) ── */
+  const PROJECTS = ["Villa", "Travail", "Perso", "Bocan"];
+  const TASKS = [
+    { title: "Réserver l'expert", priority: 1, due: "2026-12-06", project: "Villa" },
+    { title: "Compte rendu réunion", priority: 2, due: "2026-12-06", project: "Travail" },
+    { title: "Déclarer la TVA", priority: 1, due: "2026-12-04", project: "Bocan" },
+    { title: "Acheter le guide", priority: 4, due: "2026-12-08", project: "Perso" },
+    { title: "Vérifier les fondations", priority: 3, due: "2026-12-10", project: "Villa" },
+    { title: "Payer le loyer", priority: 2, due: "2026-12-07", project: "Bocan" },
+    { title: "Préparer le courrier", priority: 3, due: "2026-12-12", project: "Perso" },
+    { title: "Envoyer les factures", priority: 2, due: "2026-12-05", project: "Travail" },
+    { title: "Renouveler le passeport", priority: 1, due: "2026-12-03", project: "Perso" },
+    { title: "Commander le mobilier", priority: 3, due: "2026-12-09", project: "Villa" },
+    { title: "Relire le budget", priority: 3, due: null, project: "Villa" },
+    { title: "Trier la cave", priority: 4, due: null, project: "Perso" },
+  ];
+  const TODAY = "2026-12-06";
+
+  /* ── État de la modale ── */
+  const state = {
+    conditions: [], // vide = toutes les tâches ouvertes, sans aucun filtre
+    connector: "and",
+    sort: "",
+    sortDesc: false,
+    limit: null,
+    more: null,
+    subtasks: false,
+    sections: false,
+    showCompleted: false,
+    noinput: false,
+  };
+
+  const DATE_VALUES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
+  const KEYWORD_VALUES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
+
+  const CONDITION_TYPES = [
+    { id: "due", label: "Échéance", kind: "date" },
+    { id: "deadline", label: "Date limite", kind: "date" },
+    { id: "created", label: "Créée le", kind: "date" },
+    { id: "project", label: "Projet", kind: "project" },
+    { id: "noproject", label: "Sans projet", kind: "flag" },
+    { id: "nolabels", label: "Sans étiquette", kind: "flag" },
+    { id: "label", label: "Étiquette", kind: "label" },
+    { id: "priority", label: "Priorité", kind: "priority" },
+    { id: "keyword", label: "Mot-clé", kind: "keyword" },
+    { id: "search", label: "Recherche", kind: "search" },
+    { id: "energy", label: "Énergie", kind: "energy" },
+    { id: "section", label: "Section", kind: "section" },
+  ];
+
+  function $(id) { return document.getElementById(id); }
+
+  /* ── Rendu des conditions ── */
+  function renderConditions() {
+    const host = $("conditions");
+    host.innerHTML = "";
+    state.conditions.forEach((cond, idx) => {
+      const row = document.createElement("div");
+      row.className = "condition";
+
+      if (idx > 0) {
+        const conn = document.createElement("div");
+        conn.className = "connector";
+        conn.textContent = state.connector === "and" ? "ET" : "OU";
+        conn.title = "Basculer ET / OU";
+        conn.onclick = () => {
+          state.connector = state.connector === "and" ? "or" : "and";
+          refresh();
+        };
+        row.appendChild(conn);
+      }
+
+      const typeSel = document.createElement("select");
+      typeSel.className = "cond-select";
+      CONDITION_TYPES.forEach((t) => {
+        const o = document.createElement("option");
+        o.value = t.id;
+        o.textContent = t.label;
+        if (t.id === cond.type) o.selected = true;
+        typeSel.appendChild(o);
+      });
+      typeSel.onchange = () => {
+        cond.type = typeSel.value;
+        cond.op = "=";
+        const t = CONDITION_TYPES.find((x) => x.id === cond.type);
+        cond.value = defaultValueFor(t.kind);
+        refresh();
+      };
+      row.appendChild(typeSel);
+
+      const t = CONDITION_TYPES.find((x) => x.id === cond.type);
+      if (t.kind === "flag") {
+        // Sans projet / Sans étiquette : pas de valeur, juste le drapeau
+      } else if (t.kind === "date") {
+        const opSel = document.createElement("select");
+        opSel.className = "cond-select";
+        ["=", "<", "<=", ">=", ">"].forEach((op) => {
+          const o = document.createElement("option");
+          o.textContent = op;
+          if (op === cond.op) o.selected = true;
+          opSel.appendChild(o);
+        });
+        opSel.onchange = () => { cond.op = opSel.value; refresh(); };
+        row.appendChild(opSel);
+
+        const valSel = document.createElement("select");
+        valSel.className = "cond-select";
+        DATE_VALUES.forEach((v) => {
+          const o = document.createElement("option");
+          o.textContent = v;
+          if (v === cond.value) o.selected = true;
+          valSel.appendChild(o);
+        });
+        valSel.onchange = () => { cond.value = valSel.value; refresh(); };
+        row.appendChild(valSel);
+      } else if (t.kind === "project") {
+        const valSel = document.createElement("select");
+        valSel.className = "cond-select";
+        PROJECTS.forEach((p) => {
+          const o = document.createElement("option");
+          o.textContent = "#" + p;
+          o.value = "#" + p;
+          if (o.value === cond.value) o.selected = true;
+          valSel.appendChild(o);
+        });
+        valSel.onchange = () => { cond.value = valSel.value; refresh(); };
+        row.appendChild(valSel);
+      } else if (t.kind === "label") {
+        const valInput = document.createElement("input");
+        valInput.className = "cond-input";
+        valInput.placeholder = "nom… (@ à l'écriture)";
+        valInput.value = cond.value ?? "";
+        valInput.oninput = () => { cond.value = valInput.value; refresh(); };
+        row.appendChild(valInput);
+      } else if (t.kind === "priority") {
+        const valSel = document.createElement("select");
+        valSel.className = "cond-select";
+        ["p1", "p2", "p3", "p4"].forEach((v) => {
+          const o = document.createElement("option");
+          o.textContent = v;
+          if (v === cond.value) o.selected = true;
+          valSel.appendChild(o);
+        });
+        valSel.onchange = () => { cond.value = valSel.value; refresh(); };
+        row.appendChild(valSel);
+      } else if (t.kind === "keyword") {
+        const valSel = document.createElement("select");
+        valSel.className = "cond-select";
+        KEYWORD_VALUES.forEach((v) => {
+          const o = document.createElement("option");
+          o.textContent = v;
+          o.value = v;
+          if (v === cond.value) o.selected = true;
+          valSel.appendChild(o);
+        });
+        valSel.onchange = () => { cond.value = valSel.value; refresh(); };
+        row.appendChild(valSel);
+      } else if (t.kind === "energy") {
+        const valSel = document.createElement("select");
+        valSel.className = "cond-select";
+        ["deep", "medium", "low"].forEach((v) => {
+          const o = document.createElement("option");
+          o.textContent = v;
+          if (v === cond.value) o.selected = true;
+          valSel.appendChild(o);
+        });
+        valSel.onchange = () => { cond.value = valSel.value; refresh(); };
+        row.appendChild(valSel);
+      } else {
+        // search / section : champ libre
+        const valInput = document.createElement("input");
+        valInput.className = "cond-input";
+        valInput.placeholder = t.kind === "search" ? "texte à chercher…" : "nom de section…";
+        valInput.value = cond.value ?? "";
+        valInput.oninput = () => { cond.value = valInput.value; refresh(); };
+        row.appendChild(valInput);
+      }
+
+      const rm = document.createElement("button");
+      rm.className = "cond-remove";
+      rm.textContent = "✕";
+      rm.title = "Supprimer cette condition";
+      rm.onclick = () => {
+        state.conditions.splice(idx, 1);
+        // Liste vide = toutes les tâches ouvertes : c'est un état valide
+        refresh();
+      };
+      row.appendChild(rm);
+
+      host.appendChild(row);
+    });
+  }
+
+  function defaultValueFor(kind) {
+    switch (kind) {
+      case "date": return "today";
+      case "project": return "#" + PROJECTS[0];
+      case "label": return "";
+      case "priority": return "p1";
+      case "keyword": return "overdue";
+      case "energy": return "deep";
+      default: return "";
+    }
+  }
+
+  /* ── Génération du code ── */
+  function buildFilterString() {
+    return state.conditions.map((cond) => {
+      const t = CONDITION_TYPES.find((x) => x.id === cond.type);
+      switch (t.kind) {
+        case "date": return `${cond.type} ${cond.op} ${cond.value}`;
+        case "project": return cond.value || "#Projet";
+        case "flag": return t.id === "noproject" ? "no project" : "no labels";
+        case "label": return cond.value ? "@" + cond.value : "@étiquette";
+        case "priority": return cond.value;
+        case "keyword": return cond.value;
+        case "search": return `search:${cond.value || "…"}`;
+        case "energy": return `energy:${cond.value}`;
+        case "section": return `section:${cond.value || "…"}`;
+      }
+    }).join(state.connector === "and" ? " & " : " | ");
+  }
+
+  function buildBlockCode() {
+    // Filtre vide = toutes les tâches ouvertes : la ligne est simplement
+    // omise (le plugin affiche alors tout, sans condition).
+    const filter = buildFilterString().trim();
+    const lines = filter ? [filter] : [];
+    if (state.sort) lines.push(`sort: ${state.sort}${state.sortDesc ? " desc" : ""}`);
+    if (state.limit) lines.push(`limit: ${state.limit}`);
+    if (state.more) lines.push(`more: ${state.more}`);
+    if (state.subtasks) lines.push("subtasks");
+    if (state.sections) lines.push("sections");
+    if (state.showCompleted) lines.push("show: completed");
+    if (state.noinput) lines.push("noinput");
+    if (lines.length === 0) lines.push("# toutes les tâches ouvertes");
+    return "```opentodo\n" + lines.join("\n") + "\n```";
+  }
+
+  /* ── Évaluation factice (simulation simple) ── */
+  function dateValue(v) {
+    switch (v) {
+      case "today": return TODAY;
+      case "tomorrow": return "2026-12-07";
+      case "yesterday": return "2026-12-05";
+      case "friday": return "2026-12-11";
+      case "this week": return "2026-12-12";
+      case "next week": return "2026-12-13";
+      case "next month": return "2027-01-06";
+      default: return TODAY;
+    }
+  }
+
+  function evaluate() {
+    let pool = TASKS.slice();
+    state.conditions.forEach((cond) => {
+      const t = CONDITION_TYPES.find((x) => x.id === cond.type);
+      if (t.kind === "flag") return; // pas d'effet sur la simulation (les factices ont toutes un projet)
+      let kept;
+      switch (t.kind) {
+        case "date":
+          kept = pool.filter((tk) => {
+            const d = tk.due || "";
+            const v = dateValue(cond.value);
+            if (cond.op === "=") return d === v;
+            if (cond.op === "<") return d && d < v;
+            if (cond.op === "<=") return d && d <= v;
+            if (cond.op === ">=") return d >= v;
+            if (cond.op === ">") return d > v;
+            return true;
+          });
+          break;
+        case "project":
+          kept = pool.filter((tk) => tk.project === cond.value.replace(/^#/, ""));
+          break;
+        case "priority":
+          kept = pool.filter((tk) => tk.priority === parseInt(cond.value[1]));
+          break;
+        case "keyword":
+          kept = pool.filter((tk) => {
+            if (cond.value === "overdue") return tk.due && tk.due < TODAY;
+            if (cond.value === "today") return tk.due === TODAY;
+            if (cond.value === "tomorrow") return tk.due === "2026-12-07";
+            if (cond.value === "someday") return !tk.due;
+            if (cond.value === "no date") return !tk.due;
+            return true; // autres mots-clés : simulés comme tous
+          });
+          break;
+        case "search":
+          kept = pool.filter((tk) => tk.title.toLowerCase().includes((cond.value || "").toLowerCase()));
+          break;
+        default:
+          kept = pool;
+      }
+      pool = state.connector === "and"
+        ? pool.filter((tk) => kept.includes(tk))
+        : Array.from(new Set(pool.concat(kept)));
+    });
+    // Tri
+    if (state.sort === "due") pool.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
+    else if (state.sort === "title") pool.sort((a, b) => a.title.localeCompare(b.title));
+    else if (state.sort === "created") pool.sort((a, b) => a.priority - b.priority); // simulé
+    else pool.sort((a, b) => a.priority - b.priority || (a.due || "9999").localeCompare(b.due || "9999"));
+    if (state.sortDesc) pool.reverse();
+    if (state.limit) pool = pool.slice(0, state.limit);
+    return pool;
+  }
+
+  /* ── Rafraîchissement global ── */
+  function refresh() {
+    renderConditions();
+    updateOptionChips();
+    updateSortInputs();
+
+    // Aperçu du code avec coloration légère
+    const code = buildBlockCode();
+    const lines = code.split("\n");
+    const html = lines.map((line) => {
+      if (line.startsWith("```opentodo")) return `<span class="lang">${line}</span>`;
+      if (line === "```") return `<span class="lang">${line}</span>`;
+      if (/^(sort|limit|more|subtasks|sections|show|noinput)/.test(line)) return `<span class="opt-line">${line}</span>`;
+      return line;
+    }).join("\n");
+    $("code-preview").innerHTML = html;
+
+    // Aperçu des tâches
+    const tasks = evaluate();
+    $("task-preview").innerHTML = tasks.map((tk) =>
+      `<div class="preview-task"><span class="tp p${tk.priority}">p${tk.priority}</span>` +
+      `<span>${tk.title}</span>` +
+      `<span class="meta">${tk.due ?? ""} · ${tk.project}</span></div>`
+    ).join("") || `<div style="color: var(--text-faint); padding: 8px; text-align: center;">Aucune tâche ne correspond</div>`;
+    $("footer-info").textContent = `${tasks.length} tâche${tasks.length > 1 ? "s" : ""} correspond${tasks.length > 1 ? "ent" : ""}`;
+  }
+
+  function updateOptionChips() {
+    $("opt-subtasks").classList.toggle("on", state.subtasks);
+    $("opt-sections").classList.toggle("on", state.sections);
+    $("opt-showcompleted").classList.toggle("on", state.showCompleted);
+    $("opt-noinput").classList.toggle("on", state.noinput);
+    $("opt-limit").classList.toggle("on", !!state.limit);
+    $("opt-more").classList.toggle("on", !!state.more);
+    $("opt-sort").classList.toggle("on", !!state.sort || state.sortDesc);
+  }
+
+  function updateSortInputs() {
+    $("sort-select").value = state.sort;
+    $("sort-desc").checked = state.sortDesc;
+    $("limit-input").value = state.limit ?? "";
+    $("more-input").value = state.more ?? "";
+  }
+
+  /* ── Préréglages ── (retirés : tout passe par « Ajouter une condition ») */
+
+  /* ── Options ── */
+  function toggleOpt(name) {
+    state[name] = !state[name];
+    refresh();
+  }
+  function setSort(v) { state.sort = v; refresh(); }
+  function setSortDesc(v) { state.sortDesc = v; refresh(); }
+  function setLimit(v) { state.limit = v ? parseInt(v) : null; refresh(); }
+  function setMore(v) { state.more = v ? parseInt(v) : null; refresh(); }
+
+  /* ── Modale ── */
+  function openModal() { $("modal").style.display = "block"; refresh(); }
+  function closeModal() { $("modal").style.display = "none"; }
+  function addCondition() {
+    state.conditions.push({ type: "keyword", op: "=", value: "overdue" });
+    refresh();
+  }
+  function insertBlock() {
+    const code = buildBlockCode();
+    $("toast").classList.add("show");
+    setTimeout(() => $("toast").classList.remove("show"), 1500);
+    closeModal();
+    const block = document.createElement("div");
+    block.className = "inserted-block";
+    block.textContent = code;
+    document.querySelector(".demo-note").appendChild(block);
+  }
+
+  function copyBlock() {
+    const code = buildBlockCode();
+    // Dans le vrai plugin : navigator.clipboard.writeText(code)
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code);
+      const toast = $("toast");
+      toast.textContent = "Code copié dans le presse-papiers ✓";
+      toast.classList.add("show");
+      setTimeout(() => { toast.classList.remove("show"); toast.textContent = "Bloc inséré au curseur ✓"; }, 1500);
+    }
+  }
+
+  function toggleTheme() {
+    document.body.classList.toggle("theme-dark");
+    document.querySelector(".theme-toggle").textContent =
+      document.body.classList.contains("theme-dark") ? "☀️ Thème clair" : "🌙 Thème sombre";
+  }
+
+  /* Exports pour les onclick inline */
+  window.openModal = openModal;
+  window.closeModal = closeModal;
+  window.addCondition = addCondition;
+  window.toggleOpt = toggleOpt;
+  window.setSort = setSort;
+  window.setSortDesc = setSortDesc;
+  window.setLimit = setLimit;
+  window.setMore = setMore;
+  window.insertBlock = insertBlock;
+  window.copyBlock = copyBlock;
+  window.toggleTheme = toggleTheme;
+
+  refresh();
+</script>
+</body>
+</html>

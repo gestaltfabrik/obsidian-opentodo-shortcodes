@@ -540,3 +540,219 @@ body.theme-dark {
   justify-content: flex-end;
   margin-top: 14px;
 }
+
+/* ── Block builder modal ── */
+
+.opentodo-builder h3 {
+  font-size: var(--font-ui-small);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin: 18px 0 8px;
+  font-weight: 600;
+}
+
+.opentodo-builder-condition {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.opentodo-builder-connector {
+  font-size: var(--font-ui-smaller);
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 30px;
+  text-align: center;
+  background: var(--background-modifier-hover);
+  border: none;
+  border-radius: 4px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.opentodo-builder-connector:hover {
+  color: var(--text-accent);
+}
+
+.opentodo-builder-select {
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  padding: 4px 8px;
+  outline: none;
+  cursor: pointer;
+}
+
+.opentodo-builder-select:focus {
+  border-color: var(--text-accent);
+}
+
+.opentodo-builder-input {
+  width: 140px;
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  padding: 4px 8px;
+  outline: none;
+}
+
+.opentodo-builder-input:focus {
+  border-color: var(--text-accent);
+}
+
+.opentodo-builder-remove {
+  background: none;
+  border: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  font-size: 15px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-left: auto;
+  box-shadow: none;
+}
+
+.opentodo-builder-remove:hover {
+  color: var(--text-error);
+  background: var(--background-modifier-hover);
+}
+
+.opentodo-builder-add {
+  background: none;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px 12px;
+  font-size: var(--font-ui-small);
+  box-shadow: none;
+}
+
+.opentodo-builder-add:hover {
+  color: var(--text-accent);
+  border-color: var(--text-accent);
+}
+
+.opentodo-builder-optrow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.opentodo-builder-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.opentodo-builder-opt:hover {
+  background: var(--background-modifier-hover);
+}
+
+.opentodo-builder-opt.is-on {
+  background: var(--text-accent);
+  color: var(--text-on-accent);
+  border-color: transparent;
+}
+
+.opentodo-builder-num {
+  width: 44px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: var(--font-ui-small);
+  outline: none;
+}
+
+.opentodo-builder-code {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.opentodo-builder-copy {
+  margin-top: 6px;
+  font-size: var(--font-ui-small);
+  padding: 4px 12px;
+}
+
+.opentodo-builder-tasks {
+  margin-top: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.opentodo-builder-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-ui-small);
+  padding: 3px 4px;
+  border-radius: 4px;
+}
+
+.opentodo-builder-task:hover {
+  background: var(--background-modifier-hover);
+}
+
+.opentodo-builder-prio {
+  font-weight: 700;
+}
+
+.opentodo-builder-meta {
+  color: var(--text-muted);
+  margin-left: auto;
+  font-size: var(--font-ui-smaller);
+}
+
+.opentodo-builder-empty,
+.opentodo-builder-more {
+  color: var(--text-faint);
+  padding: 8px 4px;
+  text-align: center;
+  font-size: var(--font-ui-small);
+}
+
+.opentodo-builder-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 14px;
+  gap: 8px;
+}
+
+.opentodo-builder-info {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.opentodo-builder-actions {
+  display: flex;
+  gap: 8px;
+}

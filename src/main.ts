@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS } from "./types";
 import { OpenTodoAPI } from "./api";
 import { SyncEngine } from "./sync";
 import { ShortcodeRenderer } from "./renderer";
+import { BlockBuilderModal } from "./blockbuilder";
 import { t, tf, setLocale } from "./i18n";
 
 export default class OpenTodoShortcodesPlugin extends Plugin {
@@ -54,8 +55,12 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       name: t("command.insert-block"),
       editorCheckCallback: (checking, editor) => {
         if (checking) return true;
-        const snippet = "```opentodo\ndue = today\n```\n";
-        editor.replaceSelection(snippet);
+        new BlockBuilderModal(
+          this.app,
+          this.sync,
+          (ed, code) => ed.replaceSelection(code + "\n"),
+          () => editor,
+        ).open();
       },
     });
 

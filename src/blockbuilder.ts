@@ -1,0 +1,465 @@
+import { Modal, App, Notice } from "obsidian";
+import type { Editor } from "obsidian";
+import { t, tf } from "./i18n";
+import type { SyncStore } from "./sync";
+import type { Task } from "./types";
+import { parseFilter } from "./filter/parser";
+import { evaluateFilter } from "./filter/evaluator";
+import type { FilterNode } from "./filter/parser";
+
+/** One filter condition row in the builder. */
+interface BuilderCondition {
+  /** Condition kind — drives the value control and code generation. */
+  type:
+    | "due" | "deadline" | "created"
+    | "project" | "noproject" | "nolabels"
+    | "label" | "priority" | "keyword"
+    | "search" | "energy" | "section";
+  /** Comparison operator, for date fields only. */
+  op: "=" | "<" | "<=" | ">=" | ">";
+  /** Raw value; interpretation depends on `type`. */
+  value: string;
+}
+
+/** Block options as edited in the builder. */
+interface BuilderOptions {
+  sort: "" | "priority" | "due" | "created" | "title";
+  sortDesc: boolean;
+  limit: number | null;
+  more: number | null;
+  subtasks: boolean;
+  sections: boolean;
+  showCompleted: boolean;
+  noinput: boolean;
+}
+
+const DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
+const KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
+
+/**
+ * Modal that lets users assemble an `opentodo` code block through UI
+ * controls instead of writing filter syntax by hand. Generates the block
+ * code live, shows matching tasks as a preview, and either inserts it at
+ * the cursor or copies it to the clipboard.
+ */
+export class BlockBuilderModal extends Modal {
+  private conditions: BuilderCondition[] = [];
+  private connector: "and" | "or" = "and";
+  private opts: BuilderOptions = {
+    sort: "",
+    sortDesc: false,
+    limit: null,
+    more: null,
+    subtasks: false,
+    sections: false,
+    showCompleted: false,
+    noinput: false,
+  };
+
+  constructor(
+    app: App,
+    private engine: SyncStore,
+    private onInsert: (editor: Editor, code: string) => void,
+    private activeEditor: () => Editor | null,
+  ) {
+    super(app);
+  }
+
+  onOpen() {
+    this.contentEl.addClass("opentodo-builder");
+    this.titleEl.setText(t("builder.title"));
+    this.renderAll();
+  }
+
+  /* ── Full re-render (state is small, no granularity needed) ── */
+
+  private renderAll() {
+    const el = this.contentEl;
+    el.empty();
+
+    /* Section: filter conditions */
+    el.createEl("h3", { text: t("builder.filter") });
+    const condHost = el.createDiv({ cls: "opentodo-builder-conditions" });
+    this.conditions.forEach((cond, idx) => {
+      condHost.appendChild(this.renderConditionRow(cond, idx));
+    });
+    condHost.createEl("button", {
+      cls: "opentodo-builder-add",
+      text: t("builder.add-condition"),
+    }).onclick = () => {
+      this.conditions.push({ type: "keyword", op: "=", value: "overdue" });
+      this.renderAll();
+    };
+
+    /* Section: block options */
+    el.createEl("h3", { text: t("builder.options") });
+    this.renderOptions(el);
+
+    /* Section: code preview */
+    el.createEl("h3", { text: t("builder.code-preview") });
+    const preview = el.createDiv({ cls: "opentodo-builder-code" });
+    preview.setText(this.buildCode());
+    const copyBtn = el.createEl("button", {
+      cls: "opentodo-builder-copy mod-cta",
+      text: t("builder.copy"),
+    });
+    copyBtn.onclick = async () => {
+      await navigator.clipboard.writeText(this.buildCode());
+      new Notice(t("builder.copied"));
+    };
+    el.appendChild(copyBtn);
+
+    /* Section: matching tasks */
+    el.createEl("h3", { text: t("builder.task-preview") });
+    const listEl = el.createDiv({ cls: "opentodo-builder-tasks" });
+    const tasks = this.matchingTasks();
+    if (tasks.length === 0) {
+      listEl.createDiv({ cls: "opentodo-builder-empty", text: t("builder.no-match") });
+    } else {
+      const max = 8;
+      tasks.slice(0, max).forEach((task) => {
+        const row = listEl.createDiv({ cls: "opentodo-builder-task" });
+        const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${task.priority ?? 4}` });
+        badge.style.color = `var(--ot-p${task.priority ?? 4})`;
+        row.createSpan({ text: task.title });
+        const meta = row.createSpan({ cls: "opentodo-builder-meta" });
+        const parts: string[] = [];
+        if (task.due) parts.push(task.due.date);
+        const proj = this.engine.getProjectName(task.project_id);
+        if (proj) parts.push(proj);
+        meta.setText(parts.join(" · "));
+      });
+      if (tasks.length > max) {
+        listEl.createDiv({
+          cls: "opentodo-builder-more",
+          text: tf("builder.match-count")(tasks.length),
+        });
+      }
+    }
+
+    /* Footer */
+    const footer = el.createDiv({ cls: "opentodo-builder-footer" });
+    const info = footer.createDiv({ cls: "opentodo-builder-info" });
+    info.setText(tf("builder.match-count")(tasks.length));
+    const actions = footer.createDiv({ cls: "opentodo-builder-actions" });
+    actions.createEl("button", { text: t("builder.cancel") }).onclick = () => this.close();
+    actions.createEl("button", {
+      cls: "mod-cta",
+      text: t("builder.insert"),
+    }).onclick = () => {
+      const editor = this.activeEditor();
+      if (!editor) return;
+      this.onInsert(editor, this.buildCode());
+      this.close();
+    };
+  }
+
+  /* ── One condition row ── */
+
+  private renderConditionRow(cond: BuilderCondition, idx: number): HTMLElement {
+    const row = createDiv({ cls: "opentodo-builder-condition" });
+
+    if (idx > 0) {
+      const conn = row.createEl("button", {
+        cls: "opentodo-builder-connector",
+        text: this.connector === "and" ? t("builder.and") : t("builder.or"),
+      });
+      conn.onclick = () => {
+        this.connector = this.connector === "and" ? "or" : "and";
+        this.renderAll();
+      };
+    }
+
+    const typeNames: Array<[BuilderCondition["type"], string]> = [
+      ["due", t("builder.type.due")],
+      ["deadline", t("builder.type.deadline")],
+      ["created", t("builder.type.created")],
+      ["project", t("builder.type.project")],
+      ["noproject", t("builder.type.noproject")],
+      ["nolabels", t("builder.type.nolabels")],
+      ["label", t("builder.type.label")],
+      ["priority", t("builder.type.priority")],
+      ["keyword", t("builder.type.keyword")],
+      ["search", t("builder.type.search")],
+      ["energy", t("builder.type.energy")],
+      ["section", t("builder.type.section")],
+    ];
+    createBuilderSelect(
+      row, typeNames.map(([id, label]) => ({ value: id, label })),
+      cond.type,
+      (v) => {
+        cond.type = v as BuilderCondition["type"];
+        cond.op = "=";
+        cond.value = defaultValueFor(cond.type, this.engine);
+        this.renderAll();
+      },
+    );
+
+    const isDate = cond.type === "due" || cond.type === "deadline" || cond.type === "created";
+    if (isDate) {
+      createBuilderSelect(
+        row,
+        ["=", "<", "<=", ">=", ">"].map((op) => ({ value: op, label: op })),
+        cond.op,
+        (v) => { cond.op = v as BuilderCondition["op"]; this.renderAll(); },
+      );
+      createBuilderSelect(
+        row,
+        DATE_VALUE_CHOICES.map((v) => ({ value: v, label: v })),
+        cond.value,
+        (v) => { cond.value = v; this.renderAll(); },
+      );
+    } else if (cond.type === "project") {
+      const projects = [...this.engine.projects.values()]
+        .filter((p) => !p.deleted_at && !p.archived)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      createBuilderSelect(
+        row,
+        projects.map((p) => ({ value: p.name, label: "#" + p.name })),
+        cond.value,
+        (v) => { cond.value = v; this.renderAll(); },
+      );
+    } else if (cond.type === "label") {
+      const labels = [...this.engine.labels.values()]
+        .filter((l) => !l.deleted_at)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      createBuilderSelect(
+        row,
+        labels.map((l) => ({ value: l.name, label: "@" + l.name })),
+        cond.value,
+        (v) => { cond.value = v; this.renderAll(); },
+      );
+    } else if (cond.type === "priority") {
+      createBuilderSelect(
+        row,
+        ["p1", "p2", "p3", "p4"].map((v) => ({ value: v, label: v })),
+        cond.value,
+        (v) => { cond.value = v; this.renderAll(); },
+      );
+    } else if (cond.type === "keyword") {
+      createBuilderSelect(
+        row,
+        KEYWORD_CHOICES.map((v) => ({ value: v, label: v })),
+        cond.value,
+        (v) => { cond.value = v; this.renderAll(); },
+      );
+    } else if (cond.type === "energy") {
+      createBuilderSelect(
+        row,
+        ["deep", "medium", "low"].map((v) => ({ value: v, label: v })),
+        cond.value,
+        (v) => { cond.value = v; this.renderAll(); },
+      );
+    } else if (cond.type === "search" || cond.type === "section") {
+      // Free-text input below
+    } else {
+      // noproject / nolabels: flag only, no value control
+    }
+
+    if (cond.type === "search" || cond.type === "section") {
+      const input = row.createEl("input", {
+        cls: "opentodo-builder-input",
+        type: "text",
+      });
+      input.placeholder = cond.type === "search"
+        ? t("builder.search-placeholder")
+        : t("builder.section-placeholder");
+      input.value = cond.value;
+      input.oninput = () => { cond.value = input.value; this.updatePreviewOnly(); };
+    }
+
+    const rm = row.createEl("button", { cls: "opentodo-builder-remove", text: "✕" });
+    rm.onclick = () => {
+      this.conditions.splice(idx, 1);
+      this.renderAll();
+    };
+
+    return row;
+  }
+
+  /* ── Block options ── */
+
+  private renderOptions(el: HTMLElement) {
+    const row = el.createDiv({ cls: "opentodo-builder-optrow" });
+
+    const mkToggle = (label: string, on: boolean, cb: (v: boolean) => void) => {
+      const b = row.createEl("button", {
+        cls: "opentodo-builder-opt" + (on ? " is-on" : ""),
+        text: label,
+      });
+      b.onclick = () => { cb(!on); };
+      return b;
+    };
+
+    mkToggle(t("builder.opt.subtasks"), this.opts.subtasks, (v) => { this.opts.subtasks = v; this.renderAll(); });
+    mkToggle(t("builder.opt.sections"), this.opts.sections, (v) => { this.opts.sections = v; this.renderAll(); });
+    mkToggle(t("builder.opt.show-completed"), this.opts.showCompleted, (v) => { this.opts.showCompleted = v; this.renderAll(); });
+    mkToggle(t("builder.opt.noinput"), this.opts.noinput, (v) => { this.opts.noinput = v; this.renderAll(); });
+
+    // Sort: dropdown + desc checkbox
+    const sortWrap = row.createDiv({ cls: "opentodo-builder-opt opentodo-builder-opt-select" });
+    sortWrap.createSpan({ text: t("builder.opt.sort") });
+    createBuilderSelect(
+      sortWrap,
+      [
+        { value: "", label: t("builder.opt.sort-default") },
+        { value: "priority", label: t("builder.opt.sort-priority") },
+        { value: "due", label: t("builder.opt.sort-due") },
+        { value: "created", label: t("builder.opt.sort-created") },
+        { value: "title", label: t("builder.opt.sort-title") },
+      ],
+      this.opts.sort,
+      (v) => { this.opts.sort = v as BuilderOptions["sort"]; this.renderAll(); },
+    );
+    const desc = sortWrap.createEl("input", { type: "checkbox" });
+    desc.checked = this.opts.sortDesc;
+    desc.onchange = () => { this.opts.sortDesc = desc.checked; this.renderAll(); };
+    sortWrap.createSpan({ text: " desc" });
+
+    // Limit
+    const limitWrap = row.createDiv({ cls: "opentodo-builder-opt" });
+    limitWrap.createSpan({ text: t("builder.opt.limit") });
+    const limitInput = limitWrap.createEl("input", {
+      type: "number",
+      cls: "opentodo-builder-num",
+    });
+    limitInput.min = "1";
+    limitInput.value = this.opts.limit ? String(this.opts.limit) : "";
+    limitInput.onchange = () => {
+      this.opts.limit = limitInput.value ? parseInt(limitInput.value, 10) : null;
+      this.renderAll();
+    };
+
+    // More
+    const moreWrap = row.createDiv({ cls: "opentodo-builder-opt" });
+    moreWrap.createSpan({ text: t("builder.opt.more") });
+    const moreInput = moreWrap.createEl("input", {
+      type: "number",
+      cls: "opentodo-builder-num",
+    });
+    moreInput.min = "1";
+    moreInput.value = this.opts.more ? String(this.opts.more) : "";
+    moreInput.onchange = () => {
+      this.opts.more = moreInput.value ? parseInt(moreInput.value, 10) : null;
+      this.renderAll();
+    };
+  }
+
+  /* ── Code generation ── */
+
+  private buildFilterString(): string {
+    return this.conditions.map((cond) => {
+      switch (cond.type) {
+        case "due":
+        case "deadline":
+        case "created":
+          return `${cond.type} ${cond.op} ${cond.value}`;
+        case "project":
+          return cond.value ? `#${quoteNameIfNeeded(cond.value)}` : "";
+        case "noproject": return "no project";
+        case "nolabels": return "no labels";
+        case "label":
+          return cond.value ? `@${quoteNameIfNeeded(cond.value)}` : "";
+        case "priority": return cond.value;
+        case "keyword": return cond.value;
+        case "search": return `search:${cond.value || "…"}`;
+        case "energy": return `energy:${cond.value}`;
+        case "section": return `section:${cond.value || "…"}`;
+      }
+    }).filter(Boolean).join(this.connector === "and" ? " & " : " | ");
+  }
+
+  buildCode(): string {
+    const filter = this.buildFilterString().trim();
+    const lines: string[] = filter ? [filter] : [];
+    if (this.opts.sort) lines.push(`sort: ${this.opts.sort}${this.opts.sortDesc ? " desc" : ""}`);
+    if (this.opts.limit) lines.push(`limit: ${this.opts.limit}`);
+    if (this.opts.more) lines.push(`more: ${this.opts.more}`);
+    if (this.opts.subtasks) lines.push("subtasks");
+    if (this.opts.sections) lines.push("sections");
+    if (this.opts.showCompleted) lines.push("show: completed");
+    if (this.opts.noinput) lines.push("noinput");
+    return "```opentodo\n" + lines.join("\n") + "\n```";
+  }
+
+  /* ── Matching tasks (real evaluation via the plugin's filter engine) ── */
+
+  private matchingTasks(): Task[] {
+    const filterStr = this.buildFilterString();
+    if (!filterStr.trim()) {
+      // No conditions: all open tasks (same as an empty block filter).
+      return [...this.engine.tasks.values()].filter(
+        (task) => !task.deleted_at && !task.completed_at,
+      );
+    }
+    try {
+      const node: FilterNode = parseFilter(filterStr);
+      return evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
+    } catch {
+      return [];
+    }
+  }
+
+  /** Text inputs trigger a full re-render when they lose focus, but
+   * keystroke-level updates only refresh the code preview (rebuilding
+   * the whole modal on every keypress would lose input focus). */
+  private updatePreviewOnly() {
+    const code = this.contentEl.querySelector(".opentodo-builder-code");
+    if (code) code.setText(this.buildCode());
+  }
+}
+
+/* ── Helpers ── */
+
+function defaultValueFor(type: BuilderCondition["type"], engine: SyncStore): string {
+  switch (type) {
+    case "due": case "deadline": case "created": return "today";
+    case "project": {
+      const p = [...engine.projects.values()]
+        .filter((x) => !x.deleted_at && !x.archived)
+        .sort((a, b) => a.name.localeCompare(b.name))[0];
+      return p?.name ?? "";
+    }
+    case "label": return "";
+    case "priority": return "p1";
+    case "keyword": return "overdue";
+    case "energy": return "deep";
+    default: return "";
+  }
+}
+
+/** Quote a project/label name in the generated code when it has spaces. */
+function quoteNameIfNeeded(name: string): string {
+  return /\s/.test(name) ? `"${name}"` : name;
+}
+
+/** Small helper: build a <select> with options, current value and onchange.
+ * If `current` matches no option (e.g. a project deleted since sync), the
+ * first option is selected AND `onChange` fires — keeping the UI and the
+ * generated code in sync instead of silently showing a wrong default. */
+function createBuilderSelect(
+  host: HTMLElement,
+  options: Array<{ value: string; label: string }>,
+  current: string,
+  onChange: (value: string) => void,
+): HTMLSelectElement {
+  const sel = host.createEl("select", { cls: "opentodo-builder-select" });
+  let matched = false;
+  for (const o of options) {
+    const opt = sel.createEl("option");
+    opt.value = o.value;
+    opt.textContent = o.label;
+    if (o.value === current) {
+      opt.selected = true;
+      matched = true;
+    }
+  }
+  if (!matched && options.length > 0) {
+    sel.value = options[0].value;
+    // Reflect the fallback into state on the next tick so the caller's
+    // condition object stays truthful.
+    window.setTimeout(() => onChange(options[0].value), 0);
+  }
+  sel.onchange = () => onChange(sel.value);
+  return sel;
+}
