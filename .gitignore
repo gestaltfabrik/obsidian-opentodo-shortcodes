@@ -4,3 +4,6 @@ node_modules/
 VERSIONING.md
 logs/
 skills/
+
+# Local-only reference (external API docs)
+docs/
