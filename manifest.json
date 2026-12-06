@@ -1,7 +1,7 @@
 {
   "id": "opentodo-shortcodes",
   "name": "OpenTodo Shortcodes",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "minAppVersion": "1.13.2",
   "description": "Display and manage OpenTodo tasks inline using filter queries in code blocks.",
   "author": "Andrei Bocan",
