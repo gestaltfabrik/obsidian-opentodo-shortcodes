@@ -1,0 +1,8 @@
+/**
+ * Minimal runtime stub for the "obsidian" package, aliased in vitest.config.ts.
+ * The real package ships types only (obsidian.d.ts, no JS entry), so any
+ * runtime import — e.g. `moment` in src/i18n — fails to resolve under Vite.
+ */
+export const moment = {
+  locale: () => "en",
+};

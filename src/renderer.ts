@@ -1,4 +1,4 @@
-import { MarkdownRenderChild, setIcon, Notice, Menu } from "obsidian";
+import { MarkdownRenderChild, setIcon, Notice, Menu, moment } from "obsidian";
 import type { Task, DueDate } from "./types";
 import type { SyncEngine } from "./sync";
 import { parseBlockOptions, type SortMode } from "./blockoptions";
@@ -35,7 +35,7 @@ function formatDueLabel(dateStr: string): string {
   const tomorrowStr = addDays(today, 1);
   const yesterdayStr = addDays(today, -1);
 
-  const lang = navigator.language ?? "fr-FR";
+  const lang = moment.locale() || "fr-FR";
 
   if (dateStr === today) {
     return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");

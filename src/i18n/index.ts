@@ -1,3 +1,4 @@
+import { moment } from "obsidian";
 import { strings as frStrings, templates as frTemplates } from "./fr";
 import { strings as enStrings, templates as enTemplates } from "./en";
 import { strings as deStrings, templates as deTemplates } from "./de";
@@ -35,9 +36,9 @@ const locales: Record<string, Locale> = {
 
 let loc: Locale = locales.en;
 
-/** Interface language from the browser/Obsidian webview locale. */
+/** Interface language from Obsidian's own locale setting. */
 function detectLang(): string {
-  return navigator.language.slice(0, 2);
+  return moment.locale().slice(0, 2);
 }
 
 export function setLocale() {

@@ -263,29 +263,35 @@ class OpenTodoSettingsTab extends PluginSettingTab {
   getSettingDefinitions(): SettingDefinitionItem[] {
     const connected = this.plugin.api.configured && this.plugin.settings.connectedUser;
 
-    const definitions: SettingDefinitionItem[] = [
-      {
-        name: t("settings.server-url"),
-        desc: t("settings.server-url-desc"),
-        control: {
-          type: "text",
-          key: "serverUrl",
-          placeholder: "todo.example.com",
-          defaultValue: "",
+    // Connection fields are omitted entirely (not `visible: () => false`)
+    // when connected: hidden rows stay in the DOM and shift the first
+    // visible row off :first-child, which makes Obsidian draw a divider
+    // right under the card title.
+    const definitions: SettingDefinitionItem[] = [];
+
+    if (!connected) {
+      definitions.push(
+        {
+          name: t("settings.server-url"),
+          desc: t("settings.server-url-desc"),
+          control: {
+            type: "text",
+            key: "serverUrl",
+            placeholder: "todo.example.com",
+            defaultValue: "",
+          },
         },
-        visible: () => !connected,
-      },
-      {
-        name: t("settings.api-token"),
-        desc: t("settings.api-token-desc"),
-        control: {
-          type: "secret",
-          key: "apiToken",
-          defaultValue: "",
+        {
+          name: t("settings.api-token"),
+          desc: t("settings.api-token-desc"),
+          control: {
+            type: "secret",
+            key: "apiToken",
+            defaultValue: "",
+          },
         },
-        visible: () => !connected,
-      },
-    ];
+      );
+    }
 
     if (connected) {
       const serverUrl = this.plugin.serverBaseUrl();
@@ -306,14 +312,7 @@ class OpenTodoSettingsTab extends PluginSettingTab {
                 this.update();
               }),
           );
-        },
-      });
-      // Credits rendered inside the row's control area
-      definitions.push({
-        name: "OpenTodo Shortcodes",
-        searchable: false,
-        render: (setting) => {
-          this.displayCredits(setting.controlEl);
+          this.scheduleCredits();
         },
       });
     } else {
@@ -326,19 +325,39 @@ class OpenTodoSettingsTab extends PluginSettingTab {
               await this.connect();
             }),
           );
-        },
-      });
-      // Credits rendered inside the row's control area
-      definitions.push({
-        name: "OpenTodo Shortcodes",
-        searchable: false,
-        render: (setting) => {
-          this.displayCredits(setting.controlEl);
+          this.scheduleCredits();
         },
       });
     }
 
     return definitions;
+  }
+
+  /**
+   * Credits live outside the framework-built settings card, at the bottom
+   * of the tab page (like other plugins' credits). The declarative
+   * framework wipes containerEl during its render pass, so appending must
+   * wait until after that pass — hence the deferred timeout. Any previous
+   * credits block is removed first (update() can re-render several times
+   * in a row), and the pending callback is dropped when the tab closes.
+   */
+  private creditsHandle: number | null = null;
+
+  private scheduleCredits(): void {
+    if (this.creditsHandle !== null) return;
+    this.creditsHandle = window.setTimeout(() => {
+      this.creditsHandle = null;
+      this.containerEl.querySelectorAll(".opentodo-credits")
+        .forEach((el) => el.remove());
+      this.displayCredits(this.containerEl);
+    }, 0);
+  }
+
+  override hide(): void {
+    if (this.creditsHandle !== null) {
+      window.clearTimeout(this.creditsHandle);
+      this.creditsHandle = null;
+    }
   }
 
   /** Wire the declarative controls to plugin.settings (framework contract). */
@@ -385,8 +404,8 @@ class OpenTodoSettingsTab extends PluginSettingTab {
 
   /** Credits: plugin info + support links, rendered into the given element. */
   private displayCredits(host: HTMLElement) {
-    host.createDiv({ cls: "opentodo-credits-sep" });
-
+    // No separator: the framework's settings card already ends with its
+    // own bottom border, which separates the rows from the credits.
     const info = host.createDiv({ cls: "opentodo-credits" });
 
     const link = (href: string, text: string, external = true) => {
