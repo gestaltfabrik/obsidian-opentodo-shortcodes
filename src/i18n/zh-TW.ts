@@ -29,6 +29,7 @@ export const strings: typeof frStrings = {
   "settings.connect": "連線",
   "settings.connect-desc": "測試連線並開始同步",
   "settings.connect-btn": "連線",
+  "offline-create": "離線 — 無法建立任務。請重新連線後再試一次。",
   "cancel": "取消",
   "create": "建立",
   "subtask-of": "「{title}」的子任務",

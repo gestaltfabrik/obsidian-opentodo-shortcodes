@@ -29,6 +29,7 @@ export const strings: typeof frStrings = {
   "settings.connect": "Connection",
   "settings.connect-desc": "Test the connection and start syncing",
   "settings.connect-btn": "Connect",
+  "offline-create": "Offline — the task cannot be created. Reconnect and try again.",
   "cancel": "Cancel",
   "create": "Create",
   "subtask-of": "Subtask of \"{title}\"",

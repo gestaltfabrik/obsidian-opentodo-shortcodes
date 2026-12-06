@@ -29,6 +29,7 @@ export const strings: typeof frStrings = {
   "settings.connect": "Conectare",
   "settings.connect-desc": "Testează conexiunea și pornește sincronizarea",
   "settings.connect-btn": "Conectează",
+  "offline-create": "Fără conexiune — sarcina nu poate fi creată. Reconectați-vă și încercați din nou.",
   "cancel": "Anulare",
   "create": "Creare",
   "subtask-of": "Subsarcină a „{title}”",

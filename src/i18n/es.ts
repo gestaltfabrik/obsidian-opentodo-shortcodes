@@ -29,6 +29,7 @@ export const strings: typeof frStrings = {
   "settings.connect": "Conexión",
   "settings.connect-desc": "Probar la conexión e iniciar la sincronización",
   "settings.connect-btn": "Conectar",
+  "offline-create": "Sin conexión — no se puede crear la tarea. Reconecta e inténtalo de nuevo.",
   "cancel": "Cancelar",
   "create": "Crear",
   "subtask-of": "Subtarea de \"{title}\"",

@@ -194,7 +194,13 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       return task;
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      new Notice(tf("create-failed")(msg));
+      // Network-level failures (offline, DNS, timeout) get a dedicated,
+      // clearer message than the raw browser error string.
+      if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
+        new Notice(t("offline-create"));
+      } else {
+        new Notice(tf("create-failed")(msg));
+      }
       return null;
     }
   }

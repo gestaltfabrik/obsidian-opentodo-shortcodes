@@ -29,6 +29,7 @@ export const strings: typeof frStrings = {
   "settings.connect": "Bağlantı",
   "settings.connect-desc": "Bağlantıyı test et ve senkronizasyonu başlat",
   "settings.connect-btn": "Bağlan",
+  "offline-create": "Çevrimdışı — görev oluşturulamıyor. Yeniden bağlanın ve tekrar deneyin.",
   "cancel": "İptal",
   "create": "Oluştur",
   "subtask-of": "\"{title}\" alt görevi",

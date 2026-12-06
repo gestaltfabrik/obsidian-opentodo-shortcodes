@@ -29,6 +29,7 @@ export const strings: typeof frStrings = {
   "settings.connect": "Подключение",
   "settings.connect-desc": "Проверить подключение и запустить синхронизацию",
   "settings.connect-btn": "Подключить",
+  "offline-create": "Нет сети — задача не может быть создана. Восстановите соединение и повторите попытку.",
   "cancel": "Отмена",
   "create": "Создать",
   "subtask-of": "Подзадача для «{title}»",

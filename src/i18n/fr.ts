@@ -27,6 +27,7 @@ export const strings = {
   "settings.connect": "Connexion",
   "settings.connect-desc": "Tester la connexion et lancer la synchronisation",
   "settings.connect-btn": "Connecter",
+  "offline-create": "Hors ligne — impossible de créer la tâche. Reconnectez-vous et réessayez.",
   "cancel": "Annuler",
   "create": "Créer",
   "subtask-of": "Sous-tâche de « {title} »",

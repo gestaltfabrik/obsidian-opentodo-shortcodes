@@ -29,6 +29,7 @@ export const strings: typeof frStrings = {
   "settings.connect": "接続",
   "settings.connect-desc": "接続をテストして同期を開始する",
   "settings.connect-btn": "接続する",
+  "offline-create": "オフライン — タスクを作成できません。接続を回復して再試行してください。",
   "cancel": "キャンセル",
   "create": "作成",
   "subtask-of": "「{title}」のサブタスク",

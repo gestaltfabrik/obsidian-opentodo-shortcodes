@@ -788,6 +788,7 @@ var strings = {
   "settings.connect": "Connexion",
   "settings.connect-desc": "Tester la connexion et lancer la synchronisation",
   "settings.connect-btn": "Connecter",
+  "offline-create": "Hors ligne \u2014 impossible de cr\xE9er la t\xE2che. Reconnectez-vous et r\xE9essayez.",
   "cancel": "Annuler",
   "create": "Cr\xE9er",
   "subtask-of": "Sous-t\xE2che de \xAB {title} \xBB",
@@ -867,6 +868,7 @@ var strings2 = {
   "settings.connect": "Connection",
   "settings.connect-desc": "Test the connection and start syncing",
   "settings.connect-btn": "Connect",
+  "offline-create": "Offline \u2014 the task cannot be created. Reconnect and try again.",
   "cancel": "Cancel",
   "create": "Create",
   "subtask-of": 'Subtask of "{title}"',
@@ -945,6 +947,7 @@ var strings3 = {
   "settings.connect": "Verbindung",
   "settings.connect-desc": "Verbindung testen und Synchronisierung starten",
   "settings.connect-btn": "Verbinden",
+  "offline-create": "Offline \u2014 die Aufgabe kann nicht erstellt werden. Verbindung wiederherstellen und erneut versuchen.",
   "cancel": "Abbrechen",
   "create": "Erstellen",
   "subtask-of": 'Teilaufgabe von "{title}"',
@@ -1023,6 +1026,7 @@ var strings4 = {
   "settings.connect": "Conexi\xF3n",
   "settings.connect-desc": "Probar la conexi\xF3n e iniciar la sincronizaci\xF3n",
   "settings.connect-btn": "Conectar",
+  "offline-create": "Sin conexi\xF3n \u2014 no se puede crear la tarea. Reconecta e int\xE9ntalo de nuevo.",
   "cancel": "Cancelar",
   "create": "Crear",
   "subtask-of": 'Subtarea de "{title}"',
@@ -1101,6 +1105,7 @@ var strings5 = {
   "settings.connect": "Connessione",
   "settings.connect-desc": "Testare la connessione e avviare la sincronizzazione",
   "settings.connect-btn": "Connetti",
+  "offline-create": "Offline \u2014 impossibile creare l'attivit\xE0. Riconnettiti e riprova.",
   "cancel": "Annulla",
   "create": "Crea",
   "subtask-of": 'Sottocomito di "{title}"',
@@ -1179,6 +1184,7 @@ var strings6 = {
   "settings.connect": "Verbinding",
   "settings.connect-desc": "Verbinding testen en synchronisatie starten",
   "settings.connect-btn": "Verbinden",
+  "offline-create": "Offline \u2014 de taak kan niet worden aangemaakt. Maak opnieuw verbinding en probeer het opnieuw.",
   "cancel": "Annuleren",
   "create": "Aanmaken",
   "subtask-of": 'Subtaak van "{title}"',
@@ -1257,6 +1263,7 @@ var strings7 = {
   "settings.connect": "Po\u0142\u0105czenie",
   "settings.connect-desc": "Przetestuj po\u0142\u0105czenie i rozpocznij synchronizacj\u0119",
   "settings.connect-btn": "Po\u0142\u0105cz",
+  "offline-create": "Offline \u2014 nie mo\u017Cna utworzy\u0107 zadania. Po\u0142\u0105cz si\u0119 ponownie i spr\xF3buj jeszcze raz.",
   "cancel": "Anuluj",
   "create": "Utw\xF3rz",
   "subtask-of": 'Podzadanie dla "{title}"',
@@ -1335,6 +1342,7 @@ var strings8 = {
   "settings.connect": "Conex\xE3o",
   "settings.connect-desc": "Testar a conex\xE3o e iniciar a sincroniza\xE7\xE3o",
   "settings.connect-btn": "Conectar",
+  "offline-create": "Sem conex\xE3o \u2014 n\xE3o \xE9 poss\xEDvel criar a tarefa. Reconecte e tente novamente.",
   "cancel": "Cancelar",
   "create": "Criar",
   "subtask-of": 'Subtarefa de "{title}"',
@@ -1413,6 +1421,7 @@ var strings9 = {
   "settings.connect": "Ba\u011Flant\u0131",
   "settings.connect-desc": "Ba\u011Flant\u0131y\u0131 test et ve senkronizasyonu ba\u015Flat",
   "settings.connect-btn": "Ba\u011Flan",
+  "offline-create": "\xC7evrimd\u0131\u015F\u0131 \u2014 g\xF6rev olu\u015Fturulam\u0131yor. Yeniden ba\u011Flan\u0131n ve tekrar deneyin.",
   "cancel": "\u0130ptal",
   "create": "Olu\u015Ftur",
   "subtask-of": '"{title}" alt g\xF6revi',
@@ -1491,6 +1500,7 @@ var strings10 = {
   "settings.connect": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435",
   "settings.connect-desc": "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044E",
   "settings.connect-btn": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
+  "offline-create": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 \u2014 \u0437\u0430\u0434\u0430\u0447\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u0431\u044B\u0442\u044C \u0441\u043E\u0437\u0434\u0430\u043D\u0430. \u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
   "cancel": "\u041E\u0442\u043C\u0435\u043D\u0430",
   "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
   "subtask-of": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0434\u043B\u044F \xAB{title}\xBB",
@@ -1578,6 +1588,7 @@ var strings11 = {
   "settings.connect": "Conectare",
   "settings.connect-desc": "Testeaz\u0103 conexiunea \u0219i porne\u0219te sincronizarea",
   "settings.connect-btn": "Conecteaz\u0103",
+  "offline-create": "F\u0103r\u0103 conexiune \u2014 sarcina nu poate fi creat\u0103. Reconecta\u021Bi-v\u0103 \u0219i \xEEncerca\u021Bi din nou.",
   "cancel": "Anulare",
   "create": "Creare",
   "subtask-of": "Subsarcin\u0103 a \u201E{title}\u201D",
@@ -1662,6 +1673,7 @@ var strings12 = {
   "settings.connect": "\u63A5\u7D9A",
   "settings.connect-desc": "\u63A5\u7D9A\u3092\u30C6\u30B9\u30C8\u3057\u3066\u540C\u671F\u3092\u958B\u59CB\u3059\u308B",
   "settings.connect-btn": "\u63A5\u7D9A\u3059\u308B",
+  "offline-create": "\u30AA\u30D5\u30E9\u30A4\u30F3 \u2014 \u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3002\u63A5\u7D9A\u3092\u56DE\u5FA9\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
   "create": "\u4F5C\u6210",
   "subtask-of": "\u300C{title}\u300D\u306E\u30B5\u30D6\u30BF\u30B9\u30AF",
@@ -1740,6 +1752,7 @@ var strings13 = {
   "settings.connect": "\u9023\u7DDA",
   "settings.connect-desc": "\u6E2C\u8A66\u9023\u7DDA\u4E26\u958B\u59CB\u540C\u6B65",
   "settings.connect-btn": "\u9023\u7DDA",
+  "offline-create": "\u96E2\u7DDA \u2014 \u7121\u6CD5\u5EFA\u7ACB\u4EFB\u52D9\u3002\u8ACB\u91CD\u65B0\u9023\u7DDA\u5F8C\u518D\u8A66\u4E00\u6B21\u3002",
   "cancel": "\u53D6\u6D88",
   "create": "\u5EFA\u7ACB",
   "subtask-of": "\u300C{title}\u300D\u7684\u5B50\u4EFB\u52D9",
@@ -3113,7 +3126,7 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
       toggle.catch((e) => {
         const msg = e instanceof Error ? e.message : String(e);
-        new import_obsidian2.Notice(tf("update-failed")(msg));
+        this.noticeForError(msg, tf("update-failed")(msg));
         checkBtn.removeAttribute("disabled");
       });
     });
@@ -3270,7 +3283,7 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
               new import_obsidian2.Notice(t("task-deleted"));
             } catch (e) {
               const msg = e instanceof Error ? e.message : String(e);
-              new import_obsidian2.Notice(tf("update-failed")(msg));
+              this.noticeForError(msg, tf("update-failed")(msg));
             }
           })
         );
@@ -3283,13 +3296,24 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     );
     menu.showAtMouseEvent(evt);
   }
+  /**
+   * Network-level failures (offline, DNS, timeout) get a dedicated,
+   * clearer message than the raw browser error string.
+   */
+  noticeForError(msg, fallback) {
+    if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
+      new import_obsidian2.Notice(t("offline-create"));
+    } else {
+      new import_obsidian2.Notice(fallback);
+    }
+  }
   /** PATCH wrapper with error notice. */
   async updateTaskSafe(id, patch) {
     try {
       await this.engine.pushUpdateTask(id, patch);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian2.Notice(tf("update-failed")(msg));
+      this.noticeForError(msg, tf("update-failed")(msg));
     }
   }
   /** Inline title edit: replaces the row with an input, Enter saves. */
@@ -3375,7 +3399,7 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
         close();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        new import_obsidian2.Notice(tf("create-failed")(msg));
+        this.noticeForError(msg, tf("create-failed")(msg));
         okBtn.removeAttribute("disabled");
       }
     };
@@ -3581,7 +3605,11 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
       return task;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian3.Notice(tf("create-failed")(msg));
+      if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
+        new import_obsidian3.Notice(t("offline-create"));
+      } else {
+        new import_obsidian3.Notice(tf("create-failed")(msg));
+      }
       return null;
     }
   }
