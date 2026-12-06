@@ -7,8 +7,10 @@ export function evaluateFilter(
   filter: FilterNode,
   tasks: Task[],
   engine: SyncStore,
+  opts?: { /** Force-include completed tasks (block option `show: completed`). */
+    includeCompleted?: boolean },
 ): Task[] {
-  const includeCompleted = filterMentionsCompleted(filter);
+  const includeCompleted = opts?.includeCompleted === true || filterMentionsCompleted(filter);
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
     if (!includeCompleted && task.completed_at) return false;

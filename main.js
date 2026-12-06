@@ -30,12 +30,12 @@ var DEFAULT_SETTINGS = {
   apiToken: "",
   pollIntervalConnected: 3e5,
   pollIntervalDisconnected: 3e4,
-  defaultProjectId: null,
   connectedUser: null,
   connectedVersion: null,
   syncCursor: 0,
   syncGeneration: null,
-  deviceId: null
+  deviceId: null,
+  cache: null
 };
 
 // src/api.ts
@@ -163,6 +163,7 @@ var SyncEngine = class {
   syncDebounceTimer = null;
   syncInFlight = null;
   onSyncStateChange = null;
+  onCacheChange = null;
   /** Non-null when the initial load failed (server unreachable). */
   loadError = null;
   /**
@@ -178,8 +179,38 @@ var SyncEngine = class {
     this.cursor = opts.initialCursor ?? 0;
     this.generation = opts.initialGeneration ?? null;
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
+    this.onCacheChange = opts.onCacheChange ?? null;
     this.pollIntervalConnected = opts.pollIntervalConnected;
     this.pollIntervalDisconnected = opts.pollIntervalDisconnected;
+    if (opts.initialCache) this.hydrateCache(opts.initialCache);
+  }
+  /**
+   * Restore the maps from the persisted snapshot so blocks render instantly
+   * (and stay readable offline) before/without the network fetch.
+   */
+  hydrateCache(cache) {
+    const fill = (map, list) => {
+      for (const item of list) {
+        if (!map.has(item.id)) map.set(item.id, item);
+      }
+    };
+    fill(this.tasks, cache.tasks ?? []);
+    fill(this.projects, cache.projects ?? []);
+    fill(this.labels, cache.labels ?? []);
+    fill(this.sections, cache.sections ?? []);
+  }
+  /** Build a snapshot of the current maps for persistence. */
+  snapshot() {
+    return {
+      savedAt: Date.now(),
+      tasks: [...this.tasks.values()],
+      projects: [...this.projects.values()],
+      labels: [...this.labels.values()],
+      sections: [...this.sections.values()]
+    };
+  }
+  notifyCacheChange() {
+    this.onCacheChange?.();
   }
   addListener(cb) {
     this.listeners.add(cb);
@@ -246,6 +277,7 @@ var SyncEngine = class {
     for (const l of labels) this.labels.set(l.id, l);
     this.sections.clear();
     for (const s of sections) this.sections.set(s.id, s);
+    this.notifyCacheChange();
     try {
       const resp = await this.api.sync({
         device: this.deviceId,
@@ -342,6 +374,7 @@ var SyncEngine = class {
             hasMore = next.hasMore;
           }
           this.persistSyncState();
+          this.notifyCacheChange();
           this.notifyListeners();
         } else {
           this.cursor = resp.cursor;
@@ -470,6 +503,7 @@ var SyncEngine = class {
   async pushCreateTask(task) {
     const created = await this.api.createTask(task);
     this.tasks.set(created.id, created);
+    this.notifyCacheChange();
     this.notifyListeners();
     return created;
   }
@@ -479,6 +513,7 @@ var SyncEngine = class {
     const now = Date.now();
     await this.api.updateTask(id, { completed_at: now });
     task.completed_at = now;
+    this.notifyCacheChange();
     this.notifyListeners();
   }
   async pushReopenTask(id) {
@@ -486,16 +521,19 @@ var SyncEngine = class {
     if (!task) return;
     await this.api.updateTask(id, { completed_at: null });
     task.completed_at = null;
+    this.notifyCacheChange();
     this.notifyListeners();
   }
   async pushUpdateTask(id, patch) {
     const updated = await this.api.updateTask(id, patch);
     this.tasks.set(updated.id, updated);
+    this.notifyCacheChange();
     this.notifyListeners();
   }
   async pushDeleteTask(id) {
     await this.api.deleteTask(id);
     this.tasks.delete(id);
+    this.notifyCacheChange();
     this.notifyListeners();
   }
   async pushCreateSubtask(parentId, title, defaults) {
@@ -505,6 +543,7 @@ var SyncEngine = class {
     if (defaults.due) payload.due = defaults.due;
     const created = await this.api.createTask(payload);
     this.tasks.set(created.id, created);
+    this.notifyCacheChange();
     this.notifyListeners();
     return created;
   }
@@ -545,6 +584,73 @@ var SyncEngine = class {
 
 // src/renderer.ts
 var import_obsidian2 = require("obsidian");
+
+// src/blockoptions.ts
+function parseBlockOptions(source) {
+  const lines = source.split("\n");
+  let sortMode = null;
+  let sortDesc = false;
+  let limit = null;
+  let more = null;
+  let subtasks = false;
+  let sections = false;
+  let showCompleted = false;
+  let noinput = false;
+  const filterLines = [];
+  for (const line of lines) {
+    const trimmed = line.trim().toLowerCase();
+    if (trimmed === "subtasks") {
+      subtasks = true;
+      continue;
+    }
+    if (trimmed === "sections") {
+      sections = true;
+      continue;
+    }
+    if (trimmed === "noinput") {
+      noinput = true;
+      continue;
+    }
+    const showMatch = line.trim().match(/^show:\s*(.+)$/i);
+    if (showMatch) {
+      if (showMatch[1].trim().toLowerCase() === "completed") showCompleted = true;
+      continue;
+    }
+    const sortMatch = line.trim().match(/^sort:\s*(.+)$/i);
+    if (sortMatch) {
+      const val = sortMatch[1].trim().toLowerCase();
+      if (val.endsWith(" desc")) {
+        sortDesc = true;
+        sortMode = val.slice(0, -5).trim();
+      } else {
+        sortMode = val;
+      }
+      continue;
+    }
+    const limitMatch = line.trim().match(/^limit:\s*(\d+)$/i);
+    if (limitMatch) {
+      limit = parseInt(limitMatch[1]);
+      continue;
+    }
+    const moreMatch = line.trim().match(/^more:\s*(\d+)$/i);
+    if (moreMatch) {
+      more = parseInt(moreMatch[1]);
+      continue;
+    }
+    filterLines.push(line);
+  }
+  return {
+    filterSource: filterLines.join("\n").trim(),
+    sortMode,
+    sortDesc,
+    limit,
+    more,
+    subtasks,
+    sections,
+    showCompleted,
+    noinput
+  };
+}
 
 // src/dates.ts
 function localDateStr(d) {
@@ -675,15 +781,20 @@ var strings = {
   "settings.disconnect": "D\xE9connexion",
   "settings.disconnect-desc": "Le jeton, les projets et \xE9tiquettes en cache seront supprim\xE9s de cet appareil.",
   "settings.disconnect-btn": "D\xE9connecter",
-  "settings.default-project": "Projet par d\xE9faut",
-  "settings.default-project-desc": "Projet pour les t\xE2ches cr\xE9\xE9es sans filtre de projet (vide = Inbox)",
   "settings.server-url": "Adresse du serveur",
   "settings.server-url-desc": "Votre serveur OpenTodo (ex. todo.example.com)",
   "settings.api-token": "Jeton API",
   "settings.api-token-desc": "Jeton d'acc\xE8s complet depuis R\xE9glages \u2192 Int\xE9grations \u2192 Jetons API",
   "settings.connect": "Connexion",
   "settings.connect-desc": "Tester la connexion et lancer la synchronisation",
-  "settings.connect-btn": "Connecter"
+  "settings.connect-btn": "Connecter",
+  "cancel": "Annuler",
+  "create": "Cr\xE9er",
+  "subtask-of": "Sous-t\xE2che de \xAB {title} \xBB",
+  "subtask-placeholder": "Titre\u2026 (@\xE9tiquette p1 demain accept\xE9s)",
+  "command.refresh": "OpenTodo : rafra\xEEchir",
+  "command.insert-block": "OpenTodo : ins\xE9rer un bloc",
+  "command.not-configured": "OpenTodo Shortcodes : non connect\xE9 \u2014 r\xE9glages du plugin"
 };
 var templates = {
   "show-more": (n) => `Voir plus (${n})`,
@@ -711,7 +822,19 @@ var templates = {
   "sync-failed": (msg) => `OpenTodo Shortcodes : \xE9chec de connexion \u2014 ${msg}`,
   "load-error": (msg) => `Impossible de charger les t\xE2ches : ${msg}`,
   "connected": (version) => `Connect\xE9 \xE0 OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connect\xE9 \xE0 ${url} en tant que ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Connect\xE9 \xE0 ${url} en tant que ${user} \xB7 OpenTodo ${version}`,
+  // Credits: sentences split into segments so links sit on the text itself
+  "credits.made-by": () => " par ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Signaler un bug",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "Demander une nouvelle fonctionnalit\xE9",
+    after: ""
+  })
 };
 
 // src/i18n/en.ts
@@ -737,15 +860,20 @@ var strings2 = {
   "settings.disconnect": "Disconnect",
   "settings.disconnect-desc": "The token, cached projects and labels will be removed from this device.",
   "settings.disconnect-btn": "Disconnect",
-  "settings.default-project": "Default project",
-  "settings.default-project-desc": "Project for tasks created without a project filter (empty = Inbox)",
   "settings.server-url": "Server address",
   "settings.server-url-desc": "Your OpenTodo server (e.g. todo.example.com)",
   "settings.api-token": "API token",
   "settings.api-token-desc": "Full-access token from Settings \u2192 Integrations \u2192 API tokens",
   "settings.connect": "Connection",
   "settings.connect-desc": "Test the connection and start syncing",
-  "settings.connect-btn": "Connect"
+  "settings.connect-btn": "Connect",
+  "cancel": "Cancel",
+  "create": "Create",
+  "subtask-of": 'Subtask of "{title}"',
+  "subtask-placeholder": "Title\u2026 (@label p1 tomorrow accepted)",
+  "command.refresh": "OpenTodo: refresh",
+  "command.insert-block": "OpenTodo: insert a block",
+  "command.not-configured": "OpenTodo Shortcodes: not connected \u2014 plugin settings"
 };
 var templates2 = {
   "show-more": (n) => `Show more (${n})`,
@@ -773,7 +901,18 @@ var templates2 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: connection failed \u2014 ${msg}`,
   "load-error": (msg) => `Could not load tasks: ${msg}`,
   "connected": (version) => `Connected to OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connected to ${url} as ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Connected to ${url} as ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " by ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Report a bug",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "request a new feature",
+    after: ""
+  })
 };
 
 // src/i18n/de.ts
@@ -799,15 +938,20 @@ var strings3 = {
   "settings.disconnect": "Trennen",
   "settings.disconnect-desc": "Das Token, zwischengespeicherte Projekte und Labels werden von diesem Ger\xE4t entfernt.",
   "settings.disconnect-btn": "Trennen",
-  "settings.default-project": "Standardprojekt",
-  "settings.default-project-desc": "Projekt f\xFCr Aufgaben ohne Projektfilter (leer = Inbox)",
   "settings.server-url": "Serveradresse",
   "settings.server-url-desc": "Ihr OpenTodo-Server (z.\xA0B. todo.example.com)",
   "settings.api-token": "API-Token",
   "settings.api-token-desc": "Vollzugriffs-Token aus Einstellungen \u2192 Integrationen \u2192 API-Token",
   "settings.connect": "Verbindung",
   "settings.connect-desc": "Verbindung testen und Synchronisierung starten",
-  "settings.connect-btn": "Verbinden"
+  "settings.connect-btn": "Verbinden",
+  "cancel": "Abbrechen",
+  "create": "Erstellen",
+  "subtask-of": 'Teilaufgabe von "{title}"',
+  "subtask-placeholder": "Titel\u2026 (@label p1 morgen m\xF6glich)",
+  "command.refresh": "OpenTodo: aktualisieren",
+  "command.insert-block": "OpenTodo: Block einf\xFCgen",
+  "command.not-configured": "OpenTodo Shortcodes: nicht verbunden \u2014 Plugin-Einstellungen"
 };
 var templates3 = {
   "show-more": (n) => `Mehr anzeigen (${n})`,
@@ -835,7 +979,18 @@ var templates3 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: Verbindung fehlgeschlagen \u2014 ${msg}`,
   "load-error": (msg) => `Aufgaben konnten nicht geladen werden: ${msg}`,
   "connected": (version) => `Verbunden mit OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Verbunden mit ${url} als ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Verbunden mit ${url} als ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " von ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Fehler melden",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "neue Funktion vorschlagen",
+    after: ""
+  })
 };
 
 // src/i18n/es.ts
@@ -861,15 +1016,20 @@ var strings4 = {
   "settings.disconnect": "Desconectar",
   "settings.disconnect-desc": "El token, los proyectos y etiquetas en cach\xE9 se eliminar\xE1n de este dispositivo.",
   "settings.disconnect-btn": "Desconectar",
-  "settings.default-project": "Proyecto predeterminado",
-  "settings.default-project-desc": "Proyecto para tareas creadas sin filtro de proyecto (vac\xEDo = Inbox)",
   "settings.server-url": "Direcci\xF3n del servidor",
   "settings.server-url-desc": "Tu servidor OpenTodo (ej. todo.example.com)",
   "settings.api-token": "Token API",
   "settings.api-token-desc": "Token de acceso completo desde Ajustes \u2192 Integraciones \u2192 Tokens API",
   "settings.connect": "Conexi\xF3n",
   "settings.connect-desc": "Probar la conexi\xF3n e iniciar la sincronizaci\xF3n",
-  "settings.connect-btn": "Conectar"
+  "settings.connect-btn": "Conectar",
+  "cancel": "Cancelar",
+  "create": "Crear",
+  "subtask-of": 'Subtarea de "{title}"',
+  "subtask-placeholder": "T\xEDtulo\u2026 (@etiqueta p1 ma\xF1ana aceptados)",
+  "command.refresh": "OpenTodo: actualizar",
+  "command.insert-block": "OpenTodo: insertar un bloque",
+  "command.not-configured": "OpenTodo Shortcodes: sin conexi\xF3n \u2014 ajustes del plugin"
 };
 var templates4 = {
   "show-more": (n) => `Ver m\xE1s (${n})`,
@@ -897,7 +1057,18 @@ var templates4 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: error de conexi\xF3n \u2014 ${msg}`,
   "load-error": (msg) => `No se pudieron cargar las tareas: ${msg}`,
   "connected": (version) => `Conectado a OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " por ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Informar de un error",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "solicitar una nueva funci\xF3n",
+    after: ""
+  })
 };
 
 // src/i18n/it.ts
@@ -923,15 +1094,20 @@ var strings5 = {
   "settings.disconnect": "Disconnetti",
   "settings.disconnect-desc": "Il token, i progetti e le etichette nella cache verranno rimossi da questo dispositivo.",
   "settings.disconnect-btn": "Disconnetti",
-  "settings.default-project": "Progetto predefinito",
-  "settings.default-project-desc": "Progetto per le attivit\xE0 create senza filtro di progetto (vuoto = Inbox)",
   "settings.server-url": "Indirizzo del server",
   "settings.server-url-desc": "Il tuo server OpenTodo (es. todo.example.com)",
   "settings.api-token": "Token API",
   "settings.api-token-desc": "Token di accesso completo da Impostazioni \u2192 Integrazioni \u2192 Token API",
   "settings.connect": "Connessione",
   "settings.connect-desc": "Testare la connessione e avviare la sincronizzazione",
-  "settings.connect-btn": "Connetti"
+  "settings.connect-btn": "Connetti",
+  "cancel": "Annulla",
+  "create": "Crea",
+  "subtask-of": 'Sottocomito di "{title}"',
+  "subtask-placeholder": "Titolo\u2026 (@etichetta p1 domani accettati)",
+  "command.refresh": "OpenTodo: aggiorna",
+  "command.insert-block": "OpenTodo: inserisci un blocco",
+  "command.not-configured": "OpenTodo Shortcodes: non connesso \u2014 impostazioni del plugin"
 };
 var templates5 = {
   "show-more": (n) => `Mostra di pi\xF9 (${n})`,
@@ -959,7 +1135,18 @@ var templates5 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: connessione fallita \u2014 ${msg}`,
   "load-error": (msg) => `Impossibile caricare le attivit\xE0: ${msg}`,
   "connected": (version) => `Connesso a OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connesso a ${url} come ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Connesso a ${url} come ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " di ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Segnala un bug",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "richiedi una nuova funzione",
+    after: ""
+  })
 };
 
 // src/i18n/nl.ts
@@ -985,15 +1172,20 @@ var strings6 = {
   "settings.disconnect": "Verbinding verbreken",
   "settings.disconnect-desc": "Het token, projecten en labels in de cache worden van dit apparaat verwijderd.",
   "settings.disconnect-btn": "Verbreken",
-  "settings.default-project": "Standaardproject",
-  "settings.default-project-desc": "Project voor taken zonder projectfilter (leeg = Inbox)",
   "settings.server-url": "Serveradres",
   "settings.server-url-desc": "Uw OpenTodo-server (bijv. todo.example.com)",
   "settings.api-token": "API-token",
   "settings.api-token-desc": "Volledige-toegangstoken uit Instellingen \u2192 Integraties \u2192 API-tokens",
   "settings.connect": "Verbinding",
   "settings.connect-desc": "Verbinding testen en synchronisatie starten",
-  "settings.connect-btn": "Verbinden"
+  "settings.connect-btn": "Verbinden",
+  "cancel": "Annuleren",
+  "create": "Aanmaken",
+  "subtask-of": 'Subtaak van "{title}"',
+  "subtask-placeholder": "Titel\u2026 (@label p1 morgen toegestaan)",
+  "command.refresh": "OpenTodo: vernieuwen",
+  "command.insert-block": "OpenTodo: blok invoegen",
+  "command.not-configured": "OpenTodo Shortcodes: niet verbonden \u2014 plug-in instellingen"
 };
 var templates6 = {
   "show-more": (n) => `Meer tonen (${n})`,
@@ -1021,7 +1213,18 @@ var templates6 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: verbinding mislukt \u2014 ${msg}`,
   "load-error": (msg) => `Kon taken niet laden: ${msg}`,
   "connected": (version) => `Verbonden met OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Verbonden met ${url} als ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Verbonden met ${url} als ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " door ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Meld een bug",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "vraag een nieuwe functie aan",
+    after: ""
+  })
 };
 
 // src/i18n/pl.ts
@@ -1047,15 +1250,20 @@ var strings7 = {
   "settings.disconnect": "Roz\u0142\u0105cz",
   "settings.disconnect-desc": "Token, zapisane projekty i etykiety zostan\u0105 usuni\u0119te z tego urz\u0105dzenia.",
   "settings.disconnect-btn": "Roz\u0142\u0105cz",
-  "settings.default-project": "Domy\u015Blny projekt",
-  "settings.default-project-desc": "Projekt dla zada\u0144 tworzonych bez filtra projektu (puste = Inbox)",
   "settings.server-url": "Adres serwera",
   "settings.server-url-desc": "Tw\xF3j serwer OpenTodo (np. todo.example.com)",
   "settings.api-token": "Token API",
   "settings.api-token-desc": "Token pe\u0142nego dost\u0119pu z Ustawienia \u2192 Integracje \u2192 Tokeny API",
   "settings.connect": "Po\u0142\u0105czenie",
   "settings.connect-desc": "Przetestuj po\u0142\u0105czenie i rozpocznij synchronizacj\u0119",
-  "settings.connect-btn": "Po\u0142\u0105cz"
+  "settings.connect-btn": "Po\u0142\u0105cz",
+  "cancel": "Anuluj",
+  "create": "Utw\xF3rz",
+  "subtask-of": 'Podzadanie dla "{title}"',
+  "subtask-placeholder": "Tytu\u0142\u2026 (@etykieta p1 jutro dozwolone)",
+  "command.refresh": "OpenTodo: od\u015Bwie\u017C",
+  "command.insert-block": "OpenTodo: wstaw blok",
+  "command.not-configured": "OpenTodo Shortcodes: nie po\u0142\u0105czono \u2014 ustawienia wtyczki"
 };
 var templates7 = {
   "show-more": (n) => `Poka\u017C wi\u0119cej (${n})`,
@@ -1083,7 +1291,18 @@ var templates7 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: po\u0142\u0105czenie nie powiod\u0142o si\u0119 \u2014 ${msg}`,
   "load-error": (msg) => `Nie uda\u0142o si\u0119 za\u0142adowa\u0107 zada\u0144: ${msg}`,
   "connected": (version) => `Po\u0142\u0105czono z OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Po\u0142\u0105czono z ${url} jako ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Po\u0142\u0105czono z ${url} jako ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " autorstwa ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Zg\u0142o\u015B b\u0142\u0105d",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "zasugeruj now\u0105 funkcj\u0119",
+    after: ""
+  })
 };
 
 // src/i18n/pt.ts
@@ -1109,15 +1328,20 @@ var strings8 = {
   "settings.disconnect": "Desconectar",
   "settings.disconnect-desc": "O token, projetos e etiquetas em cache ser\xE3o removidos deste dispositivo.",
   "settings.disconnect-btn": "Desconectar",
-  "settings.default-project": "Projeto padr\xE3o",
-  "settings.default-project-desc": "Projeto para tarefas criadas sem filtro de projeto (vazio = Inbox)",
   "settings.server-url": "Endere\xE7o do servidor",
   "settings.server-url-desc": "Seu servidor OpenTodo (ex. todo.example.com)",
   "settings.api-token": "Token API",
   "settings.api-token-desc": "Token de acesso completo em Configura\xE7\xF5es \u2192 Integra\xE7\xF5es \u2192 Tokens API",
   "settings.connect": "Conex\xE3o",
   "settings.connect-desc": "Testar a conex\xE3o e iniciar a sincroniza\xE7\xE3o",
-  "settings.connect-btn": "Conectar"
+  "settings.connect-btn": "Conectar",
+  "cancel": "Cancelar",
+  "create": "Criar",
+  "subtask-of": 'Subtarefa de "{title}"',
+  "subtask-placeholder": "T\xEDtulo\u2026 (@etiqueta p1 amanh\xE3 aceites)",
+  "command.refresh": "OpenTodo: atualizar",
+  "command.insert-block": "OpenTodo: inserir um bloco",
+  "command.not-configured": "OpenTodo Shortcodes: n\xE3o conectado \u2014 configura\xE7\xF5es do plugin"
 };
 var templates8 = {
   "show-more": (n) => `Ver mais (${n})`,
@@ -1145,7 +1369,18 @@ var templates8 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: falha na conex\xE3o \u2014 ${msg}`,
   "load-error": (msg) => `N\xE3o foi poss\xEDvel carregar as tarefas: ${msg}`,
   "connected": (version) => `Conectado ao OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " por ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Relatar um erro",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "solicitar uma nova fun\xE7\xE3o",
+    after: ""
+  })
 };
 
 // src/i18n/tr.ts
@@ -1171,15 +1406,20 @@ var strings9 = {
   "settings.disconnect": "Ba\u011Flant\u0131y\u0131 kes",
   "settings.disconnect-desc": "Token, \xF6nbelle\u011Fe al\u0131nm\u0131\u015F projeler ve etiketler bu cihazdan kald\u0131r\u0131lacak.",
   "settings.disconnect-btn": "Ba\u011Flant\u0131y\u0131 kes",
-  "settings.default-project": "Varsay\u0131lan proje",
-  "settings.default-project-desc": "Proje filtresi olmadan olu\u015Fturulan g\xF6revler i\xE7in proje (bo\u015F = Inbox)",
   "settings.server-url": "Sunucu adresi",
   "settings.server-url-desc": "OpenTodo sunucunuz (\xF6r. todo.example.com)",
   "settings.api-token": "API anahtar\u0131",
   "settings.api-token-desc": "Ayarlar \u2192 Entegrasyonlar \u2192 API anahtarlar\u0131'ndan tam eri\u015Fim anahtar\u0131",
   "settings.connect": "Ba\u011Flant\u0131",
   "settings.connect-desc": "Ba\u011Flant\u0131y\u0131 test et ve senkronizasyonu ba\u015Flat",
-  "settings.connect-btn": "Ba\u011Flan"
+  "settings.connect-btn": "Ba\u011Flan",
+  "cancel": "\u0130ptal",
+  "create": "Olu\u015Ftur",
+  "subtask-of": '"{title}" alt g\xF6revi',
+  "subtask-placeholder": "Ba\u015Fl\u0131k\u2026 (@etiket p1 yar\u0131n kabul edilir)",
+  "command.refresh": "OpenTodo: yenile",
+  "command.insert-block": "OpenTodo: blok ekle",
+  "command.not-configured": "OpenTodo Shortcodes: ba\u011Fl\u0131 de\u011Fil \u2014 eklenti ayarlar\u0131"
 };
 var templates9 = {
   "show-more": (n) => `Daha fazla g\xF6ster (${n})`,
@@ -1207,7 +1447,18 @@ var templates9 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z \u2014 ${msg}`,
   "load-error": (msg) => `G\xF6revler y\xFCklenemedi: ${msg}`,
   "connected": (version) => `OpenTodo ${version} ile ba\u011Fland\u0131`,
-  "settings.connected-desc": (url, user, version) => `${url} adresine ${user} olarak ba\u011Fland\u0131 \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `${url} adresine ${user} olarak ba\u011Fland\u0131 \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " \u2014 ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Hata bildir",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "yeni \xF6zellik iste",
+    after: ""
+  })
 };
 
 // src/i18n/ru.ts
@@ -1233,15 +1484,20 @@ var strings10 = {
   "settings.disconnect": "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F",
   "settings.disconnect-desc": "\u0422\u043E\u043A\u0435\u043D, \u043A\u044D\u0448\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u044B \u0438 \u043C\u0435\u0442\u043A\u0438 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B \u0441 \u044D\u0442\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430.",
   "settings.disconnect-btn": "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
-  "settings.default-project": "\u041F\u0440\u043E\u0435\u043A\u0442 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
-  "settings.default-project-desc": "\u041F\u0440\u043E\u0435\u043A\u0442 \u0434\u043B\u044F \u0437\u0430\u0434\u0430\u0447, \u0441\u043E\u0437\u0434\u0430\u043D\u043D\u044B\u0445 \u0431\u0435\u0437 \u0444\u0438\u043B\u044C\u0442\u0440\u0430 \u043F\u0440\u043E\u0435\u043A\u0442\u0430 (\u043F\u0443\u0441\u0442\u043E = Inbox)",
   "settings.server-url": "\u0410\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430",
   "settings.server-url-desc": "\u0412\u0430\u0448 \u0441\u0435\u0440\u0432\u0435\u0440 OpenTodo (\u043D\u0430\u043F\u0440. todo.example.com)",
   "settings.api-token": "API-\u0442\u043E\u043A\u0435\u043D",
   "settings.api-token-desc": "\u0422\u043E\u043A\u0435\u043D \u043F\u043E\u043B\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430 \u0438\u0437 \u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u2192 \u0418\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0438\u0438 \u2192 API-\u0442\u043E\u043A\u0435\u043D\u044B",
   "settings.connect": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435",
   "settings.connect-desc": "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044E",
-  "settings.connect-btn": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C"
+  "settings.connect-btn": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
+  "cancel": "\u041E\u0442\u043C\u0435\u043D\u0430",
+  "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
+  "subtask-of": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0434\u043B\u044F \xAB{title}\xBB",
+  "subtask-placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u2026 (@\u043C\u0435\u0442\u043A\u0430 p1 \u0437\u0430\u0432\u0442\u0440\u0430 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044E\u0442\u0441\u044F)",
+  "command.refresh": "OpenTodo: \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
+  "command.insert-block": "OpenTodo: \u0432\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u0431\u043B\u043E\u043A",
+  "command.not-configured": "OpenTodo Shortcodes: \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u2014 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430"
 };
 var templates10 = {
   "show-more": (n) => `\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451 (${n})`,
@@ -1278,7 +1534,18 @@ var templates10 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u2014 ${msg}`,
   "load-error": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438: ${msg}`,
   "connected": (version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A ${url} \u043A\u0430\u043A ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A ${url} \u043A\u0430\u043A ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " \u2014 \u0430\u0432\u0442\u043E\u0440 ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "\u0421\u043E\u043E\u0431\u0449\u0438\u0442\u044C \u043E\u0431 \u043E\u0448\u0438\u0431\u043A\u0435",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "\u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0438\u0442\u044C \u043D\u043E\u0432\u0443\u044E \u0444\u0443\u043D\u043A\u0446\u0438\u044E",
+    after: ""
+  })
 };
 
 // src/i18n/ro.ts
@@ -1304,15 +1571,20 @@ var strings11 = {
   "settings.disconnect": "Deconectare",
   "settings.disconnect-desc": "Tokenul, proiectele \u0219i etichetele din cache vor fi \u0219terse de pe acest dispozitiv.",
   "settings.disconnect-btn": "Deconecteaz\u0103",
-  "settings.default-project": "Proiect implicit",
-  "settings.default-project-desc": "Proiect pentru sarcinile create f\u0103r\u0103 filtru de proiect (gol = Inbox)",
   "settings.server-url": "Adresa serverului",
   "settings.server-url-desc": "Serverul dumneavoastr\u0103 OpenTodo (ex. todo.example.com)",
   "settings.api-token": "Token API",
   "settings.api-token-desc": "Token de acces complet din Set\u0103ri \u2192 Integr\u0103ri \u2192 Tokenuri API",
   "settings.connect": "Conectare",
   "settings.connect-desc": "Testeaz\u0103 conexiunea \u0219i porne\u0219te sincronizarea",
-  "settings.connect-btn": "Conecteaz\u0103"
+  "settings.connect-btn": "Conecteaz\u0103",
+  "cancel": "Anulare",
+  "create": "Creare",
+  "subtask-of": "Subsarcin\u0103 a \u201E{title}\u201D",
+  "subtask-placeholder": "Titlu\u2026 (@etichet\u0103 p1 m\xE2ine acceptate)",
+  "command.refresh": "OpenTodo: re\xEEmprosp\u0103teaz\u0103",
+  "command.insert-block": "OpenTodo: insereaz\u0103 un bloc",
+  "command.not-configured": "OpenTodo Shortcodes: neconectat \u2014 set\u0103rile pluginului"
 };
 var templates11 = {
   "show-more": (n) => `Arat\u0103 mai multe (${n})`,
@@ -1346,7 +1618,18 @@ var templates11 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune e\u0219uat\u0103 \u2014 ${msg}`,
   "load-error": (msg) => `Nu s-au putut \xEEnc\u0103rca sarcinile: ${msg}`,
   "connected": (version) => `Conectat la OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectat la ${url} ca ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `Conectat la ${url} ca ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " de ",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "Raporteaz\u0103 o eroare",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "solicit\u0103 o nou\u0103 func\u021Bie",
+    after: ""
+  })
 };
 
 // src/i18n/ja.ts
@@ -1372,15 +1655,20 @@ var strings12 = {
   "settings.disconnect": "\u5207\u65AD",
   "settings.disconnect-desc": "\u30C8\u30FC\u30AF\u30F3\u3001\u30AD\u30E3\u30C3\u30B7\u30E5\u3055\u308C\u305F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3068\u30E9\u30D9\u30EB\u304C\u3053\u306E\u30C7\u30D0\u30A4\u30B9\u304B\u3089\u524A\u9664\u3055\u308C\u307E\u3059\u3002",
   "settings.disconnect-btn": "\u5207\u65AD\u3059\u308B",
-  "settings.default-project": "\u30C7\u30D5\u30A9\u30EB\u30C8\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8",
-  "settings.default-project-desc": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30D5\u30A3\u30EB\u30BF\u30FC\u306A\u3057\u3067\u4F5C\u6210\u3055\u308C\u305F\u30BF\u30B9\u30AF\u7528\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\uFF08\u7A7A = Inbox\uFF09",
   "settings.server-url": "\u30B5\u30FC\u30D0\u30FC\u30A2\u30C9\u30EC\u30B9",
   "settings.server-url-desc": "OpenTodo\u30B5\u30FC\u30D0\u30FC\uFF08\u4F8B\uFF1Atodo.example.com\uFF09",
   "settings.api-token": "API\u30C8\u30FC\u30AF\u30F3",
   "settings.api-token-desc": "\u8A2D\u5B9A \u2192 \u9023\u643A \u2192 API\u30C8\u30FC\u30AF\u30F3\u304B\u3089\u30D5\u30EB\u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3\u3092\u53D6\u5F97",
   "settings.connect": "\u63A5\u7D9A",
   "settings.connect-desc": "\u63A5\u7D9A\u3092\u30C6\u30B9\u30C8\u3057\u3066\u540C\u671F\u3092\u958B\u59CB\u3059\u308B",
-  "settings.connect-btn": "\u63A5\u7D9A\u3059\u308B"
+  "settings.connect-btn": "\u63A5\u7D9A\u3059\u308B",
+  "cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
+  "create": "\u4F5C\u6210",
+  "subtask-of": "\u300C{title}\u300D\u306E\u30B5\u30D6\u30BF\u30B9\u30AF",
+  "subtask-placeholder": "\u30BF\u30A4\u30C8\u30EB\u2026\uFF08@\u30E9\u30D9\u30EB p1 \u660E\u65E5 \u304C\u4F7F\u3048\u307E\u3059\uFF09",
+  "command.refresh": "OpenTodo: \u66F4\u65B0",
+  "command.insert-block": "OpenTodo: \u30D6\u30ED\u30C3\u30AF\u3092\u633F\u5165",
+  "command.not-configured": "OpenTodo Shortcodes: \u672A\u63A5\u7D9A \u2014 \u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u8A2D\u5B9A"
 };
 var templates12 = {
   "show-more": (n) => `\u3055\u3089\u306B\u8868\u793A\uFF08${n}\uFF09`,
@@ -1408,7 +1696,18 @@ var templates12 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F \u2014 ${msg}`,
   "load-error": (msg) => `\u30BF\u30B9\u30AF\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${msg}`,
   "connected": (version) => `OpenTodo ${version} \u306B\u63A5\u7D9A\u3057\u307E\u3057\u305F`,
-  "settings.connected-desc": (url, user, version) => `${url} \u306B ${user} \u3068\u3057\u3066\u63A5\u7D9A\u6E08\u307F \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `${url} \u306B ${user} \u3068\u3057\u3066\u63A5\u7D9A\u6E08\u307F \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " \u4F5C\u8005\uFF1A",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "\u30D0\u30B0\u3092\u5831\u544A",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "\u65B0\u6A5F\u80FD\u3092\u30EA\u30AF\u30A8\u30B9\u30C8",
+    after: ""
+  })
 };
 
 // src/i18n/zh-TW.ts
@@ -1434,15 +1733,20 @@ var strings13 = {
   "settings.disconnect": "\u4E2D\u65B7\u9023\u7DDA",
   "settings.disconnect-desc": "\u6B0A\u6756\u3001\u5FEB\u53D6\u7684\u5C08\u6848\u548C\u6A19\u7C64\u5C07\u5F9E\u6B64\u88DD\u7F6E\u4E2D\u79FB\u9664\u3002",
   "settings.disconnect-btn": "\u4E2D\u65B7\u9023\u7DDA",
-  "settings.default-project": "\u9810\u8A2D\u5C08\u6848",
-  "settings.default-project-desc": "\u672A\u6307\u5B9A\u5C08\u6848\u7BE9\u9078\u6642\u5EFA\u7ACB\u4EFB\u52D9\u6240\u7528\u7684\u5C08\u6848\uFF08\u7A7A\u767D = Inbox\uFF09",
   "settings.server-url": "\u4F3A\u670D\u5668\u4F4D\u5740",
   "settings.server-url-desc": "\u60A8\u7684 OpenTodo \u4F3A\u670D\u5668\uFF08\u4F8B\u5982 todo.example.com\uFF09",
   "settings.api-token": "API \u6B0A\u6756",
   "settings.api-token-desc": "\u5F9E\u8A2D\u5B9A \u2192 \u6574\u5408 \u2192 API \u6B0A\u6756\u53D6\u5F97\u5B8C\u6574\u5B58\u53D6\u6B0A\u6756",
   "settings.connect": "\u9023\u7DDA",
   "settings.connect-desc": "\u6E2C\u8A66\u9023\u7DDA\u4E26\u958B\u59CB\u540C\u6B65",
-  "settings.connect-btn": "\u9023\u7DDA"
+  "settings.connect-btn": "\u9023\u7DDA",
+  "cancel": "\u53D6\u6D88",
+  "create": "\u5EFA\u7ACB",
+  "subtask-of": "\u300C{title}\u300D\u7684\u5B50\u4EFB\u52D9",
+  "subtask-placeholder": "\u6A19\u984C\u2026\uFF08\u53EF\u7528 @\u6A19\u7C64 p1 \u660E\u5929\uFF09",
+  "command.refresh": "OpenTodo\uFF1A\u91CD\u65B0\u6574\u7406",
+  "command.insert-block": "OpenTodo\uFF1A\u63D2\u5165\u5340\u584A",
+  "command.not-configured": "OpenTodo Shortcodes\uFF1A\u672A\u9023\u7DDA \u2014 \u5916\u639B\u8A2D\u5B9A"
 };
 var templates13 = {
   "show-more": (n) => `\u986F\u793A\u66F4\u591A\uFF08${n}\uFF09`,
@@ -1470,7 +1774,18 @@ var templates13 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u9023\u7DDA\u5931\u6557 \u2014 ${msg}`,
   "load-error": (msg) => `\u7121\u6CD5\u8F09\u5165\u4EFB\u52D9\uFF1A${msg}`,
   "connected": (version) => `\u5DF2\u9023\u7DDA\u81F3 OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `\u5DF2\u9023\u7DDA\u81F3 ${url}\uFF0C\u4F7F\u7528\u8005 ${user} \xB7 OpenTodo ${version}`
+  "settings.connected-desc": (url, user, version) => `\u5DF2\u9023\u7DDA\u81F3 ${url}\uFF0C\u4F7F\u7528\u8005 ${user} \xB7 OpenTodo ${version}`,
+  "credits.made-by": () => " \u4F5C\u8005\uFF1A",
+  "credits.report-bug": () => ({
+    before: "",
+    linkText: "\u56DE\u5831\u932F\u8AA4",
+    after: " \xB7 "
+  }),
+  "credits.request-feature": () => ({
+    before: "",
+    linkText: "\u5EFA\u8B70\u65B0\u529F\u80FD",
+    after: ""
+  })
 };
 
 // src/i18n/index.ts
@@ -1922,8 +2237,8 @@ function readNumber(s) {
 }
 
 // src/filter/evaluator.ts
-function evaluateFilter(filter, tasks, engine) {
-  const includeCompleted = filterMentionsCompleted(filter);
+function evaluateFilter(filter, tasks, engine, opts) {
+  const includeCompleted = opts?.includeCompleted === true || filterMentionsCompleted(filter);
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
     if (!includeCompleted && task.completed_at) return false;
@@ -2298,7 +2613,8 @@ function parseQuickAdd(input, engine) {
     projectId: null,
     labels: [],
     priority: null,
-    due: null
+    due: null,
+    time: null
   };
   const parts = [];
   const today = /* @__PURE__ */ new Date();
@@ -2358,9 +2674,18 @@ function parseQuickAdd(input, engine) {
         continue;
       }
     }
-    if (/^p[1-3]$/i.test(token)) {
+    if (/^p[1-4]$/i.test(token)) {
       result.priority = parseInt(token[1]);
       continue;
+    }
+    const hmMatch = token.match(/^(\d{1,2})(?::(\d{2})|h(\d{2})?)(?!\d)$/i);
+    if (hmMatch) {
+      const hh = parseInt(hmMatch[1]);
+      const mm = (hmMatch[2] ?? hmMatch[3]) !== void 0 ? parseInt(hmMatch[2] ?? hmMatch[3]) : 0;
+      if (hh < 24 && mm < 60) {
+        result.time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+        continue;
+      }
     }
     const dmyMatch = token.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
     if (dmyMatch) {
@@ -2391,50 +2716,13 @@ function parseQuickAdd(input, engine) {
     parts.push(token);
   }
   result.title = parts.join(" ").replace(/\s+/g, " ").trim();
+  if (result.due && result.time) {
+    result.due.time = result.time;
+  }
   return result;
 }
 
 // src/renderer.ts
-function parseBlockOptions(source) {
-  const lines = source.split("\n");
-  let sortMode = null;
-  let limit = null;
-  let more = null;
-  let subtasks = false;
-  let sections = false;
-  const filterLines = [];
-  for (const line of lines) {
-    const trimmed = line.trim().toLowerCase();
-    if (trimmed === "subtasks") {
-      subtasks = true;
-      continue;
-    }
-    if (trimmed === "sections") {
-      sections = true;
-      continue;
-    }
-    const sortMatch = line.trim().match(/^sort:\s*(.+)$/i);
-    if (sortMatch) {
-      const val = sortMatch[1].trim().toLowerCase();
-      if (val === "priority" || val === "due" || val === "created" || val === "title") {
-        sortMode = val;
-      }
-      continue;
-    }
-    const limitMatch = line.trim().match(/^limit:\s*(\d+)$/i);
-    if (limitMatch) {
-      limit = parseInt(limitMatch[1]);
-      continue;
-    }
-    const moreMatch = line.trim().match(/^more:\s*(\d+)$/i);
-    if (moreMatch) {
-      more = parseInt(moreMatch[1]);
-      continue;
-    }
-    filterLines.push(line);
-  }
-  return { filterSource: filterLines.join("\n").trim(), sortMode, limit, more, subtasks, sections };
-}
 var PRIORITY_CSS_VARS = {
   1: "var(--ot-p1)",
   2: "var(--ot-p2)",
@@ -2488,10 +2776,13 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     try {
       const opts = parseBlockOptions(source);
       this.sortMode = opts.sortMode;
+      this.sortDesc = opts.sortDesc;
       this.limit = opts.limit;
       this.more = opts.more;
       this.showSubtasks = opts.subtasks;
       this.showSections = opts.sections;
+      this.showCompleted = opts.showCompleted;
+      this.noinput = opts.noinput;
       this.visibleCount = this.more ?? 0;
       this.filter = parseFilter(opts.filterSource);
     } catch (e) {
@@ -2502,10 +2793,13 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
   parseError = null;
   unsubscribe = null;
   sortMode = null;
+  sortDesc = false;
   limit = null;
   more = null;
   showSubtasks = false;
   showSections = false;
+  showCompleted = false;
+  noinput = false;
   visibleCount = 0;
   sectionVisibleCounts = /* @__PURE__ */ new Map();
   onload() {
@@ -2535,57 +2829,31 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     }
     if (!this.filter) return;
     if (!this.engine.loaded) {
-      if (this.engine.loadError) {
-        const errEl = el.createDiv({ cls: "opentodo-error" });
-        errEl.createSpan({ text: tf("load-error")(this.engine.loadError) });
-        const retryBtn = errEl.createEl("button", {
-          cls: "ot-more-btn ot-retry-btn",
-          text: t("retry")
-        });
-        retryBtn.addEventListener("click", async () => {
-          retryBtn.setAttribute("disabled", "true");
-          retryBtn.setText(t("loading"));
-          await this.engine.retry();
-        });
-      } else {
+      const hasHydratedData = this.engine.tasks.size > 0;
+      if (!hasHydratedData || this.engine.loadError) {
+        if (this.engine.loadError) {
+          const errEl = el.createDiv({ cls: "opentodo-error" });
+          errEl.createSpan({ text: tf("load-error")(this.engine.loadError) });
+          const retryBtn = errEl.createEl("button", {
+            cls: "ot-more-btn ot-retry-btn",
+            text: t("retry")
+          });
+          retryBtn.addEventListener("click", async () => {
+            retryBtn.setAttribute("disabled", "true");
+            retryBtn.setText(t("loading"));
+            await this.engine.retry();
+          });
+          if (hasHydratedData) {
+            this.renderTaskData(el);
+          }
+          return;
+        }
         el.createDiv({ cls: "ot-loading", text: t("loading") });
+        return;
       }
-      return;
     }
     const allTasks = Array.from(this.engine.tasks.values());
-    let matched = evaluateFilter(this.filter, allTasks, this.engine);
-    if (!filterMentionsSubtasks(this.filter)) {
-      matched = matched.filter((t2) => !t2.parent_id);
-    }
-    if (this.showSubtasks) {
-      const matchedIds = new Set(matched.map((t2) => t2.id));
-      const subtasks = allTasks.filter(
-        (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at
-      );
-      matched = [...matched, ...subtasks];
-    }
-    matched.sort((a, b) => {
-      if (a.completed_at && !b.completed_at) return 1;
-      if (!a.completed_at && b.completed_at) return -1;
-      switch (this.sortMode) {
-        case "due":
-          if (a.due && b.due) return a.due.date.localeCompare(b.due.date);
-          if (a.due && !b.due) return -1;
-          if (!a.due && b.due) return 1;
-          return 0;
-        case "created":
-          return a.created_at - b.created_at;
-        case "title":
-          return a.title.localeCompare(b.title);
-        case "priority":
-        default:
-          if ((a.priority ?? 4) !== (b.priority ?? 4)) return (a.priority ?? 4) - (b.priority ?? 4);
-          if (a.due && b.due) return a.due.date.localeCompare(b.due.date);
-          if (a.due && !b.due) return -1;
-          if (!a.due && b.due) return 1;
-          return 0;
-      }
-    });
+    const matched = this.filterTasks(allTasks);
     const header = el.createDiv({ cls: "ot-header" });
     const openCount = matched.filter((t2) => !t2.completed_at).length;
     const doneCount = matched.filter((t2) => t2.completed_at).length;
@@ -2603,7 +2871,9 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       }
       this.render();
     });
-    this.renderNewTaskInput(el);
+    if (!this.noinput) {
+      this.renderNewTaskInput(el);
+    }
     if (matched.length === 0) {
       el.createDiv({ cls: "ot-empty", text: t("empty") });
     } else if (this.showSections) {
@@ -2611,6 +2881,71 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     } else {
       this.renderTaskList(el, matched);
     }
+  }
+  /** Shared by the loaded path and the hydrated-cache path. */
+  renderTaskData(el) {
+    const allTasks = Array.from(this.engine.tasks.values());
+    const matched = this.filterTasks(allTasks);
+    const header = el.createDiv({ cls: "ot-header" });
+    const openCount = matched.filter((t2) => !t2.completed_at).length;
+    const doneCount = matched.filter((t2) => t2.completed_at).length;
+    const countEl = header.createSpan({ cls: "ot-count" });
+    countEl.setText(tf("task-count")(openCount, doneCount));
+    if (matched.length === 0) {
+      el.createDiv({ cls: "ot-empty", text: t("empty") });
+    } else if (this.showSections) {
+      this.renderWithSections(el, matched);
+    } else {
+      this.renderTaskList(el, matched);
+    }
+  }
+  /** Filter + subtask expansion + sort, shared by both render paths. */
+  filterTasks(allTasks) {
+    let matched = evaluateFilter(this.filter, allTasks, this.engine, {
+      includeCompleted: this.showCompleted
+    });
+    if (!filterMentionsSubtasks(this.filter)) {
+      matched = matched.filter((t2) => !t2.parent_id);
+    }
+    if (this.showSubtasks) {
+      const matchedIds = new Set(matched.map((t2) => t2.id));
+      const subtasks = allTasks.filter(
+        (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at
+      );
+      matched = [...matched, ...subtasks];
+    }
+    matched.sort((a, b) => {
+      if (a.completed_at && !b.completed_at) return 1;
+      if (!a.completed_at && b.completed_at) return -1;
+      let cmp = 0;
+      switch (this.sortMode) {
+        case "due":
+          if (a.due && b.due) cmp = a.due.date.localeCompare(b.due.date);
+          else if (a.due && !b.due) cmp = -1;
+          else if (!a.due && b.due) cmp = 1;
+          break;
+        case "created":
+          cmp = a.created_at - b.created_at;
+          break;
+        case "title":
+          cmp = a.title.localeCompare(b.title);
+          break;
+        case "priority":
+        default:
+          if ((a.priority ?? 4) !== (b.priority ?? 4)) {
+            cmp = (a.priority ?? 4) - (b.priority ?? 4);
+          } else if (a.due && b.due) {
+            cmp = a.due.date.localeCompare(b.due.date);
+          } else if (a.due && !b.due) {
+            cmp = -1;
+          } else if (!a.due && b.due) {
+            cmp = 1;
+          }
+          break;
+      }
+      return this.sortDesc ? -cmp : cmp;
+    });
+    return matched;
   }
   renderTaskList(el, tasks) {
     let displayTasks;
@@ -2913,6 +3248,20 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       );
     }
     menu.addSeparator();
+    const allLabels = [...this.engine.labels.values()].filter((l) => !l.deleted_at);
+    if (allLabels.length > 0) {
+      const taskLabels = new Set(task.labels ?? []);
+      for (const label of allLabels) {
+        const has = taskLabels.has(label.id);
+        menu.addItem(
+          (item) => item.setTitle(`${has ? "\u2713 " : ""}${label.name}`).setIcon(has ? "check" : "tag").onClick(async () => {
+            const next = has ? (task.labels ?? []).filter((id) => id !== label.id) : [...task.labels ?? [], label.id];
+            await this.updateTaskSafe(task.id, { labels: next });
+          })
+        );
+      }
+      menu.addSeparator();
+    }
     menu.addItem(
       (item) => item.setTitle(t("edit-title")).setIcon("pencil").onClick(() => {
         this.editTaskTitle(task);
@@ -2925,15 +3274,23 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     );
     menu.addItem(
       (item) => item.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
-        const confirmed = window.confirm(tf("delete-confirm")(task.title));
-        if (!confirmed) return;
-        try {
-          await this.engine.pushDeleteTask(task.id);
-          new import_obsidian2.Notice(t("task-deleted"));
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e);
-          new import_obsidian2.Notice(tf("update-failed")(msg));
-        }
+        const confirmMenu = new import_obsidian2.Menu();
+        confirmMenu.addItem(
+          (cItem) => cItem.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
+            try {
+              await this.engine.pushDeleteTask(task.id);
+              new import_obsidian2.Notice(t("task-deleted"));
+            } catch (e) {
+              const msg = e instanceof Error ? e.message : String(e);
+              new import_obsidian2.Notice(tf("update-failed")(msg));
+            }
+          })
+        );
+        confirmMenu.addItem(
+          (cItem) => cItem.setTitle(t("cancel")).setIcon("x").onClick(() => {
+          })
+        );
+        confirmMenu.showAtMouseEvent(evt);
       })
     );
     menu.showAtMouseEvent(evt);
@@ -2994,23 +3351,94 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       if (!settled) void save();
     });
   }
-  /** Prompts for a subtask title, creating it under `parent`. */
-  async addSubtaskTo(parent) {
-    const title = window.prompt(t("add-subtask"));
-    if (!title?.trim()) return;
-    const filterDefaults = this.filter ? extractDefaults(this.filter, this.engine) : { projectId: null, due: null };
-    try {
-      await this.engine.pushCreateSubtask(parent.id, title.trim(), {
-        projectId: parent.project_id ?? filterDefaults.projectId,
-        // Inherit the block's default due date so the subtask stays
-        // visible in date-filtered blocks (e.g. "due = today")
-        due: parent.due ?? filterDefaults.due
-      });
-      new import_obsidian2.Notice(tf("task-created")(title.trim()));
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian2.Notice(tf("create-failed")(msg));
-    }
+  /**
+   * Modal asking for a subtask title, creating it under `parent`.
+   * Replaces window.prompt, which is broken in Obsidian mobile webviews.
+   */
+  addSubtaskTo(parent) {
+    const doc = this.containerEl.ownerDocument;
+    const overlay = doc.createElement("div");
+    Object.assign(overlay.style, {
+      position: "fixed",
+      inset: "0",
+      background: "rgba(0,0,0,.6)",
+      zIndex: "var(--layer-modal, 40)",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center"
+    });
+    const box = doc.createElement("div");
+    Object.assign(box.style, {
+      background: "var(--background-secondary)",
+      border: "1px solid var(--background-modifier-border)",
+      borderRadius: "10px",
+      padding: "18px",
+      width: "min(360px, 90vw)"
+    });
+    const label = doc.createElement("div");
+    label.textContent = t("subtask-of").replace("{title}", parent.title);
+    Object.assign(label.style, {
+      fontSize: "var(--font-ui-small)",
+      color: "var(--text-muted)",
+      marginBottom: "10px"
+    });
+    const input = doc.createElement("input");
+    input.type = "text";
+    input.placeholder = t("subtask-placeholder");
+    Object.assign(input.style, {
+      width: "100%",
+      background: "var(--background-primary)",
+      border: "1px solid var(--background-modifier-border-hover)",
+      borderRadius: "6px",
+      color: "var(--text-normal)",
+      padding: "8px 10px",
+      font: "inherit",
+      outline: "none"
+    });
+    const btns = doc.createElement("div");
+    Object.assign(btns.style, { display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "14px" });
+    const cancelBtn = doc.createElement("button");
+    cancelBtn.textContent = t("cancel");
+    cancelBtn.className = "mod-muted";
+    const okBtn = doc.createElement("button");
+    okBtn.textContent = t("create");
+    okBtn.className = "mod-cta";
+    const close = () => overlay.remove();
+    const create = async () => {
+      const raw = input.value.trim();
+      if (!raw) return close();
+      const qa = parseQuickAdd(raw, this.engine);
+      if (!qa.title) return close();
+      okBtn.setAttribute("disabled", "true");
+      try {
+        await this.engine.pushCreateSubtask(parent.id, qa.title, {
+          projectId: qa.projectId ?? parent.project_id,
+          // Inherit the parent's due date so the subtask stays visible in
+          // date-filtered blocks (e.g. "due = today")
+          due: qa.due ?? parent.due
+        });
+        new import_obsidian2.Notice(tf("task-created")(qa.title));
+        close();
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        new import_obsidian2.Notice(tf("create-failed")(msg));
+        okBtn.removeAttribute("disabled");
+      }
+    };
+    okBtn.addEventListener("click", () => void create());
+    cancelBtn.addEventListener("click", close);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") void create();
+      if (e.key === "Escape") close();
+    });
+    overlay.addEventListener("mousedown", (e) => {
+      if (e.target === overlay) close();
+    });
+    btns.append(cancelBtn, okBtn);
+    box.append(label, input, btns);
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+    input.focus();
   }
   renderNewTaskInput(el) {
     const row = el.createDiv({ cls: "ot-new-task" });
@@ -3070,6 +3498,29 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
       ctx.addChild(renderer);
     });
     this.addSettingTab(new OpenTodoSettingsTab(this.app, this));
+    this.addCommand({
+      id: "refresh",
+      name: t("command.refresh"),
+      callback: async () => {
+        if (!this.api.configured) {
+          new import_obsidian3.Notice(t("command.not-configured"));
+          return;
+        }
+        try {
+          await this.sync.refresh();
+        } catch {
+        }
+      }
+    });
+    this.addCommand({
+      id: "insert-block",
+      name: t("command.insert-block"),
+      editorCheckCallback: (checking, editor) => {
+        if (checking) return true;
+        const snippet = "```opentodo\ndue = today\n```\n";
+        editor.replaceSelection(snippet);
+      }
+    });
     if (this.api.configured) {
       this.startSync();
       this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
@@ -3110,11 +3561,23 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
       initialCursor: this.settings.syncCursor,
       initialGeneration: this.settings.syncGeneration,
       deviceId: this.settings.deviceId,
+      initialCache: this.settings.cache ?? null,
       onSyncStateChange: (state) => {
         this.settings.syncCursor = state.cursor;
         this.settings.syncGeneration = state.generation;
         this.settings.deviceId = engine.persistentDeviceId;
         this.saveSettingsDebounced();
+      },
+      onCacheChange: () => {
+        if (!this.cacheSaveTimer) this.cacheSaveTimer = setTimeout(() => {
+          this.cacheSaveTimer = null;
+          const snap = engine.snapshot();
+          const hasData = snap.tasks.length > 0 || snap.projects.length > 0;
+          const hadData = (this.settings.cache?.tasks.length ?? 0) > 0 || (this.settings.cache?.projects.length ?? 0) > 0;
+          if (!hasData && hadData) return;
+          this.settings.cache = snap;
+          this.saveSettingsDebounced();
+        }, 2e3);
       }
     });
     return engine;
@@ -3138,6 +3601,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
     this.settings.syncCursor = 0;
     this.settings.syncGeneration = null;
     this.settings.deviceId = null;
+    this.settings.cache = null;
     await this.saveSettings();
     this.api.updateCredentials("", "");
   }
@@ -3175,9 +3639,6 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
   }
-  async saveSettings() {
-    await this.saveData(this.settings);
-  }
   /**
    * Debounced save for text inputs: onChange fires on every keystroke, and
    * writing data.json to disk per character is wasteful. Coalesces bursts
@@ -3185,12 +3646,27 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
    * (used by all non-debounced paths: connect, disconnect…).
    */
   settingsSaveTimer = null;
+  /** Debounced cache-snapshot timer (see createSyncEngine's onCacheChange). */
+  cacheSaveTimer = null;
   saveSettingsDebounced() {
     if (this.settingsSaveTimer) clearTimeout(this.settingsSaveTimer);
     this.settingsSaveTimer = setTimeout(() => {
       this.settingsSaveTimer = null;
       void this.saveSettings();
     }, 400);
+  }
+  async saveSettings() {
+    if (this.cacheSaveTimer) {
+      clearTimeout(this.cacheSaveTimer);
+      this.cacheSaveTimer = null;
+      const snap = this.sync?.snapshot?.();
+      if (snap && this.api.configured) {
+        const hasData = snap.tasks.length > 0 || snap.projects.length > 0;
+        const hadData = (this.settings.cache?.tasks.length ?? 0) > 0 || (this.settings.cache?.projects.length ?? 0) > 0;
+        if (hasData || !hadData) this.settings.cache = snap;
+      }
+    }
+    await this.saveData(this.settings);
   }
 };
 var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
@@ -3208,23 +3684,58 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
     } else {
       this.displayLoginForm(containerEl);
     }
+    this.displayCredits(containerEl);
+  }
+  /** Plugin info + support links, shown on both the login and connected screens. */
+  displayCredits(containerEl) {
+    const sep = containerEl.createDiv({ cls: "opentodo-credits-sep" });
+    sep.style.cssText = "height:1px;background:var(--background-modifier-border);margin:24px 0 8px;";
+    const info = containerEl.createDiv();
+    info.style.cssText = "font-size:var(--font-ui-small);color:var(--text-muted);line-height:1.7;";
+    const link = (href, text, external = true) => {
+      const a = document.createElement("a");
+      a.href = href;
+      a.textContent = text;
+      if (external) {
+        a.target = "_blank";
+        a.rel = "noopener";
+      }
+      return a;
+    };
+    const line1 = info.createDiv();
+    line1.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes", "OpenTodo Shortcodes"));
+    line1.appendText(tf("credits.made-by")());
+    line1.appendChild(link("https://github.com/gestaltfabrik", "Andrei Bocan"));
+    const line2 = info.createDiv();
+    const bug = tf("credits.report-bug")();
+    line2.appendText(bug.before);
+    line2.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/issues", bug.linkText));
+    line2.appendText(bug.after);
+    const feat = tf("credits.request-feature")();
+    line2.appendText(feat.before);
+    line2.appendChild(link("mailto:code@bocan.work", feat.linkText, false));
+    line2.appendText(feat.after);
+    const coffee = info.createDiv();
+    coffee.style.cssText = "margin-top:8px;";
+    const coffeeLink = link("https://buymeacoffee.com/gstltfbrk", "");
+    const img = document.createElement("img");
+    img.src = "https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black";
+    img.alt = "Buy Me A Coffee";
+    img.style.height = "20px";
+    img.style.verticalAlign = "middle";
+    coffeeLink.appendChild(img);
+    coffee.appendChild(coffeeLink);
   }
   displayConnectedState(containerEl) {
     const serverUrl = this.plugin.serverBaseUrl();
     const user = this.plugin.settings.connectedUser ?? "";
-    const version = this.plugin.settings.connectedVersion ?? "";
+    const version = (this.plugin.settings.connectedVersion ?? "").replace(/^v{2,}/, "v");
     const statusSetting = new import_obsidian3.Setting(containerEl).setName(t("settings.connected")).setDesc(tf("settings.connected-desc")(serverUrl, user, version));
     statusSetting.descEl.addClass("opentodo-connected-status");
     new import_obsidian3.Setting(containerEl).setName(t("settings.disconnect")).setDesc(t("settings.disconnect-desc")).addButton(
       (btn) => btn.setButtonText(t("settings.disconnect-btn")).setWarning().onClick(async () => {
         await this.plugin.disconnect();
         this.display();
-      })
-    );
-    new import_obsidian3.Setting(containerEl).setName(t("settings.default-project")).setDesc(t("settings.default-project-desc")).addText(
-      (text) => text.setPlaceholder("Inbox").setValue(this.plugin.settings.defaultProjectId ?? "").onChange(async (value) => {
-        this.plugin.settings.defaultProjectId = value || null;
-        this.plugin.saveSettingsDebounced();
       })
     );
   }
@@ -3255,7 +3766,8 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
           ]);
           const userName = me.user?.name ?? me.user?.email ?? "?";
           this.plugin.settings.connectedUser = userName;
-          this.plugin.settings.connectedVersion = `v${health.version}`;
+          const rawVersion = String(health.version);
+          this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
           await this.plugin.saveSettings();
           new import_obsidian3.Notice(tf("connected")(health.version));
           await this.plugin.restartSync();
