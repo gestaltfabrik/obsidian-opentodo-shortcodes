@@ -65,10 +65,13 @@ due = today
 ```
 ````
 
-Two commands are available from the command palette (Ctrl/Cmd+P):
+Three commands are available from the command palette (Ctrl/Cmd+P):
 
-- **OpenTodo: refresh** — force a sync exchange;
-- **OpenTodo: insert a block** — insert an `opentodo` code block snippet at the cursor.
+- **Refresh** — force a sync exchange;
+- **Build a block** — open a visual block builder: stack filter conditions (project, label, priority, dates, keywords…), combine them with AND/OR, pick block options (sort, limit, subtasks…), preview the generated code and the matching tasks live, then **insert it at the cursor or copy it to the clipboard**;
+- **Add a task** — quick capture from anywhere in Obsidian (assign it a hotkey in Settings → Hotkeys): type a title and the quick-add syntax is parsed live — `@label`, `#project`, `p1`–`p4`, dates… — with a preview of what will be applied. Without a `#project` or a date, the task lands in the inbox.
+
+While typing a `#project` or `@label` token in the task input fields (block input, quick capture, subtask modal, inline title editing), a suggestion popup lists matching existing names — navigate with the arrow keys, accept with Enter/Tab. Names with spaces are quoted automatically; unknown names are never created.
 
 The block displays:
 

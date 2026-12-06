@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => OpenTodoShortcodesPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian4 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_SETTINGS = {
@@ -796,12 +796,57 @@ var strings = {
   "create": "Cr\xE9er",
   "subtask-of": "Sous-t\xE2che de \xAB {title} \xBB",
   "subtask-placeholder": "Titre\u2026 (@\xE9tiquette p1 demain accept\xE9s)",
-  "command.refresh": "OpenTodo : rafra\xEEchir",
-  "command.insert-block": "OpenTodo : ins\xE9rer un bloc",
-  "command.not-configured": "OpenTodo Shortcodes : non connect\xE9 \u2014 r\xE9glages du plugin"
+  "command.refresh": "Rafra\xEEchir",
+  "command.insert-block": "Construire un bloc",
+  "command.quick-add": "Ajouter une t\xE2che",
+  "quickadd.title": "Ajouter une t\xE2che",
+  "quickadd.placeholder": "Titre\u2026 (#projet @\xE9tiquette p1 demain accept\xE9s)",
+  "quickadd.hint": "Entr\xE9e pour cr\xE9er \xB7 \xC9chap pour fermer. Sans #projet ni date, la t\xE2che va dans la bo\xEEte de r\xE9ception.",
+  "quickadd.inbox": "\u2192 bo\xEEte de r\xE9ception",
+  "command.not-configured": "OpenTodo : non connect\xE9 \u2014 r\xE9glages du plugin",
+  "builder.title": "Construire un bloc",
+  "builder.filter": "Filtre",
+  "builder.add-condition": "+ Ajouter une condition",
+  "builder.options": "Options du bloc",
+  "builder.code-preview": "Aper\xE7u du code",
+  "builder.task-preview": "T\xE2ches correspondantes",
+  "builder.copy": "Copier le code",
+  "builder.copied": "Code copi\xE9 dans le presse-papiers",
+  "builder.no-match": "Aucune t\xE2che ne correspond",
+  "builder.cancel": "Annuler",
+  "builder.insert": "Ins\xE9rer",
+  "builder.and": "ET",
+  "builder.or": "OU",
+  "builder.type.due": "\xC9ch\xE9ance",
+  "builder.type.deadline": "Date limite",
+  "builder.type.created": "Cr\xE9\xE9e le",
+  "builder.type.project": "Projet",
+  "builder.type.noproject": "Sans projet",
+  "builder.type.nolabels": "Sans \xE9tiquette",
+  "builder.type.label": "\xC9tiquette",
+  "builder.type.priority": "Priorit\xE9",
+  "builder.type.keyword": "Mot-cl\xE9",
+  "builder.type.search": "Recherche",
+  "builder.type.energy": "\xC9nergie",
+  "builder.type.section": "Section",
+  "builder.search-placeholder": "texte \xE0 chercher\u2026",
+  "builder.section-placeholder": "nom de section\u2026",
+  "builder.opt.subtasks": "Sous-t\xE2ches",
+  "builder.opt.sections": "Sections",
+  "builder.opt.show-completed": "Termin\xE9es",
+  "builder.opt.noinput": "Sans saisie",
+  "builder.opt.sort": "Tri",
+  "builder.opt.sort-default": "d\xE9faut",
+  "builder.opt.sort-priority": "priorit\xE9",
+  "builder.opt.sort-due": "\xE9ch\xE9ance",
+  "builder.opt.sort-created": "cr\xE9ation",
+  "builder.opt.sort-title": "titre",
+  "builder.opt.limit": "Limite",
+  "builder.opt.more": "Voir plus"
 };
 var templates = {
   "show-more": (n) => `Voir plus (${n})`,
+  "builder.match-count": (n) => `${n} t\xE2che${n !== 1 ? "s" : ""} correspond${n !== 1 ? "ent" : ""}`,
   "parse-error": {
     "expected-name": "Nom attendu",
     "unterminated-quote": "Guillemet non ferm\xE9",
@@ -876,12 +921,57 @@ var strings2 = {
   "create": "Create",
   "subtask-of": 'Subtask of "{title}"',
   "subtask-placeholder": "Title\u2026 (@label p1 tomorrow accepted)",
-  "command.refresh": "OpenTodo: refresh",
-  "command.insert-block": "OpenTodo: insert a block",
-  "command.not-configured": "OpenTodo Shortcodes: not connected \u2014 plugin settings"
+  "command.refresh": "Refresh",
+  "command.insert-block": "Build a block",
+  "command.quick-add": "Add a task",
+  "quickadd.title": "Add a task",
+  "quickadd.placeholder": "Title\u2026 (#project @label p1 tomorrow accepted)",
+  "quickadd.hint": "Enter to create \xB7 Esc to close. Without #project or a date, the task goes to the inbox.",
+  "quickadd.inbox": "\u2192 inbox",
+  "command.not-configured": "OpenTodo: not connected \u2014 plugin settings",
+  "builder.title": "Build a block",
+  "builder.filter": "Filter",
+  "builder.add-condition": "+ Add a condition",
+  "builder.options": "Block options",
+  "builder.code-preview": "Code preview",
+  "builder.task-preview": "Matching tasks",
+  "builder.copy": "Copy code",
+  "builder.copied": "Code copied to clipboard",
+  "builder.no-match": "No tasks match",
+  "builder.cancel": "Cancel",
+  "builder.insert": "Insert",
+  "builder.and": "AND",
+  "builder.or": "OR",
+  "builder.type.due": "Due date",
+  "builder.type.deadline": "Deadline",
+  "builder.type.created": "Created on",
+  "builder.type.project": "Project",
+  "builder.type.noproject": "No project",
+  "builder.type.nolabels": "No labels",
+  "builder.type.label": "Label",
+  "builder.type.priority": "Priority",
+  "builder.type.keyword": "Keyword",
+  "builder.type.search": "Search",
+  "builder.type.energy": "Energy",
+  "builder.type.section": "Section",
+  "builder.search-placeholder": "text to search\u2026",
+  "builder.section-placeholder": "section name\u2026",
+  "builder.opt.subtasks": "Subtasks",
+  "builder.opt.sections": "Sections",
+  "builder.opt.show-completed": "Completed",
+  "builder.opt.noinput": "No input",
+  "builder.opt.sort": "Sort",
+  "builder.opt.sort-default": "default",
+  "builder.opt.sort-priority": "priority",
+  "builder.opt.sort-due": "due date",
+  "builder.opt.sort-created": "created",
+  "builder.opt.sort-title": "title",
+  "builder.opt.limit": "Limit",
+  "builder.opt.more": "Show more"
 };
 var templates2 = {
   "show-more": (n) => `Show more (${n})`,
+  "builder.match-count": (n) => `${n} matching task${n !== 1 ? "s" : ""}`,
   "parse-error": {
     "expected-name": "Expected a name",
     "unterminated-quote": "Unterminated quoted name",
@@ -955,12 +1045,57 @@ var strings3 = {
   "create": "Erstellen",
   "subtask-of": 'Teilaufgabe von "{title}"',
   "subtask-placeholder": "Titel\u2026 (@label p1 morgen m\xF6glich)",
-  "command.refresh": "OpenTodo: aktualisieren",
-  "command.insert-block": "OpenTodo: Block einf\xFCgen",
-  "command.not-configured": "OpenTodo Shortcodes: nicht verbunden \u2014 Plugin-Einstellungen"
+  "command.refresh": "Aktualisieren",
+  "command.insert-block": "Block erstellen",
+  "command.quick-add": "Aufgabe hinzuf\xFCgen",
+  "quickadd.title": "Aufgabe hinzuf\xFCgen",
+  "quickadd.placeholder": "Titel\u2026 (#Projekt @Label p1 morgen m\xF6glich)",
+  "quickadd.hint": "Enter zum Erstellen \xB7 Esc zum Schlie\xDFen. Ohne #Projekt oder Datum landet die Aufgabe im Eingang.",
+  "quickadd.inbox": "\u2192 Eingang",
+  "command.not-configured": "OpenTodo: nicht verbunden \u2014 Plugin-Einstellungen",
+  "builder.title": "Block erstellen",
+  "builder.filter": "Filter",
+  "builder.add-condition": "+ Bedingung hinzuf\xFCgen",
+  "builder.options": "Blockoptionen",
+  "builder.code-preview": "Codevorschau",
+  "builder.task-preview": "Passende Aufgaben",
+  "builder.copy": "Code kopieren",
+  "builder.copied": "Code in die Zwischenablage kopiert",
+  "builder.no-match": "Keine passenden Aufgaben",
+  "builder.cancel": "Abbrechen",
+  "builder.insert": "Einf\xFCgen",
+  "builder.and": "UND",
+  "builder.or": "ODER",
+  "builder.type.due": "F\xE4lligkeit",
+  "builder.type.deadline": "Deadline",
+  "builder.type.created": "Erstellt am",
+  "builder.type.project": "Projekt",
+  "builder.type.noproject": "Ohne Projekt",
+  "builder.type.nolabels": "Ohne Labels",
+  "builder.type.label": "Label",
+  "builder.type.priority": "Priorit\xE4t",
+  "builder.type.keyword": "Schl\xFCsselwort",
+  "builder.type.search": "Suche",
+  "builder.type.energy": "Energie",
+  "builder.type.section": "Abschnitt",
+  "builder.search-placeholder": "Suchtext\u2026",
+  "builder.section-placeholder": "Abschnittsname\u2026",
+  "builder.opt.subtasks": "Teilaufgaben",
+  "builder.opt.sections": "Abschnitte",
+  "builder.opt.show-completed": "Erledigte",
+  "builder.opt.noinput": "Ohne Eingabe",
+  "builder.opt.sort": "Sortierung",
+  "builder.opt.sort-default": "Standard",
+  "builder.opt.sort-priority": "Priorit\xE4t",
+  "builder.opt.sort-due": "F\xE4lligkeit",
+  "builder.opt.sort-created": "Erstellt",
+  "builder.opt.sort-title": "Titel",
+  "builder.opt.limit": "Limit",
+  "builder.opt.more": "Mehr anzeigen"
 };
 var templates3 = {
   "show-more": (n) => `Mehr anzeigen (${n})`,
+  "builder.match-count": (n) => `${n} passende Aufgabe${n !== 1 ? "n" : ""}`,
   "parse-error": {
     "expected-name": "Name erwartet",
     "unterminated-quote": "Nicht geschlossener Name in Anf\xFChrungszeichen",
@@ -1034,12 +1169,57 @@ var strings4 = {
   "create": "Crear",
   "subtask-of": 'Subtarea de "{title}"',
   "subtask-placeholder": "T\xEDtulo\u2026 (@etiqueta p1 ma\xF1ana aceptados)",
-  "command.refresh": "OpenTodo: actualizar",
-  "command.insert-block": "OpenTodo: insertar un bloque",
-  "command.not-configured": "OpenTodo Shortcodes: sin conexi\xF3n \u2014 ajustes del plugin"
+  "command.refresh": "Actualizar",
+  "command.insert-block": "Crear un bloque",
+  "command.quick-add": "A\xF1adir una tarea",
+  "quickadd.title": "A\xF1adir una tarea",
+  "quickadd.placeholder": "T\xEDtulo\u2026 (#proyecto @etiqueta p1 ma\xF1ana aceptados)",
+  "quickadd.hint": "Enter para crear \xB7 Esc para cerrar. Sin #proyecto ni fecha, la tarea va a la bandeja de entrada.",
+  "quickadd.inbox": "\u2192 bandeja de entrada",
+  "command.not-configured": "OpenTodo: sin conexi\xF3n \u2014 ajustes del plugin",
+  "builder.title": "Crear un bloque",
+  "builder.filter": "Filtro",
+  "builder.add-condition": "+ A\xF1adir una condici\xF3n",
+  "builder.options": "Opciones del bloque",
+  "builder.code-preview": "Vista previa del c\xF3digo",
+  "builder.task-preview": "Tareas coincidentes",
+  "builder.copy": "Copiar el c\xF3digo",
+  "builder.copied": "C\xF3digo copiado al portapapeles",
+  "builder.no-match": "Ninguna tarea coincide",
+  "builder.cancel": "Cancelar",
+  "builder.insert": "Insertar",
+  "builder.and": "Y",
+  "builder.or": "O",
+  "builder.type.due": "Vencimiento",
+  "builder.type.deadline": "Fecha l\xEDmite",
+  "builder.type.created": "Creada el",
+  "builder.type.project": "Proyecto",
+  "builder.type.noproject": "Sin proyecto",
+  "builder.type.nolabels": "Sin etiquetas",
+  "builder.type.label": "Etiqueta",
+  "builder.type.priority": "Prioridad",
+  "builder.type.keyword": "Palabra clave",
+  "builder.type.search": "B\xFAsqueda",
+  "builder.type.energy": "Energ\xEDa",
+  "builder.type.section": "Secci\xF3n",
+  "builder.search-placeholder": "texto a buscar\u2026",
+  "builder.section-placeholder": "nombre de secci\xF3n\u2026",
+  "builder.opt.subtasks": "Subtareas",
+  "builder.opt.sections": "Secciones",
+  "builder.opt.show-completed": "Completadas",
+  "builder.opt.noinput": "Sin entrada",
+  "builder.opt.sort": "Orden",
+  "builder.opt.sort-default": "predeterminado",
+  "builder.opt.sort-priority": "prioridad",
+  "builder.opt.sort-due": "vencimiento",
+  "builder.opt.sort-created": "creaci\xF3n",
+  "builder.opt.sort-title": "t\xEDtulo",
+  "builder.opt.limit": "L\xEDmite",
+  "builder.opt.more": "Ver m\xE1s"
 };
 var templates4 = {
   "show-more": (n) => `Ver m\xE1s (${n})`,
+  "builder.match-count": (n) => `${n} tarea${n !== 1 ? "s" : ""} coincide${n !== 1 ? "n" : ""}`,
   "parse-error": {
     "expected-name": "Se esperaba un nombre",
     "unterminated-quote": "Nombre entre comillas sin cerrar",
@@ -1113,12 +1293,57 @@ var strings5 = {
   "create": "Crea",
   "subtask-of": 'Sottocomito di "{title}"',
   "subtask-placeholder": "Titolo\u2026 (@etichetta p1 domani accettati)",
-  "command.refresh": "OpenTodo: aggiorna",
-  "command.insert-block": "OpenTodo: inserisci un blocco",
-  "command.not-configured": "OpenTodo Shortcodes: non connesso \u2014 impostazioni del plugin"
+  "command.refresh": "Aggiorna",
+  "command.insert-block": "Crea un blocco",
+  "command.quick-add": "Aggiungi un'attivit\xE0",
+  "quickadd.title": "Aggiungi un'attivit\xE0",
+  "quickadd.placeholder": "Titolo\u2026 (#progetto @etichetta p1 domani accettati)",
+  "quickadd.hint": "Invio per creare \xB7 Esc per chiudere. Senza #progetto o data, l'attivit\xE0 va in arrivo.",
+  "quickadd.inbox": "\u2192 arrivo",
+  "command.not-configured": "OpenTodo: non connesso \u2014 impostazioni del plugin",
+  "builder.title": "Crea un blocco",
+  "builder.filter": "Filtro",
+  "builder.add-condition": "+ Aggiungi una condizione",
+  "builder.options": "Opzioni del blocco",
+  "builder.code-preview": "Anteprima del codice",
+  "builder.task-preview": "Attivit\xE0 corrispondenti",
+  "builder.copy": "Copia il codice",
+  "builder.copied": "Codice copiato negli appunti",
+  "builder.no-match": "Nessuna attivit\xE0 corrisponde",
+  "builder.cancel": "Annulla",
+  "builder.insert": "Inserisci",
+  "builder.and": "E",
+  "builder.or": "O",
+  "builder.type.due": "Scadenza",
+  "builder.type.deadline": "Termine",
+  "builder.type.created": "Creata il",
+  "builder.type.project": "Progetto",
+  "builder.type.noproject": "Senza progetto",
+  "builder.type.nolabels": "Senza etichette",
+  "builder.type.label": "Etichetta",
+  "builder.type.priority": "Priorit\xE0",
+  "builder.type.keyword": "Parola chiave",
+  "builder.type.search": "Ricerca",
+  "builder.type.energy": "Energia",
+  "builder.type.section": "Sezione",
+  "builder.search-placeholder": "testo da cercare\u2026",
+  "builder.section-placeholder": "nome sezione\u2026",
+  "builder.opt.subtasks": "Sottoattivit\xE0",
+  "builder.opt.sections": "Sezioni",
+  "builder.opt.show-completed": "Completate",
+  "builder.opt.noinput": "Senza input",
+  "builder.opt.sort": "Ordina",
+  "builder.opt.sort-default": "predefinito",
+  "builder.opt.sort-priority": "priorit\xE0",
+  "builder.opt.sort-due": "scadenza",
+  "builder.opt.sort-created": "creazione",
+  "builder.opt.sort-title": "titolo",
+  "builder.opt.limit": "Limite",
+  "builder.opt.more": "Mostra di pi\xF9"
 };
 var templates5 = {
   "show-more": (n) => `Mostra di pi\xF9 (${n})`,
+  "builder.match-count": (n) => `${n} attivit\xE0 corrispond${n !== 1 ? "ono" : "e"}`,
   "parse-error": {
     "expected-name": "Nome previsto",
     "unterminated-quote": "Virgolette non chiuse",
@@ -1192,12 +1417,57 @@ var strings6 = {
   "create": "Aanmaken",
   "subtask-of": 'Subtaak van "{title}"',
   "subtask-placeholder": "Titel\u2026 (@label p1 morgen toegestaan)",
-  "command.refresh": "OpenTodo: vernieuwen",
-  "command.insert-block": "OpenTodo: blok invoegen",
-  "command.not-configured": "OpenTodo Shortcodes: niet verbonden \u2014 plug-in instellingen"
+  "command.refresh": "Vernieuwen",
+  "command.insert-block": "Bouw een blok",
+  "command.quick-add": "Taak toevoegen",
+  "quickadd.title": "Taak toevoegen",
+  "quickadd.placeholder": "Titel\u2026 (#project @label p1 morgen toegestaan)",
+  "quickadd.hint": "Enter om aan te maken \xB7 Esc om te sluiten. Zonder #project of datum gaat de taak naar de inbox.",
+  "quickadd.inbox": "\u2192 inbox",
+  "command.not-configured": "OpenTodo: niet verbonden \u2014 plug-in instellingen",
+  "builder.title": "Bouw een blok",
+  "builder.filter": "Filter",
+  "builder.add-condition": "+ Voorwaarde toevoegen",
+  "builder.options": "Blokopties",
+  "builder.code-preview": "Codevoorbeeld",
+  "builder.task-preview": "Overeenkomende taken",
+  "builder.copy": "Code kopi\xEBren",
+  "builder.copied": "Code gekopieerd naar klembord",
+  "builder.no-match": "Geen overeenkomende taken",
+  "builder.cancel": "Annuleren",
+  "builder.insert": "Invoegen",
+  "builder.and": "EN",
+  "builder.or": "OF",
+  "builder.type.due": "Vervaldatum",
+  "builder.type.deadline": "Deadline",
+  "builder.type.created": "Gemaakt op",
+  "builder.type.project": "Project",
+  "builder.type.noproject": "Zonder project",
+  "builder.type.nolabels": "Zonder labels",
+  "builder.type.label": "Label",
+  "builder.type.priority": "Prioriteit",
+  "builder.type.keyword": "Trefwoord",
+  "builder.type.search": "Zoeken",
+  "builder.type.energy": "Energie",
+  "builder.type.section": "Sectie",
+  "builder.search-placeholder": "tekst om te zoeken\u2026",
+  "builder.section-placeholder": "sectienaam\u2026",
+  "builder.opt.subtasks": "Subtaken",
+  "builder.opt.sections": "Secties",
+  "builder.opt.show-completed": "Voltooid",
+  "builder.opt.noinput": "Zonder invoer",
+  "builder.opt.sort": "Sorteren",
+  "builder.opt.sort-default": "standaard",
+  "builder.opt.sort-priority": "prioriteit",
+  "builder.opt.sort-due": "vervaldatum",
+  "builder.opt.sort-created": "gemaakt",
+  "builder.opt.sort-title": "titel",
+  "builder.opt.limit": "Limiet",
+  "builder.opt.more": "Meer tonen"
 };
 var templates6 = {
   "show-more": (n) => `Meer tonen (${n})`,
+  "builder.match-count": (n) => `${n} overeenkomende ta${n !== 1 ? "ken" : "k"}`,
   "parse-error": {
     "expected-name": "Naam verwacht",
     "unterminated-quote": "Aangehaalden naam niet afgesloten",
@@ -1271,12 +1541,57 @@ var strings7 = {
   "create": "Utw\xF3rz",
   "subtask-of": 'Podzadanie dla "{title}"',
   "subtask-placeholder": "Tytu\u0142\u2026 (@etykieta p1 jutro dozwolone)",
-  "command.refresh": "OpenTodo: od\u015Bwie\u017C",
-  "command.insert-block": "OpenTodo: wstaw blok",
-  "command.not-configured": "OpenTodo Shortcodes: nie po\u0142\u0105czono \u2014 ustawienia wtyczki"
+  "command.refresh": "Od\u015Bwie\u017C",
+  "command.insert-block": "Utw\xF3rz blok",
+  "command.quick-add": "Dodaj zadanie",
+  "quickadd.title": "Dodaj zadanie",
+  "quickadd.placeholder": "Tytu\u0142\u2026 (#projekt @etykieta p1 jutro dopuszczalne)",
+  "quickadd.hint": "Enter, aby utworzy\u0107 \xB7 Esc, aby zamkn\u0105\u0107. Bez #projektu i daty zadanie trafi do skrzynki odbiorczej.",
+  "quickadd.inbox": "\u2192 skrzynka odbiorcza",
+  "command.not-configured": "OpenTodo: nie po\u0142\u0105czono \u2014 ustawienia wtyczki",
+  "builder.title": "Utw\xF3rz blok",
+  "builder.filter": "Filtr",
+  "builder.add-condition": "+ Dodaj warunek",
+  "builder.options": "Opcje bloku",
+  "builder.code-preview": "Podgl\u0105d kodu",
+  "builder.task-preview": "Pasuj\u0105ce zadania",
+  "builder.copy": "Kopiuj kod",
+  "builder.copied": "Kod skopiowany do schowka",
+  "builder.no-match": "Brak pasuj\u0105cych zada\u0144",
+  "builder.cancel": "Anuluj",
+  "builder.insert": "Wstaw",
+  "builder.and": "I",
+  "builder.or": "LUB",
+  "builder.type.due": "Termin",
+  "builder.type.deadline": "Ostateczny termin",
+  "builder.type.created": "Utworzone",
+  "builder.type.project": "Projekt",
+  "builder.type.noproject": "Bez projektu",
+  "builder.type.nolabels": "Bez etykiet",
+  "builder.type.label": "Etykieta",
+  "builder.type.priority": "Priorytet",
+  "builder.type.keyword": "S\u0142owo kluczowe",
+  "builder.type.search": "Szukaj",
+  "builder.type.energy": "Energia",
+  "builder.type.section": "Sekcja",
+  "builder.search-placeholder": "szukany tekst\u2026",
+  "builder.section-placeholder": "nazwa sekcji\u2026",
+  "builder.opt.subtasks": "Podzadania",
+  "builder.opt.sections": "Sekcje",
+  "builder.opt.show-completed": "Uko\u0144czone",
+  "builder.opt.noinput": "Bez pola wpisywania",
+  "builder.opt.sort": "Sortuj",
+  "builder.opt.sort-default": "domy\u015Blnie",
+  "builder.opt.sort-priority": "priorytet",
+  "builder.opt.sort-due": "termin",
+  "builder.opt.sort-created": "utworzenie",
+  "builder.opt.sort-title": "tytu\u0142",
+  "builder.opt.limit": "Limit",
+  "builder.opt.more": "Poka\u017C wi\u0119cej"
 };
 var templates7 = {
   "show-more": (n) => `Poka\u017C wi\u0119cej (${n})`,
+  "builder.match-count": (n) => `${n} pasuj\u0105${n !== 1 ? "cych zada\u0144" : "ce zadanie"}`,
   "parse-error": {
     "expected-name": "Oczekiwano nazwy",
     "unterminated-quote": "Niedomkni\u0119ty cudzys\u0142\xF3w",
@@ -1350,12 +1665,57 @@ var strings8 = {
   "create": "Criar",
   "subtask-of": 'Subtarefa de "{title}"',
   "subtask-placeholder": "T\xEDtulo\u2026 (@etiqueta p1 amanh\xE3 aceites)",
-  "command.refresh": "OpenTodo: atualizar",
-  "command.insert-block": "OpenTodo: inserir um bloco",
-  "command.not-configured": "OpenTodo Shortcodes: n\xE3o conectado \u2014 configura\xE7\xF5es do plugin"
+  "command.refresh": "Atualizar",
+  "command.insert-block": "Criar um bloco",
+  "command.quick-add": "Adicionar uma tarefa",
+  "quickadd.title": "Adicionar uma tarefa",
+  "quickadd.placeholder": "T\xEDtulo\u2026 (#projeto @etiqueta p1 amanh\xE3 aceites)",
+  "quickadd.hint": "Enter para criar \xB7 Esc para fechar. Sem #projeto nem data, a tarefa vai para a caixa de entrada.",
+  "quickadd.inbox": "\u2192 caixa de entrada",
+  "command.not-configured": "OpenTodo: n\xE3o conectado \u2014 configura\xE7\xF5es do plugin",
+  "builder.title": "Criar um bloco",
+  "builder.filter": "Filtro",
+  "builder.add-condition": "+ Adicionar uma condi\xE7\xE3o",
+  "builder.options": "Op\xE7\xF5es do bloco",
+  "builder.code-preview": "Pr\xE9-visualiza\xE7\xE3o do c\xF3digo",
+  "builder.task-preview": "Tarefas correspondentes",
+  "builder.copy": "Copiar o c\xF3digo",
+  "builder.copied": "C\xF3digo copiado para a \xE1rea de transfer\xEAncia",
+  "builder.no-match": "Nenhuma tarefa corresponde",
+  "builder.cancel": "Cancelar",
+  "builder.insert": "Inserir",
+  "builder.and": "E",
+  "builder.or": "OU",
+  "builder.type.due": "Prazo",
+  "builder.type.deadline": "Data limite",
+  "builder.type.created": "Criada em",
+  "builder.type.project": "Projeto",
+  "builder.type.noproject": "Sem projeto",
+  "builder.type.nolabels": "Sem etiquetas",
+  "builder.type.label": "Etiqueta",
+  "builder.type.priority": "Prioridade",
+  "builder.type.keyword": "Palavra-chave",
+  "builder.type.search": "Pesquisa",
+  "builder.type.energy": "Energia",
+  "builder.type.section": "Sec\xE7\xE3o",
+  "builder.search-placeholder": "texto a pesquisar\u2026",
+  "builder.section-placeholder": "nome da sec\xE7\xE3o\u2026",
+  "builder.opt.subtasks": "Subtarefas",
+  "builder.opt.sections": "Sec\xE7\xF5es",
+  "builder.opt.show-completed": "Conclu\xEDdas",
+  "builder.opt.noinput": "Sem campo",
+  "builder.opt.sort": "Ordenar",
+  "builder.opt.sort-default": "padr\xE3o",
+  "builder.opt.sort-priority": "prioridade",
+  "builder.opt.sort-due": "prazo",
+  "builder.opt.sort-created": "cria\xE7\xE3o",
+  "builder.opt.sort-title": "t\xEDtulo",
+  "builder.opt.limit": "Limite",
+  "builder.opt.more": "Ver mais"
 };
 var templates8 = {
   "show-more": (n) => `Ver mais (${n})`,
+  "builder.match-count": (n) => `${n} tarefa${n !== 1 ? "s" : ""} correspondente${n !== 1 ? "s" : ""}`,
   "parse-error": {
     "expected-name": "Nome esperado",
     "unterminated-quote": "Aspas n\xE3o fechadas",
@@ -1429,12 +1789,57 @@ var strings9 = {
   "create": "Olu\u015Ftur",
   "subtask-of": '"{title}" alt g\xF6revi',
   "subtask-placeholder": "Ba\u015Fl\u0131k\u2026 (@etiket p1 yar\u0131n kabul edilir)",
-  "command.refresh": "OpenTodo: yenile",
-  "command.insert-block": "OpenTodo: blok ekle",
-  "command.not-configured": "OpenTodo Shortcodes: ba\u011Fl\u0131 de\u011Fil \u2014 eklenti ayarlar\u0131"
+  "command.refresh": "Yenile",
+  "command.insert-block": "Blok olu\u015Ftur",
+  "command.quick-add": "G\xF6rev ekle",
+  "quickadd.title": "G\xF6rev ekle",
+  "quickadd.placeholder": "Ba\u015Fl\u0131k\u2026 (#proje @etiket p1 yar\u0131n kabul edilir)",
+  "quickadd.hint": "Olu\u015Fturmak i\xE7in Enter \xB7 kapatmak i\xE7in Esc. #Proje veya tarih yoksa g\xF6rev gelen kutusuna gider.",
+  "quickadd.inbox": "\u2192 gelen kutusu",
+  "command.not-configured": "OpenTodo: ba\u011Fl\u0131 de\u011Fil \u2014 eklenti ayarlar\u0131",
+  "builder.title": "Blok olu\u015Ftur",
+  "builder.filter": "Filtre",
+  "builder.add-condition": "+ Ko\u015Ful ekle",
+  "builder.options": "Blok se\xE7enekleri",
+  "builder.code-preview": "Kod \xF6nizleme",
+  "builder.task-preview": "E\u015Fle\u015Fen g\xF6revler",
+  "builder.copy": "Kodu kopyala",
+  "builder.copied": "Kod panoya kopyaland\u0131",
+  "builder.no-match": "E\u015Fle\u015Fen g\xF6rev yok",
+  "builder.cancel": "\u0130ptal",
+  "builder.insert": "Ekle",
+  "builder.and": "VE",
+  "builder.or": "VEYA",
+  "builder.type.due": "Biti\u015F tarihi",
+  "builder.type.deadline": "Son tarih",
+  "builder.type.created": "Olu\u015Fturulma",
+  "builder.type.project": "Proje",
+  "builder.type.noproject": "Projesiz",
+  "builder.type.nolabels": "Etiketsiz",
+  "builder.type.label": "Etiket",
+  "builder.type.priority": "\xD6ncelik",
+  "builder.type.keyword": "Anahtar kelime",
+  "builder.type.search": "Arama",
+  "builder.type.energy": "Enerji",
+  "builder.type.section": "B\xF6l\xFCm",
+  "builder.search-placeholder": "aranacak metin\u2026",
+  "builder.section-placeholder": "b\xF6l\xFCm ad\u0131\u2026",
+  "builder.opt.subtasks": "Alt g\xF6revler",
+  "builder.opt.sections": "B\xF6l\xFCmler",
+  "builder.opt.show-completed": "Tamamlananlar",
+  "builder.opt.noinput": "Giri\u015F yok",
+  "builder.opt.sort": "S\u0131rala",
+  "builder.opt.sort-default": "varsay\u0131lan",
+  "builder.opt.sort-priority": "\xF6ncelik",
+  "builder.opt.sort-due": "biti\u015F",
+  "builder.opt.sort-created": "olu\u015Fturulma",
+  "builder.opt.sort-title": "ba\u015Fl\u0131k",
+  "builder.opt.limit": "S\u0131n\u0131r",
+  "builder.opt.more": "Daha fazla g\xF6ster"
 };
 var templates9 = {
   "show-more": (n) => `Daha fazla g\xF6ster (${n})`,
+  "builder.match-count": (n) => `${n} e\u015Fle\u015Fen g\xF6rev`,
   "parse-error": {
     "expected-name": "\u0130sim bekleniyor",
     "unterminated-quote": "Kapat\u0131lmam\u0131\u015F t\u0131rnak i\u015Fareti",
@@ -1508,12 +1913,57 @@ var strings10 = {
   "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
   "subtask-of": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0434\u043B\u044F \xAB{title}\xBB",
   "subtask-placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u2026 (@\u043C\u0435\u0442\u043A\u0430 p1 \u0437\u0430\u0432\u0442\u0440\u0430 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044E\u0442\u0441\u044F)",
-  "command.refresh": "OpenTodo: \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
-  "command.insert-block": "OpenTodo: \u0432\u0441\u0442\u0430\u0432\u0438\u0442\u044C \u0431\u043B\u043E\u043A",
-  "command.not-configured": "OpenTodo Shortcodes: \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u2014 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430"
+  "command.refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
+  "command.insert-block": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u043B\u043E\u043A",
+  "command.quick-add": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
+  "quickadd.title": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
+  "quickadd.placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u2026 (#\u043F\u0440\u043E\u0435\u043A\u0442 @\u043C\u0435\u0442\u043A\u0430 p1 \u0437\u0430\u0432\u0442\u0440\u0430 \u0434\u043E\u043F\u0443\u0441\u043A\u0430\u044E\u0442\u0441\u044F)",
+  "quickadd.hint": "Enter \u2014 \u0441\u043E\u0437\u0434\u0430\u0442\u044C \xB7 Esc \u2014 \u0437\u0430\u043A\u0440\u044B\u0442\u044C. \u0411\u0435\u0437 #\u043F\u0440\u043E\u0435\u043A\u0442\u0430 \u0438 \u0434\u0430\u0442\u044B \u0437\u0430\u0434\u0430\u0447\u0430 \u043F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432\u043E \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0435.",
+  "quickadd.inbox": "\u2192 \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0435",
+  "command.not-configured": "OpenTodo: \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u2014 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430",
+  "builder.title": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u043B\u043E\u043A",
+  "builder.filter": "\u0424\u0438\u043B\u044C\u0442\u0440",
+  "builder.add-condition": "+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0443\u0441\u043B\u043E\u0432\u0438\u0435",
+  "builder.options": "\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u0431\u043B\u043E\u043A\u0430",
+  "builder.code-preview": "\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043A\u043E\u0434\u0430",
+  "builder.task-preview": "\u041F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0435 \u0437\u0430\u0434\u0430\u0447\u0438",
+  "builder.copy": "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043A\u043E\u0434",
+  "builder.copied": "\u041A\u043E\u0434 \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430",
+  "builder.no-match": "\u041D\u0435\u0442 \u043F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0437\u0430\u0434\u0430\u0447",
+  "builder.cancel": "\u041E\u0442\u043C\u0435\u043D\u0430",
+  "builder.insert": "\u0412\u0441\u0442\u0430\u0432\u0438\u0442\u044C",
+  "builder.and": "\u0418",
+  "builder.or": "\u0418\u041B\u0418",
+  "builder.type.due": "\u0421\u0440\u043E\u043A",
+  "builder.type.deadline": "\u0414\u0435\u0434\u043B\u0430\u0439\u043D",
+  "builder.type.created": "\u0421\u043E\u0437\u0434\u0430\u043D\u0430",
+  "builder.type.project": "\u041F\u0440\u043E\u0435\u043A\u0442",
+  "builder.type.noproject": "\u0411\u0435\u0437 \u043F\u0440\u043E\u0435\u043A\u0442\u0430",
+  "builder.type.nolabels": "\u0411\u0435\u0437 \u043C\u0435\u0442\u043E\u043A",
+  "builder.type.label": "\u041C\u0435\u0442\u043A\u0430",
+  "builder.type.priority": "\u041F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
+  "builder.type.keyword": "\u041A\u043B\u044E\u0447\u0435\u0432\u043E\u0435 \u0441\u043B\u043E\u0432\u043E",
+  "builder.type.search": "\u041F\u043E\u0438\u0441\u043A",
+  "builder.type.energy": "\u042D\u043D\u0435\u0440\u0433\u0438\u044F",
+  "builder.type.section": "\u0421\u0435\u043A\u0446\u0438\u044F",
+  "builder.search-placeholder": "\u0442\u0435\u043A\u0441\u0442 \u043F\u043E\u0438\u0441\u043A\u0430\u2026",
+  "builder.section-placeholder": "\u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0441\u0435\u043A\u0446\u0438\u0438\u2026",
+  "builder.opt.subtasks": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0438",
+  "builder.opt.sections": "\u0421\u0435\u043A\u0446\u0438\u0438",
+  "builder.opt.show-completed": "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D\u043D\u044B\u0435",
+  "builder.opt.noinput": "\u0411\u0435\u0437 \u043F\u043E\u043B\u044F \u0432\u0432\u043E\u0434\u0430",
+  "builder.opt.sort": "\u0421\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u043A\u0430",
+  "builder.opt.sort-default": "\u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
+  "builder.opt.sort-priority": "\u043F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
+  "builder.opt.sort-due": "\u0441\u0440\u043E\u043A",
+  "builder.opt.sort-created": "\u0441\u043E\u0437\u0434\u0430\u043D\u0438\u0435",
+  "builder.opt.sort-title": "\u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435",
+  "builder.opt.limit": "\u041B\u0438\u043C\u0438\u0442",
+  "builder.opt.more": "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451"
 };
 var templates10 = {
   "show-more": (n) => `\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451 (${n})`,
+  "builder.match-count": (n) => `${n} \u043F\u043E\u0434\u0445\u043E\u0434${n !== 1 ? "\u0430\u044E\u0449\u0438\u0445 \u0437\u0430\u0434\u0430\u0447" : "\u0430\u044F \u0437\u0430\u0434\u0430\u0447\u0430"}`,
   "parse-error": {
     "expected-name": "\u041E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u043C\u044F",
     "unterminated-quote": "\u041D\u0435\u0437\u0430\u043A\u0440\u044B\u0442\u044B\u0435 \u043A\u0430\u0432\u044B\u0447\u043A\u0438",
@@ -1596,12 +2046,57 @@ var strings11 = {
   "create": "Creare",
   "subtask-of": "Subsarcin\u0103 a \u201E{title}\u201D",
   "subtask-placeholder": "Titlu\u2026 (@etichet\u0103 p1 m\xE2ine acceptate)",
-  "command.refresh": "OpenTodo: re\xEEmprosp\u0103teaz\u0103",
-  "command.insert-block": "OpenTodo: insereaz\u0103 un bloc",
-  "command.not-configured": "OpenTodo Shortcodes: neconectat \u2014 set\u0103rile pluginului"
+  "command.refresh": "Re\xEEmprosp\u0103teaz\u0103",
+  "command.insert-block": "Creeaz\u0103 un bloc",
+  "command.quick-add": "Adaug\u0103 o sarcin\u0103",
+  "quickadd.title": "Adaug\u0103 o sarcin\u0103",
+  "quickadd.placeholder": "Titlu\u2026 (#proiect @etichet\u0103 p1 m\xE2ine acceptate)",
+  "quickadd.hint": "Enter pentru a crea \xB7 Esc pentru a \xEEnchide. F\u0103r\u0103 #proiect sau dat\u0103, sarcina merge \xEEn inbox.",
+  "quickadd.inbox": "\u2192 inbox",
+  "command.not-configured": "OpenTodo: neconectat \u2014 set\u0103rile pluginului",
+  "builder.title": "Creeaz\u0103 un bloc",
+  "builder.filter": "Filtru",
+  "builder.add-condition": "+ Adaug\u0103 o condi\u021Bie",
+  "builder.options": "Op\u021Biuni bloc",
+  "builder.code-preview": "Previzualizare cod",
+  "builder.task-preview": "Sarcini corespunz\u0103toare",
+  "builder.copy": "Copiaz\u0103 codul",
+  "builder.copied": "Cod copiat \xEEn clipboard",
+  "builder.no-match": "Nicio sarcin\u0103 nu corespunde",
+  "builder.cancel": "Anuleaz\u0103",
+  "builder.insert": "Insereaz\u0103",
+  "builder.and": "\u0218I",
+  "builder.or": "SAU",
+  "builder.type.due": "Scaden\u021B\u0103",
+  "builder.type.deadline": "Termen limit\u0103",
+  "builder.type.created": "Creat\u0103 la",
+  "builder.type.project": "Proiect",
+  "builder.type.noproject": "F\u0103r\u0103 proiect",
+  "builder.type.nolabels": "F\u0103r\u0103 etichete",
+  "builder.type.label": "Etichet\u0103",
+  "builder.type.priority": "Prioritate",
+  "builder.type.keyword": "Cuv\xE2nt cheie",
+  "builder.type.search": "C\u0103utare",
+  "builder.type.energy": "Energie",
+  "builder.type.section": "Sec\u021Biune",
+  "builder.search-placeholder": "text de c\u0103utat\u2026",
+  "builder.section-placeholder": "nume sec\u021Biune\u2026",
+  "builder.opt.subtasks": "Subsarcini",
+  "builder.opt.sections": "Sec\u021Biuni",
+  "builder.opt.show-completed": "Finalizate",
+  "builder.opt.noinput": "F\u0103r\u0103 c\xE2mp",
+  "builder.opt.sort": "Sortare",
+  "builder.opt.sort-default": "implicit",
+  "builder.opt.sort-priority": "prioritate",
+  "builder.opt.sort-due": "scaden\u021B\u0103",
+  "builder.opt.sort-created": "creare",
+  "builder.opt.sort-title": "titlu",
+  "builder.opt.limit": "Limit\u0103",
+  "builder.opt.more": "Arat\u0103 mai multe"
 };
 var templates11 = {
   "show-more": (n) => `Arat\u0103 mai multe (${n})`,
+  "builder.match-count": (n) => `${n} sarcini corespunz\u0103toare`,
   "parse-error": {
     "expected-name": "Nume a\u0219teptat",
     "unterminated-quote": "Ghilimele \xEEnchise gre\u0219it",
@@ -1681,12 +2176,57 @@ var strings12 = {
   "create": "\u4F5C\u6210",
   "subtask-of": "\u300C{title}\u300D\u306E\u30B5\u30D6\u30BF\u30B9\u30AF",
   "subtask-placeholder": "\u30BF\u30A4\u30C8\u30EB\u2026\uFF08@\u30E9\u30D9\u30EB p1 \u660E\u65E5 \u304C\u4F7F\u3048\u307E\u3059\uFF09",
-  "command.refresh": "OpenTodo: \u66F4\u65B0",
-  "command.insert-block": "OpenTodo: \u30D6\u30ED\u30C3\u30AF\u3092\u633F\u5165",
-  "command.not-configured": "OpenTodo Shortcodes: \u672A\u63A5\u7D9A \u2014 \u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u8A2D\u5B9A"
+  "command.refresh": "\u66F4\u65B0",
+  "command.insert-block": "\u30D6\u30ED\u30C3\u30AF\u3092\u4F5C\u6210",
+  "command.quick-add": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
+  "quickadd.title": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
+  "quickadd.placeholder": "\u30BF\u30A4\u30C8\u30EB\u2026\uFF08#\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8 @\u30E9\u30D9\u30EB p1 \u660E\u65E5 \u5165\u529B\u53EF\uFF09",
+  "quickadd.hint": "Enter \u3067\u4F5C\u6210 \xB7 Esc \u3067\u9589\u3058\u308B\u3002#\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3082\u65E5\u4ED8\u3082\u306A\u3044\u5834\u5408\u3001\u30BF\u30B9\u30AF\u306F\u53D7\u4FE1\u7BB1\u306B\u5165\u308A\u307E\u3059\u3002",
+  "quickadd.inbox": "\u2192 \u53D7\u4FE1\u7BB1",
+  "command.not-configured": "OpenTodo: \u672A\u63A5\u7D9A \u2014 \u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u8A2D\u5B9A",
+  "builder.title": "\u30D6\u30ED\u30C3\u30AF\u3092\u4F5C\u6210",
+  "builder.filter": "\u30D5\u30A3\u30EB\u30BF\u30FC",
+  "builder.add-condition": "+ \u6761\u4EF6\u3092\u8FFD\u52A0",
+  "builder.options": "\u30D6\u30ED\u30C3\u30AF\u306E\u30AA\u30D7\u30B7\u30E7\u30F3",
+  "builder.code-preview": "\u30B3\u30FC\u30C9\u30D7\u30EC\u30D3\u30E5\u30FC",
+  "builder.task-preview": "\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF",
+  "builder.copy": "\u30B3\u30FC\u30C9\u3092\u30B3\u30D4\u30FC",
+  "builder.copied": "\u30B3\u30FC\u30C9\u3092\u30AF\u30EA\u30C3\u30D7\u30DC\u30FC\u30C9\u306B\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F",
+  "builder.no-match": "\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF\u306F\u3042\u308A\u307E\u305B\u3093",
+  "builder.cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
+  "builder.insert": "\u633F\u5165",
+  "builder.and": "\u304B\u3064",
+  "builder.or": "\u307E\u305F\u306F",
+  "builder.type.due": "\u671F\u65E5",
+  "builder.type.deadline": "\u7DE0\u3081\u5207\u308A",
+  "builder.type.created": "\u4F5C\u6210\u65E5",
+  "builder.type.project": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8",
+  "builder.type.noproject": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306A\u3057",
+  "builder.type.nolabels": "\u30E9\u30D9\u30EB\u306A\u3057",
+  "builder.type.label": "\u30E9\u30D9\u30EB",
+  "builder.type.priority": "\u512A\u5148\u5EA6",
+  "builder.type.keyword": "\u30AD\u30FC\u30EF\u30FC\u30C9",
+  "builder.type.search": "\u691C\u7D22",
+  "builder.type.energy": "\u30A8\u30CD\u30EB\u30AE\u30FC",
+  "builder.type.section": "\u30BB\u30AF\u30B7\u30E7\u30F3",
+  "builder.search-placeholder": "\u691C\u7D22\u30C6\u30AD\u30B9\u30C8\u2026",
+  "builder.section-placeholder": "\u30BB\u30AF\u30B7\u30E7\u30F3\u540D\u2026",
+  "builder.opt.subtasks": "\u30B5\u30D6\u30BF\u30B9\u30AF",
+  "builder.opt.sections": "\u30BB\u30AF\u30B7\u30E7\u30F3",
+  "builder.opt.show-completed": "\u5B8C\u4E86",
+  "builder.opt.noinput": "\u5165\u529B\u6B04\u306A\u3057",
+  "builder.opt.sort": "\u4E26\u3073\u66FF\u3048",
+  "builder.opt.sort-default": "\u30C7\u30D5\u30A9\u30EB\u30C8",
+  "builder.opt.sort-priority": "\u512A\u5148\u5EA6",
+  "builder.opt.sort-due": "\u671F\u65E5",
+  "builder.opt.sort-created": "\u4F5C\u6210\u65E5",
+  "builder.opt.sort-title": "\u30BF\u30A4\u30C8\u30EB",
+  "builder.opt.limit": "\u4E0A\u9650",
+  "builder.opt.more": "\u3055\u3089\u306B\u8868\u793A"
 };
 var templates12 = {
   "show-more": (n) => `\u3055\u3089\u306B\u8868\u793A\uFF08${n}\uFF09`,
+  "builder.match-count": (n) => `\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF ${n} \u4EF6`,
   "parse-error": {
     "expected-name": "\u540D\u524D\u304C\u5FC5\u8981\u3067\u3059",
     "unterminated-quote": "\u5F15\u7528\u7B26\u304C\u9589\u3058\u3089\u308C\u3066\u3044\u307E\u305B\u3093",
@@ -1760,12 +2300,57 @@ var strings13 = {
   "create": "\u5EFA\u7ACB",
   "subtask-of": "\u300C{title}\u300D\u7684\u5B50\u4EFB\u52D9",
   "subtask-placeholder": "\u6A19\u984C\u2026\uFF08\u53EF\u7528 @\u6A19\u7C64 p1 \u660E\u5929\uFF09",
-  "command.refresh": "OpenTodo\uFF1A\u91CD\u65B0\u6574\u7406",
-  "command.insert-block": "OpenTodo\uFF1A\u63D2\u5165\u5340\u584A",
-  "command.not-configured": "OpenTodo Shortcodes\uFF1A\u672A\u9023\u7DDA \u2014 \u5916\u639B\u8A2D\u5B9A"
+  "command.refresh": "\u91CD\u65B0\u6574\u7406",
+  "command.insert-block": "\u5EFA\u7ACB\u5340\u584A",
+  "command.quick-add": "\u65B0\u589E\u4EFB\u52D9",
+  "quickadd.title": "\u65B0\u589E\u4EFB\u52D9",
+  "quickadd.placeholder": "\u6A19\u984C\u2026\uFF08\u53EF\u8F38\u5165 #\u5C08\u6848 @\u6A19\u7C64 p1 \u660E\u5929\uFF09",
+  "quickadd.hint": "Enter \u5EFA\u7ACB \xB7 Esc \u95DC\u9589\u3002\u6C92\u6709 #\u5C08\u6848\u6216\u65E5\u671F\u6642\uFF0C\u4EFB\u52D9\u6703\u9032\u5230\u6536\u4EF6\u5323\u3002",
+  "quickadd.inbox": "\u2192 \u6536\u4EF6\u5323",
+  "command.not-configured": "OpenTodo\uFF1A\u672A\u9023\u7DDA \u2014 \u5916\u639B\u8A2D\u5B9A",
+  "builder.title": "\u5EFA\u7ACB\u5340\u584A",
+  "builder.filter": "\u7BE9\u9078\u5668",
+  "builder.add-condition": "+ \u65B0\u589E\u689D\u4EF6",
+  "builder.options": "\u5340\u584A\u9078\u9805",
+  "builder.code-preview": "\u7A0B\u5F0F\u78BC\u9810\u89BD",
+  "builder.task-preview": "\u7B26\u5408\u7684\u4EFB\u52D9",
+  "builder.copy": "\u8907\u88FD\u7A0B\u5F0F\u78BC",
+  "builder.copied": "\u7A0B\u5F0F\u78BC\u5DF2\u8907\u88FD\u5230\u526A\u8CBC\u7C3F",
+  "builder.no-match": "\u6C92\u6709\u7B26\u5408\u7684\u4EFB\u52D9",
+  "builder.cancel": "\u53D6\u6D88",
+  "builder.insert": "\u63D2\u5165",
+  "builder.and": "\u4E14",
+  "builder.or": "\u6216",
+  "builder.type.due": "\u5230\u671F\u65E5",
+  "builder.type.deadline": "\u622A\u6B62\u65E5",
+  "builder.type.created": "\u5EFA\u7ACB\u65BC",
+  "builder.type.project": "\u5C08\u6848",
+  "builder.type.noproject": "\u7121\u5C08\u6848",
+  "builder.type.nolabels": "\u7121\u6A19\u7C64",
+  "builder.type.label": "\u6A19\u7C64",
+  "builder.type.priority": "\u512A\u5148\u9806\u5E8F",
+  "builder.type.keyword": "\u95DC\u9375\u5B57",
+  "builder.type.search": "\u641C\u5C0B",
+  "builder.type.energy": "\u7CBE\u529B",
+  "builder.type.section": "\u5340\u6BB5",
+  "builder.search-placeholder": "\u641C\u5C0B\u6587\u5B57\u2026",
+  "builder.section-placeholder": "\u5340\u6BB5\u540D\u7A31\u2026",
+  "builder.opt.subtasks": "\u5B50\u4EFB\u52D9",
+  "builder.opt.sections": "\u5340\u6BB5",
+  "builder.opt.show-completed": "\u5DF2\u5B8C\u6210",
+  "builder.opt.noinput": "\u7121\u8F38\u5165\u6B04",
+  "builder.opt.sort": "\u6392\u5E8F",
+  "builder.opt.sort-default": "\u9810\u8A2D",
+  "builder.opt.sort-priority": "\u512A\u5148\u9806\u5E8F",
+  "builder.opt.sort-due": "\u5230\u671F\u65E5",
+  "builder.opt.sort-created": "\u5EFA\u7ACB\u65E5",
+  "builder.opt.sort-title": "\u6A19\u984C",
+  "builder.opt.limit": "\u4E0A\u9650",
+  "builder.opt.more": "\u986F\u793A\u66F4\u591A"
 };
 var templates13 = {
   "show-more": (n) => `\u986F\u793A\u66F4\u591A\uFF08${n}\uFF09`,
+  "builder.match-count": (n) => `${n} \u500B\u7B26\u5408\u7684\u4EFB\u52D9`,
   "parse-error": {
     "expected-name": "\u9810\u671F\u540D\u7A31",
     "unterminated-quote": "\u5F15\u865F\u672A\u9589\u5408",
@@ -2734,6 +3319,141 @@ function parseQuickAdd(input, engine) {
   return result;
 }
 
+// src/autocomplete.ts
+function tokenAtCaret(value, caret) {
+  const pos = Math.min(Math.max(caret, 0), value.length);
+  const before = value.slice(0, pos);
+  const after = value.slice(pos);
+  const left = before.match(/[^\s]+$/)?.[0] ?? "";
+  const right = after.match(/^[^\s]+/)?.[0] ?? "";
+  const word = left + right;
+  if (!word || word[0] !== "#" && word[0] !== "@" || word.length < 2) return null;
+  return { token: word, start: pos - left.length };
+}
+function formatAcceptedToken(prefix, name) {
+  return /\s/.test(name) ? `${prefix}"${name}"` : prefix + name;
+}
+function attachAutocomplete(input, engine, opts) {
+  let popup = null;
+  let suppressNextShow = false;
+  const listNames = (prefix) => {
+    const source = prefix === "#" ? [...engine.projects.values()].filter((p) => !p.deleted_at && !p.archived) : [...engine.labels.values()].filter((l) => !l.deleted_at);
+    return source.map((x) => x.name).sort((a, b) => a.localeCompare(b));
+  };
+  const currentToken = () => tokenAtCaret(input.value, input.selectionStart ?? input.value.length);
+  const dismiss = () => {
+    if (popup) {
+      popup.el.remove();
+      popup = null;
+    }
+  };
+  const show = (token, start) => {
+    const prefix = token[0];
+    const query = token.slice(1).toLowerCase();
+    const matches = listNames(prefix).filter(
+      (name) => name.toLowerCase().includes(query)
+    );
+    if (matches.length === 0) {
+      dismiss();
+      return;
+    }
+    if (!popup) {
+      const el = createDiv({ cls: "ot-autocomplete" });
+      (opts?.host ?? activeDocument.body).appendChild(el);
+      popup = { el, items: matches, selected: 0, token, start };
+    } else {
+      popup.items = matches;
+      popup.selected = 0;
+      popup.token = token;
+      popup.start = start;
+    }
+    popup.el.empty();
+    const max = 8;
+    popup.items.slice(0, max).forEach((name, i) => {
+      const item = popup.el.createDiv({
+        cls: "ot-autocomplete-item" + (i === popup.selected ? " is-active" : "")
+      });
+      item.createSpan({ cls: "ot-autocomplete-prefix", text: prefix });
+      item.createSpan({ text: name });
+      item.onclick = () => {
+        accept(name);
+      };
+    });
+    if (matches.length > max) {
+      popup.el.createDiv({ cls: "ot-autocomplete-more" });
+    }
+    position();
+  };
+  const position = () => {
+    if (!popup) return;
+    const rect = input.getBoundingClientRect();
+    popup.el.setCssProps({
+      left: `${rect.left}px`,
+      top: `${rect.bottom + 4}px`,
+      width: `${Math.max(rect.width, 220)}px`
+    });
+  };
+  const accept = (name) => {
+    if (!popup) return;
+    const { token, start } = popup;
+    const quoted = formatAcceptedToken(token[0], name);
+    input.value = input.value.slice(0, start) + quoted + input.value.slice(start + token.length);
+    const caret = start + quoted.length;
+    input.setSelectionRange(caret, caret);
+    dismiss();
+    input.focus();
+    suppressNextShow = true;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const onKeyDown = (e) => {
+    const p = popup;
+    if (!p) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.key === "ArrowDown" ? 1 : -1;
+      const visible = Math.min(p.items.length, 8);
+      p.selected = (p.selected + delta + visible) % visible;
+      const items = p.el.querySelectorAll(".ot-autocomplete-item");
+      items.forEach((item, i) => {
+        item.classList.toggle("is-active", i === p.selected);
+      });
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      e.preventDefault();
+      e.stopPropagation();
+      const name = p.items[p.selected];
+      if (name) accept(name);
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      dismiss();
+    }
+  };
+  const onInput = () => {
+    if (suppressNextShow) {
+      suppressNextShow = false;
+      return;
+    }
+    const cur = currentToken();
+    if (cur) show(cur.token, cur.start);
+    else dismiss();
+  };
+  const onBlur = () => {
+    window.setTimeout(dismiss, 150);
+  };
+  input.addEventListener("input", onInput);
+  input.addEventListener("keydown", onKeyDown);
+  input.addEventListener("blur", onBlur);
+  return {
+    destroy() {
+      dismiss();
+      input.removeEventListener("input", onInput);
+      input.removeEventListener("keydown", onKeyDown);
+      input.removeEventListener("blur", onBlur);
+    },
+    isOpen: () => popup !== null
+  };
+}
+
 // src/renderer.ts
 var PRIORITY_CSS_VARS = {
   1: "var(--ot-p1)",
@@ -2814,6 +3534,9 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
   noinput = false;
   visibleCount = 0;
   sectionVisibleCounts = /* @__PURE__ */ new Map();
+  /** Per-render cleanables (autocomplete popups) — flushed onunload
+   * and before each full re-render via `cleanupTransient()`. */
+  onunloadCleanup = [];
   onload() {
     this.render();
     const cb = () => this.render();
@@ -2822,9 +3545,13 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
   }
   onunload() {
     this.unsubscribe?.();
+    for (const fn of this.onunloadCleanup) fn();
+    this.onunloadCleanup = [];
   }
   render() {
     const el = this.containerEl;
+    for (const fn of this.onunloadCleanup) fn();
+    this.onunloadCleanup = [];
     el.empty();
     el.addClass("opentodo-shortcode");
     try {
@@ -3333,10 +4060,13 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     titleEl.replaceWith(input);
     input.focus();
     input.select();
+    const autocomplete = attachAutocomplete(input, this.engine);
+    this.onunloadCleanup.push(() => autocomplete.destroy());
     let settled = false;
     const save = async () => {
       if (settled) return;
       settled = true;
+      autocomplete.destroy();
       const raw = input.value.trim();
       if (raw && raw !== task.title) {
         const qa = parseQuickAdd(raw, this.engine);
@@ -3353,9 +4083,11 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     };
     const cancel = () => {
       settled = true;
+      autocomplete.destroy();
       this.render();
     };
     input.addEventListener("keydown", (e) => {
+      if (autocomplete.isOpen()) return;
       if (e.key === "Enter") {
         input.disabled = true;
         void save();
@@ -3384,7 +4116,11 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     const btns = box.createDiv({ cls: "ot-modal-btns" });
     const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
-    const close = () => overlay.remove();
+    const autocomplete = attachAutocomplete(input, this.engine, { host: box });
+    const close = () => {
+      autocomplete.destroy();
+      overlay.remove();
+    };
     const create = async () => {
       const raw = input.value.trim();
       if (!raw) return close();
@@ -3409,6 +4145,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     okBtn.addEventListener("click", () => void create());
     cancelBtn.addEventListener("click", close);
     input.addEventListener("keydown", (e) => {
+      if (autocomplete.isOpen()) return;
       if (e.key === "Enter") void create();
       if (e.key === "Escape") close();
     });
@@ -3426,7 +4163,10 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
       cls: "ot-new-input",
       placeholder: t("add-task")
     });
+    const autocomplete = attachAutocomplete(input, this.engine, { host: row });
+    this.onunloadCleanup.push(() => autocomplete.destroy());
     input.addEventListener("keydown", (e) => {
+      if (autocomplete.isOpen()) return;
       if (e.key === "Enter" && input.value.trim()) {
         input.disabled = true;
         const qa = parseQuickAdd(input.value.trim(), this.engine);
@@ -3450,8 +4190,528 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
   }
 };
 
+// src/blockbuilder.ts
+var import_obsidian4 = require("obsidian");
+var DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
+var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
+var BlockBuilderModal = class extends import_obsidian4.Modal {
+  constructor(app, engine, onInsert, activeEditor) {
+    super(app);
+    this.engine = engine;
+    this.onInsert = onInsert;
+    this.activeEditor = activeEditor;
+  }
+  conditions = [];
+  connector = "and";
+  opts = {
+    sort: "",
+    sortDesc: false,
+    limit: null,
+    more: null,
+    subtasks: false,
+    sections: false,
+    showCompleted: false,
+    noinput: false
+  };
+  onOpen() {
+    this.contentEl.addClass("opentodo-builder");
+    this.titleEl.setText(t("builder.title"));
+    this.renderAll();
+  }
+  /* ── Full re-render (state is small, no granularity needed) ── */
+  renderAll() {
+    const el = this.contentEl;
+    el.empty();
+    el.createEl("h3", { text: t("builder.filter") });
+    const condHost = el.createDiv({ cls: "opentodo-builder-conditions" });
+    this.conditions.forEach((cond, idx) => {
+      condHost.appendChild(this.renderConditionRow(cond, idx));
+    });
+    condHost.createEl("button", {
+      cls: "opentodo-builder-add",
+      text: t("builder.add-condition")
+    }).onclick = () => {
+      this.conditions.push({ type: "keyword", op: "=", value: "overdue" });
+      this.renderAll();
+    };
+    el.createEl("h3", { text: t("builder.options") });
+    this.renderOptions(el);
+    el.createEl("h3", { text: t("builder.code-preview") });
+    const preview = el.createDiv({ cls: "opentodo-builder-code" });
+    preview.setText(this.buildCode());
+    const copyBtn = el.createEl("button", {
+      cls: "opentodo-builder-copy mod-cta",
+      text: t("builder.copy")
+    });
+    copyBtn.onclick = async () => {
+      await navigator.clipboard.writeText(this.buildCode());
+      new import_obsidian4.Notice(t("builder.copied"));
+    };
+    el.appendChild(copyBtn);
+    el.createEl("h3", { text: t("builder.task-preview") });
+    const listEl = el.createDiv({ cls: "opentodo-builder-tasks" });
+    const tasks = this.matchingTasks();
+    if (tasks.length === 0) {
+      listEl.createDiv({ cls: "opentodo-builder-empty", text: t("builder.no-match") });
+    } else {
+      const max = 8;
+      tasks.slice(0, max).forEach((task) => {
+        const row = listEl.createDiv({ cls: "opentodo-builder-task" });
+        const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${task.priority ?? 4}` });
+        badge.style.color = `var(--ot-p${task.priority ?? 4})`;
+        row.createSpan({ text: task.title });
+        const meta = row.createSpan({ cls: "opentodo-builder-meta" });
+        const parts = [];
+        if (task.due) parts.push(task.due.date);
+        const proj = this.engine.getProjectName(task.project_id);
+        if (proj) parts.push(proj);
+        meta.setText(parts.join(" \xB7 "));
+      });
+      if (tasks.length > max) {
+        listEl.createDiv({
+          cls: "opentodo-builder-more",
+          text: tf("builder.match-count")(tasks.length)
+        });
+      }
+    }
+    const footer = el.createDiv({ cls: "opentodo-builder-footer" });
+    const info = footer.createDiv({ cls: "opentodo-builder-info" });
+    info.setText(tf("builder.match-count")(tasks.length));
+    const actions = footer.createDiv({ cls: "opentodo-builder-actions" });
+    actions.createEl("button", { text: t("builder.cancel") }).onclick = () => this.close();
+    actions.createEl("button", {
+      cls: "mod-cta",
+      text: t("builder.insert")
+    }).onclick = () => {
+      const editor = this.activeEditor();
+      if (!editor) return;
+      this.onInsert(editor, this.buildCode());
+      this.close();
+    };
+  }
+  /* ── One condition row ── */
+  renderConditionRow(cond, idx) {
+    const row = createDiv({ cls: "opentodo-builder-condition" });
+    if (idx > 0) {
+      const conn = row.createEl("button", {
+        cls: "opentodo-builder-connector",
+        text: this.connector === "and" ? t("builder.and") : t("builder.or")
+      });
+      conn.onclick = () => {
+        this.connector = this.connector === "and" ? "or" : "and";
+        this.renderAll();
+      };
+    }
+    const typeNames = [
+      ["due", t("builder.type.due")],
+      ["deadline", t("builder.type.deadline")],
+      ["created", t("builder.type.created")],
+      ["project", t("builder.type.project")],
+      ["noproject", t("builder.type.noproject")],
+      ["nolabels", t("builder.type.nolabels")],
+      ["label", t("builder.type.label")],
+      ["priority", t("builder.type.priority")],
+      ["keyword", t("builder.type.keyword")],
+      ["search", t("builder.type.search")],
+      ["energy", t("builder.type.energy")],
+      ["section", t("builder.type.section")]
+    ];
+    createBuilderSelect(
+      row,
+      typeNames.map(([id, label]) => ({ value: id, label })),
+      cond.type,
+      (v) => {
+        cond.type = v;
+        cond.op = "=";
+        cond.value = defaultValueFor(cond.type, this.engine);
+        this.renderAll();
+      }
+    );
+    const isDate = cond.type === "due" || cond.type === "deadline" || cond.type === "created";
+    if (isDate) {
+      createBuilderSelect(
+        row,
+        ["=", "<", "<=", ">=", ">"].map((op) => ({ value: op, label: op })),
+        cond.op,
+        (v) => {
+          cond.op = v;
+          this.renderAll();
+        }
+      );
+      createBuilderSelect(
+        row,
+        DATE_VALUE_CHOICES.map((v) => ({ value: v, label: v })),
+        cond.value,
+        (v) => {
+          cond.value = v;
+          this.renderAll();
+        }
+      );
+    } else if (cond.type === "project") {
+      const projects = [...this.engine.projects.values()].filter((p) => !p.deleted_at && !p.archived).sort((a, b) => a.name.localeCompare(b.name));
+      createBuilderSelect(
+        row,
+        projects.map((p) => ({ value: p.name, label: "#" + p.name })),
+        cond.value,
+        (v) => {
+          cond.value = v;
+          this.renderAll();
+        }
+      );
+    } else if (cond.type === "label") {
+      const labels = [...this.engine.labels.values()].filter((l) => !l.deleted_at).sort((a, b) => a.name.localeCompare(b.name));
+      createBuilderSelect(
+        row,
+        labels.map((l) => ({ value: l.name, label: "@" + l.name })),
+        cond.value,
+        (v) => {
+          cond.value = v;
+          this.renderAll();
+        }
+      );
+    } else if (cond.type === "priority") {
+      createBuilderSelect(
+        row,
+        ["p1", "p2", "p3", "p4"].map((v) => ({ value: v, label: v })),
+        cond.value,
+        (v) => {
+          cond.value = v;
+          this.renderAll();
+        }
+      );
+    } else if (cond.type === "keyword") {
+      createBuilderSelect(
+        row,
+        KEYWORD_CHOICES.map((v) => ({ value: v, label: v })),
+        cond.value,
+        (v) => {
+          cond.value = v;
+          this.renderAll();
+        }
+      );
+    } else if (cond.type === "energy") {
+      createBuilderSelect(
+        row,
+        ["deep", "medium", "low"].map((v) => ({ value: v, label: v })),
+        cond.value,
+        (v) => {
+          cond.value = v;
+          this.renderAll();
+        }
+      );
+    } else if (cond.type === "search" || cond.type === "section") {
+    } else {
+    }
+    if (cond.type === "search" || cond.type === "section") {
+      const input = row.createEl("input", {
+        cls: "opentodo-builder-input",
+        type: "text"
+      });
+      input.placeholder = cond.type === "search" ? t("builder.search-placeholder") : t("builder.section-placeholder");
+      input.value = cond.value;
+      input.oninput = () => {
+        cond.value = input.value;
+        this.updatePreviewOnly();
+      };
+    }
+    const rm = row.createEl("button", { cls: "opentodo-builder-remove", text: "\u2715" });
+    rm.onclick = () => {
+      this.conditions.splice(idx, 1);
+      this.renderAll();
+    };
+    return row;
+  }
+  /* ── Block options ── */
+  renderOptions(el) {
+    const row = el.createDiv({ cls: "opentodo-builder-optrow" });
+    const mkToggle = (label, on, cb) => {
+      const b = row.createEl("button", {
+        cls: "opentodo-builder-opt" + (on ? " is-on" : ""),
+        text: label
+      });
+      b.onclick = () => {
+        cb(!on);
+      };
+      return b;
+    };
+    mkToggle(t("builder.opt.subtasks"), this.opts.subtasks, (v) => {
+      this.opts.subtasks = v;
+      this.renderAll();
+    });
+    mkToggle(t("builder.opt.sections"), this.opts.sections, (v) => {
+      this.opts.sections = v;
+      this.renderAll();
+    });
+    mkToggle(t("builder.opt.show-completed"), this.opts.showCompleted, (v) => {
+      this.opts.showCompleted = v;
+      this.renderAll();
+    });
+    mkToggle(t("builder.opt.noinput"), this.opts.noinput, (v) => {
+      this.opts.noinput = v;
+      this.renderAll();
+    });
+    const sortWrap = row.createDiv({ cls: "opentodo-builder-opt opentodo-builder-opt-select" });
+    sortWrap.createSpan({ text: t("builder.opt.sort") });
+    createBuilderSelect(
+      sortWrap,
+      [
+        { value: "", label: t("builder.opt.sort-default") },
+        { value: "priority", label: t("builder.opt.sort-priority") },
+        { value: "due", label: t("builder.opt.sort-due") },
+        { value: "created", label: t("builder.opt.sort-created") },
+        { value: "title", label: t("builder.opt.sort-title") }
+      ],
+      this.opts.sort,
+      (v) => {
+        this.opts.sort = v;
+        this.renderAll();
+      }
+    );
+    const desc = sortWrap.createEl("input", { type: "checkbox" });
+    desc.checked = this.opts.sortDesc;
+    desc.onchange = () => {
+      this.opts.sortDesc = desc.checked;
+      this.renderAll();
+    };
+    sortWrap.createSpan({ text: " desc" });
+    const limitWrap = row.createDiv({ cls: "opentodo-builder-opt" });
+    limitWrap.createSpan({ text: t("builder.opt.limit") });
+    const limitInput = limitWrap.createEl("input", {
+      type: "number",
+      cls: "opentodo-builder-num"
+    });
+    limitInput.min = "1";
+    limitInput.value = this.opts.limit ? String(this.opts.limit) : "";
+    limitInput.onchange = () => {
+      this.opts.limit = limitInput.value ? parseInt(limitInput.value, 10) : null;
+      this.renderAll();
+    };
+    const moreWrap = row.createDiv({ cls: "opentodo-builder-opt" });
+    moreWrap.createSpan({ text: t("builder.opt.more") });
+    const moreInput = moreWrap.createEl("input", {
+      type: "number",
+      cls: "opentodo-builder-num"
+    });
+    moreInput.min = "1";
+    moreInput.value = this.opts.more ? String(this.opts.more) : "";
+    moreInput.onchange = () => {
+      this.opts.more = moreInput.value ? parseInt(moreInput.value, 10) : null;
+      this.renderAll();
+    };
+  }
+  /* ── Code generation ── */
+  buildFilterString() {
+    return this.conditions.map((cond) => {
+      switch (cond.type) {
+        case "due":
+        case "deadline":
+        case "created":
+          return `${cond.type} ${cond.op} ${cond.value}`;
+        case "project":
+          return cond.value ? `#${quoteNameIfNeeded(cond.value)}` : "";
+        case "noproject":
+          return "no project";
+        case "nolabels":
+          return "no labels";
+        case "label":
+          return cond.value ? `@${quoteNameIfNeeded(cond.value)}` : "";
+        case "priority":
+          return cond.value;
+        case "keyword":
+          return cond.value;
+        case "search":
+          return `search:${cond.value || "\u2026"}`;
+        case "energy":
+          return `energy:${cond.value}`;
+        case "section":
+          return `section:${cond.value || "\u2026"}`;
+      }
+    }).filter(Boolean).join(this.connector === "and" ? " & " : " | ");
+  }
+  buildCode() {
+    const filter = this.buildFilterString().trim();
+    const lines = filter ? [filter] : [];
+    if (this.opts.sort) lines.push(`sort: ${this.opts.sort}${this.opts.sortDesc ? " desc" : ""}`);
+    if (this.opts.limit) lines.push(`limit: ${this.opts.limit}`);
+    if (this.opts.more) lines.push(`more: ${this.opts.more}`);
+    if (this.opts.subtasks) lines.push("subtasks");
+    if (this.opts.sections) lines.push("sections");
+    if (this.opts.showCompleted) lines.push("show: completed");
+    if (this.opts.noinput) lines.push("noinput");
+    return "```opentodo\n" + lines.join("\n") + "\n```";
+  }
+  /* ── Matching tasks (real evaluation via the plugin's filter engine) ── */
+  matchingTasks() {
+    const filterStr = this.buildFilterString();
+    if (!filterStr.trim()) {
+      return [...this.engine.tasks.values()].filter(
+        (task) => !task.deleted_at && !task.completed_at
+      );
+    }
+    try {
+      const node = parseFilter(filterStr);
+      return evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
+    } catch {
+      return [];
+    }
+  }
+  /** Text inputs trigger a full re-render when they lose focus, but
+   * keystroke-level updates only refresh the code preview (rebuilding
+   * the whole modal on every keypress would lose input focus). */
+  updatePreviewOnly() {
+    const code = this.contentEl.querySelector(".opentodo-builder-code");
+    if (code) code.setText(this.buildCode());
+  }
+};
+function defaultValueFor(type, engine) {
+  switch (type) {
+    case "due":
+    case "deadline":
+    case "created":
+      return "today";
+    case "project": {
+      const p = [...engine.projects.values()].filter((x) => !x.deleted_at && !x.archived).sort((a, b) => a.name.localeCompare(b.name))[0];
+      return p?.name ?? "";
+    }
+    case "label":
+      return "";
+    case "priority":
+      return "p1";
+    case "keyword":
+      return "overdue";
+    case "energy":
+      return "deep";
+    default:
+      return "";
+  }
+}
+function quoteNameIfNeeded(name) {
+  return /\s/.test(name) ? `"${name}"` : name;
+}
+function createBuilderSelect(host, options, current, onChange) {
+  const sel = host.createEl("select", { cls: "opentodo-builder-select" });
+  let matched = false;
+  for (const o of options) {
+    const opt = sel.createEl("option");
+    opt.value = o.value;
+    opt.textContent = o.label;
+    if (o.value === current) {
+      opt.selected = true;
+      matched = true;
+    }
+  }
+  if (!matched && options.length > 0) {
+    sel.value = options[0].value;
+    window.setTimeout(() => onChange(options[0].value), 0);
+  }
+  sel.onchange = () => onChange(sel.value);
+  return sel;
+}
+
+// src/quickaddmodal.ts
+var import_obsidian5 = require("obsidian");
+var QuickAddModal = class extends import_obsidian5.Modal {
+  constructor(app, engine, onCreateTask, sourcePath) {
+    super(app);
+    this.engine = engine;
+    this.onCreateTask = onCreateTask;
+    this.sourcePath = sourcePath;
+  }
+  busy = false;
+  autocomplete = null;
+  onOpen() {
+    this.contentEl.addClass("opentodo-quickadd");
+    this.titleEl.setText(t("quickadd.title"));
+    const input = this.contentEl.createEl("input", {
+      type: "text",
+      cls: "opentodo-quickadd-input"
+    });
+    input.placeholder = t("quickadd.placeholder");
+    const preview = this.contentEl.createDiv({ cls: "opentodo-quickadd-preview" });
+    const hint = this.contentEl.createDiv({ cls: "opentodo-quickadd-hint" });
+    hint.setText(t("quickadd.hint"));
+    input.addEventListener("input", () => this.updatePreview(preview, input.value));
+    input.addEventListener("keydown", (e) => {
+      if (this.autocomplete?.isOpen()) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void this.submit(input);
+      } else if (e.key === "Escape") {
+        this.close();
+      }
+    });
+    this.autocomplete = attachAutocomplete(input, this.engine, { host: this.modalEl });
+    window.setTimeout(() => input.focus(), 10);
+  }
+  onClose() {
+    this.autocomplete?.destroy();
+    this.autocomplete = null;
+  }
+  updatePreview(preview, raw) {
+    preview.empty();
+    const text = raw.trim();
+    if (!text) {
+      preview.addClass("is-empty");
+      return;
+    }
+    preview.removeClass("is-empty");
+    const qa = parseQuickAdd(text, this.engine);
+    const chips = [];
+    if (qa.projectId) {
+      const name = this.engine.getProjectName(qa.projectId);
+      if (name) chips.push({ cls: "ot-chip-project", text: "#" + name });
+    }
+    if (qa.labels.length > 0) {
+      for (const lid of qa.labels) {
+        const name = this.engine.getLabelName(lid);
+        if (name) chips.push({ cls: "ot-chip-label", text: "@" + name });
+      }
+    }
+    if (qa.priority != null) chips.push({ cls: `ot-chip-prio p${qa.priority}`, text: `p${qa.priority}` });
+    if (qa.due) {
+      const due = qa.due.date + (qa.due.time ? " " + qa.due.time : "");
+      chips.push({ cls: "ot-chip-due", text: due });
+    }
+    if (chips.length === 0) {
+      preview.createSpan({ cls: "opentodo-quickadd-noparse", text: t("quickadd.inbox") });
+    } else {
+      chips.forEach((c) => preview.createSpan({ cls: "ot-chip " + c.cls, text: c.text }));
+    }
+  }
+  async submit(input) {
+    if (this.busy) return;
+    const text = input.value.trim();
+    if (!text) return;
+    if (!parseQuickAdd(text, this.engine).title) {
+      input.focus();
+      return;
+    }
+    this.busy = true;
+    input.disabled = true;
+    const qa = parseQuickAdd(text, this.engine);
+    const created = await this.onCreateTask(
+      qa.title,
+      {
+        projectId: qa.projectId,
+        due: qa.due,
+        sourcePath: this.sourcePath ?? void 0
+      },
+      qa.labels,
+      qa.priority
+    );
+    this.busy = false;
+    input.disabled = false;
+    if (created) {
+      input.value = "";
+      this.close();
+    } else {
+      input.focus();
+    }
+  }
+};
+
 // src/main.ts
-var OpenTodoShortcodesPlugin = class extends import_obsidian4.Plugin {
+var OpenTodoShortcodesPlugin = class extends import_obsidian6.Plugin {
   settings = { ...DEFAULT_SETTINGS };
   api;
   sync;
@@ -3479,7 +4739,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian4.Plugin {
       name: t("command.refresh"),
       callback: async () => {
         if (!this.api.configured) {
-          new import_obsidian4.Notice(t("command.not-configured"));
+          new import_obsidian6.Notice(t("command.not-configured"));
           return;
         }
         try {
@@ -3493,8 +4753,29 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian4.Plugin {
       name: t("command.insert-block"),
       editorCheckCallback: (checking, editor) => {
         if (checking) return true;
-        const snippet = "```opentodo\ndue = today\n```\n";
-        editor.replaceSelection(snippet);
+        new BlockBuilderModal(
+          this.app,
+          this.sync,
+          (ed, code) => ed.replaceSelection(code + "\n"),
+          () => editor
+        ).open();
+      }
+    });
+    this.addCommand({
+      id: "quick-add",
+      name: t("command.quick-add"),
+      callback: () => {
+        if (!this.api.configured) {
+          new import_obsidian6.Notice(t("command.not-configured"));
+          return;
+        }
+        const file = this.app.workspace.getActiveFile();
+        new QuickAddModal(
+          this.app,
+          this.sync,
+          (title, defaults, labels, priority) => this.createTask(title, defaults, labels, priority),
+          file?.path ?? null
+        ).open();
       }
     });
     if (this.api.configured) {
@@ -3519,7 +4800,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian4.Plugin {
       await this.sync.start();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian4.Notice(tf("sync-failed")(msg));
+      new import_obsidian6.Notice(tf("sync-failed")(msg));
       this.started = false;
     }
     if (this.sync.loadError) {
@@ -3604,14 +4885,14 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian4.Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new import_obsidian4.Notice(tf("task-created")(task.title));
+      new import_obsidian6.Notice(tf("task-created")(task.title));
       return task;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
-        new import_obsidian4.Notice(t("offline-create"));
+        new import_obsidian6.Notice(t("offline-create"));
       } else {
-        new import_obsidian4.Notice(tf("create-failed")(msg));
+        new import_obsidian6.Notice(tf("create-failed")(msg));
       }
       return null;
     }
@@ -3650,7 +4931,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian4.Plugin {
     await this.saveData(this.settings);
   }
 };
-var OpenTodoSettingsTab = class extends import_obsidian4.PluginSettingTab {
+var OpenTodoSettingsTab = class extends import_obsidian6.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
     super(app, plugin);
@@ -3768,12 +5049,12 @@ var OpenTodoSettingsTab = class extends import_obsidian4.PluginSettingTab {
       const rawVersion = String(health.version);
       this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
       await this.plugin.saveSettings();
-      new import_obsidian4.Notice(tf("connected")(health.version));
+      new import_obsidian6.Notice(tf("connected")(health.version));
       await this.plugin.restartSync();
       this.update();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian4.Notice(tf("connect-failed")(msg));
+      new import_obsidian6.Notice(tf("connect-failed")(msg));
     }
   }
   /** Credits: plugin info + support links, rendered into the given element. */

@@ -65,10 +65,13 @@ due = today
 ```
 ````
 
-Deux commandes sont disponibles depuis la palette de commandes (Ctrl/Cmd+P) :
+Trois commandes sont disponibles depuis la palette de commandes (Ctrl/Cmd+P) :
 
-- **OpenTodo : rafraîchir** — force un échange de synchronisation ;
-- **OpenTodo : insérer un bloc** — insère un snippet de bloc `opentodo` au curseur.
+- **Rafraîchir** — force un échange de synchronisation ;
+- **Construire un bloc** — ouvre un configurateur visuel : empilez des conditions de filtre (projet, étiquette, priorité, dates, mots-clés…), combinez-les avec ET/OU, choisissez les options du bloc (tri, limite, sous-tâches…), prévisualisez le code généré et les tâches correspondantes en direct, puis **insérez-le au curseur ou copiez-le dans le presse-papiers** ;
+- **Ajouter une tâche** — capture rapide depuis n'importe où dans Obsidian (assignez-lui un raccourci dans Réglages → Raccourcis) : tapez un titre et la syntaxe rapide est analysée en direct — `@étiquette`, `#projet`, `p1`–`p4`, dates… — avec un aperçu de ce qui sera appliqué. Sans `#projet` ni date, la tâche va dans la boîte de réception.
+
+Pendant la saisie d'un token `#projet` ou `@étiquette` dans les champs de saisie (champ du bloc, capture rapide, modale sous-tâche, édition inline d'un titre), un popup de suggestions liste les noms existants qui correspondent — naviguez avec les flèches, validez avec Entrée/Tab. Les noms avec espaces sont quotés automatiquement ; un nom inconnu n'est jamais créé.
 
 Le bloc affiche :
 
