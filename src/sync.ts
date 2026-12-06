@@ -371,7 +371,6 @@ export class SyncEngine implements SyncStore {
     try {
       // requestUrl() cannot be used here: it buffers the whole response,
       // while Server-Sent Events require incremental streaming of resp.body.
-      // eslint-disable-next-line no-restricted-globals
       const resp = await fetch(url, {
         headers: {
           Authorization: this.api.authHeader,
@@ -455,9 +454,8 @@ export class SyncEngine implements SyncStore {
     const interval = this.sseConnected
       ? this.pollIntervalConnected
       : this.pollIntervalDisconnected;
-    this.pollTimer = window.setTimeout(async () => {
-      await this.doSyncExchange();
-      this.schedulePoll();
+    this.pollTimer = window.setTimeout(() => {
+      void this.doSyncExchange().then(() => this.schedulePoll());
     }, interval);
   }
 

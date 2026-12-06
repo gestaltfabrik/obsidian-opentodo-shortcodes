@@ -495,9 +495,8 @@ var SyncEngine = class {
   schedulePoll() {
     if (this.pollTimer) window.clearTimeout(this.pollTimer);
     const interval = this.sseConnected ? this.pollIntervalConnected : this.pollIntervalDisconnected;
-    this.pollTimer = window.setTimeout(async () => {
-      await this.doSyncExchange();
-      this.schedulePoll();
+    this.pollTimer = window.setTimeout(() => {
+      void this.doSyncExchange().then(() => this.schedulePoll());
     }, interval);
   }
   // --- Write operations ---
@@ -3675,8 +3674,8 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
       definitions.push({
         name: "OpenTodo Shortcodes",
         searchable: false,
-        render: () => {
-          this.displayCredits();
+        render: (setting) => {
+          this.displayCredits(setting.controlEl);
         }
       });
     } else {
@@ -3694,8 +3693,8 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
       definitions.push({
         name: "OpenTodo Shortcodes",
         searchable: false,
-        render: () => {
-          this.displayCredits();
+        render: (setting) => {
+          this.displayCredits(setting.controlEl);
         }
       });
     }
@@ -3734,11 +3733,10 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
       new import_obsidian3.Notice(tf("connect-failed")(msg));
     }
   }
-  /** Credits: plugin info + support links (rendered by the last definition). */
-  displayCredits() {
-    const { containerEl } = this;
-    containerEl.createDiv({ cls: "opentodo-credits-sep" });
-    const info = containerEl.createDiv({ cls: "opentodo-credits" });
+  /** Credits: plugin info + support links, rendered into the given element. */
+  displayCredits(host) {
+    host.createDiv({ cls: "opentodo-credits-sep" });
+    const info = host.createDiv({ cls: "opentodo-credits" });
     const link = (href, text, external = true) => {
       const a = info.createEl("a", { text });
       a.href = href;

@@ -485,10 +485,16 @@ body.theme-dark {
   margin: 24px 0 8px;
 }
 
+/* Credits live inside a Setting row's control area */
+.opentodo-credits .opentodo-credits-sep {
+  margin: 16px 0 8px;
+}
+
 .opentodo-credits {
   font-size: var(--font-ui-small);
   color: var(--text-muted);
   line-height: 1.7;
+  width: 100%;
 }
 
 .opentodo-credits-coffee {

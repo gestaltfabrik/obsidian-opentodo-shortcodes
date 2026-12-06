@@ -1,4 +1,4 @@
-import { Plugin, PluginSettingTab, Setting, Notice, App } from "obsidian";
+import { Plugin, PluginSettingTab, Notice, App } from "obsidian";
 import type { SettingDefinitionItem } from "obsidian";
 import type { PluginSettings, Task, DueDate } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
@@ -302,12 +302,12 @@ class OpenTodoSettingsTab extends PluginSettingTab {
           );
         },
       });
-      // Credits at the bottom of the connected screen
+      // Credits rendered inside the row's control area
       definitions.push({
         name: "OpenTodo Shortcodes",
         searchable: false,
-        render: () => {
-          this.displayCredits();
+        render: (setting) => {
+          this.displayCredits(setting.controlEl);
         },
       });
     } else {
@@ -322,12 +322,12 @@ class OpenTodoSettingsTab extends PluginSettingTab {
           );
         },
       });
-      // Credits at the bottom of the login screen
+      // Credits rendered inside the row's control area
       definitions.push({
         name: "OpenTodo Shortcodes",
         searchable: false,
-        render: () => {
-          this.displayCredits();
+        render: (setting) => {
+          this.displayCredits(setting.controlEl);
         },
       });
     }
@@ -377,12 +377,11 @@ class OpenTodoSettingsTab extends PluginSettingTab {
     }
   }
 
-  /** Credits: plugin info + support links (rendered by the last definition). */
-  private displayCredits() {
-    const { containerEl } = this;
-    containerEl.createDiv({ cls: "opentodo-credits-sep" });
+  /** Credits: plugin info + support links, rendered into the given element. */
+  private displayCredits(host: HTMLElement) {
+    host.createDiv({ cls: "opentodo-credits-sep" });
 
-    const info = containerEl.createDiv({ cls: "opentodo-credits" });
+    const info = host.createDiv({ cls: "opentodo-credits" });
 
     const link = (href: string, text: string, external = true) => {
       const a = info.createEl("a", { text });
