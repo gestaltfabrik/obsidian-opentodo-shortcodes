@@ -1,6 +1,8 @@
 import { Modal, App } from "obsidian";
 import { t } from "./i18n";
 import { parseQuickAdd } from "./quickadd";
+import { attachAutocomplete } from "./autocomplete";
+import type { AutocompleteHandle } from "./autocomplete";
 import type { SyncStore } from "./sync";
 import type { Task, DueDate } from "./types";
 
@@ -13,6 +15,7 @@ import type { Task, DueDate } from "./types";
  */
 export class QuickAddModal extends Modal {
   private busy = false;
+  private autocomplete: AutocompleteHandle | null = null;
 
   constructor(
     app: App,
@@ -40,6 +43,10 @@ export class QuickAddModal extends Modal {
 
     input.addEventListener("input", () => this.updatePreview(preview, input.value));
     input.addEventListener("keydown", (e: KeyboardEvent) => {
+      // Enter/Tab/Escape go to the autocomplete popup first while
+      // it is open; stopPropagation there already shields us, this is
+      // the belt to that suspenders.
+      if (this.autocomplete?.isOpen()) return;
       if (e.key === "Enter") {
         e.preventDefault();
         void this.submit(input);
@@ -48,7 +55,14 @@ export class QuickAddModal extends Modal {
       }
     });
 
+    this.autocomplete = attachAutocomplete(input, this.engine, { host: this.modalEl });
+
     window.setTimeout(() => input.focus(), 10);
+  }
+
+  onClose() {
+    this.autocomplete?.destroy();
+    this.autocomplete = null;
   }
 
   private updatePreview(preview: HTMLElement, raw: string) {

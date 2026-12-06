@@ -6,6 +6,7 @@ import { parseFilter, type FilterNode } from "./filter/parser";
 import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
 import { parseQuickAdd } from "./quickadd";
+import { attachAutocomplete } from "./autocomplete";
 import { t, tf } from "./i18n";
 import { todayStr, addDays } from "./dates";
 
@@ -71,6 +72,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   private noinput = false;
   private visibleCount = 0;
   private sectionVisibleCounts: Map<string, number> = new Map();
+  /** Per-render cleanables (autocomplete popups) — flushed onunload
+   * and before each full re-render via `cleanupTransient()`. */
+  private onunloadCleanup: Array<() => void> = [];
 
   constructor(
     containerEl: HTMLElement,
@@ -108,10 +112,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
   onunload() {
     this.unsubscribe?.();
+    for (const fn of this.onunloadCleanup) fn();
+    this.onunloadCleanup = [];
   }
 
   private render() {
     const el = this.containerEl;
+    // Popups from the previous render reference removed DOM nodes —
+    // destroy them before rebuilding.
+    for (const fn of this.onunloadCleanup) fn();
+    this.onunloadCleanup = [];
     el.empty();
     el.addClass("opentodo-shortcode");
     try {
@@ -738,12 +748,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     input.focus();
     input.select();
 
+    const autocomplete = attachAutocomplete(input, this.engine);
+    this.onunloadCleanup.push(() => autocomplete.destroy());
+
     let settled = false; // guards against double save (Enter + blur) and
     // against blur fired by DOM removal after Escape cancel
 
     const save = async () => {
       if (settled) return;
       settled = true;
+      autocomplete.destroy();
       const raw = input.value.trim();
       if (raw && raw !== task.title) {
         // p1-p4, dates… are extracted; unrecognized text stays the title.
@@ -762,10 +776,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     const cancel = () => {
       settled = true;
+      autocomplete.destroy();
       this.render();
     };
 
     input.addEventListener("keydown", (e: KeyboardEvent) => {
+      if (autocomplete.isOpen()) return;
       if (e.key === "Enter") {
         input.disabled = true;
         void save();
@@ -796,7 +812,11 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
 
-    const close = () => overlay.remove();
+    const autocomplete = attachAutocomplete(input, this.engine, { host: box });
+    const close = () => {
+      autocomplete.destroy();
+      overlay.remove();
+    };
 
     const create = async () => {
       const raw = input.value.trim();
@@ -824,6 +844,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     okBtn.addEventListener("click", () => void create());
     cancelBtn.addEventListener("click", close);
     input.addEventListener("keydown", (e: KeyboardEvent) => {
+      if (autocomplete.isOpen()) return;
       if (e.key === "Enter") void create();
       if (e.key === "Escape") close();
     });
@@ -846,7 +867,11 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       placeholder: t("add-task"),
     });
 
+    const autocomplete = attachAutocomplete(input, this.engine, { host: row });
+    this.onunloadCleanup.push(() => autocomplete.destroy());
+
     input.addEventListener("keydown", (e: KeyboardEvent) => {
+      if (autocomplete.isOpen()) return;
       if (e.key === "Enter" && input.value.trim()) {
         input.disabled = true;
 
