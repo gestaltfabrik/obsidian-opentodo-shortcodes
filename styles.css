@@ -476,3 +476,70 @@ body.theme-dark {
   text-decoration: underline;
   background: none;
 }
+
+/* ── Settings: credits ── */
+
+.opentodo-credits-sep {
+  height: 1px;
+  background: var(--background-modifier-border);
+  margin: 24px 0 8px;
+}
+
+.opentodo-credits {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  line-height: 1.7;
+}
+
+.opentodo-credits-coffee {
+  margin-top: 8px;
+}
+
+.opentodo-credits-coffee img {
+  height: 20px;
+  vertical-align: middle;
+}
+
+/* ── Subtask modal ── */
+
+.ot-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: var(--layer-modal, 40);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ot-modal-box {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  padding: 18px;
+  width: min(360px, 90vw);
+}
+
+.ot-modal-label {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.ot-modal-input {
+  width: 100%;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: 6px;
+  color: var(--text-normal);
+  padding: 8px 10px;
+  font: inherit;
+  outline: none;
+}
+
+.ot-modal-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 14px;
+}

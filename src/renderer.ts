@@ -143,12 +143,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
             cls: "ot-more-btn ot-retry-btn",
             text: t("retry"),
           });
-          retryBtn.addEventListener("click", async () => {
+          retryBtn.addEventListener("click", () => {
             retryBtn.setAttribute("disabled", "true");
             retryBtn.setText(t("loading"));
             // retry() notifies listeners on both success and failure, which
             // re-renders this block — no explicit render() here.
-            await this.engine.retry();
+            void this.engine.retry();
           });
           if (hasHydratedData) {
             // Show cached data below the error banner (offline reading)
@@ -171,16 +171,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const countEl = header.createSpan({ cls: "ot-count" });
     countEl.setText(tf("task-count")(openCount, doneCount));
 
-    const sep = header.createSpan({ cls: "ot-header-sep", text: "·" });
+    header.createSpan({ cls: "ot-header-sep", text: "·" });
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
     setIcon(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
-    refreshBtn.addEventListener("click", async () => {
+    refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
-      try {
-        await this.engine.refresh();
-      } catch { /* rendered state unchanged */ }
-      this.render();
+      this.engine
+        .refresh()
+        .catch(() => { /* rendered state unchanged */ })
+        .finally(() => this.render());
     });
 
     // New task input (hidden by the `noinput` option)
@@ -472,20 +472,17 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       checkBtn.addClass("ot-check--done");
       setIcon(checkBtn, "check");
     }
-    checkBtn.addEventListener("click", async () => {
+    checkBtn.addEventListener("click", () => {
       checkBtn.setAttribute("disabled", "true");
-      try {
-        if (task.completed_at) {
-          await this.engine.pushReopenTask(task.id);
-        } else {
-          await this.engine.pushCompleteTask(task.id);
-        }
-      } catch (e: unknown) {
+      const toggle = task.completed_at
+        ? this.engine.pushReopenTask(task.id)
+        : this.engine.pushCompleteTask(task.id);
+      toggle.catch((e: unknown) => {
         const msg = e instanceof Error ? e.message : String(e);
         new Notice(tf("update-failed")(msg));
         // Re-enable so the user can retry without waiting for a re-render
         checkBtn.removeAttribute("disabled");
-      }
+      });
     });
 
     const body = row.createDiv({ cls: "ot-task-body" });
@@ -535,7 +532,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // Context menu (right-click on the row)
     row.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      this.openTaskMenu(e as MouseEvent, task);
+      this.openTaskMenu(e, task);
     });
 
     // Line 2: metadata
@@ -578,8 +575,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
       // Subtask count
       if (hasChildren) {
-        const done = children!.filter((c) => c.completed_at).length;
-        const total = children!.length;
+        const done = children.filter((c) => c.completed_at).length;
+        const total = children.length;
         const subEl = meta.createSpan({ cls: "ot-subtask-count" });
         const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
         setIcon(subIcon, "git-merge");
@@ -720,10 +717,11 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     ) as HTMLElement | null;
     if (!titleEl) return;
 
-    const input = document.createElement("input");
-    input.type = "text";
+    const input = this.containerEl.ownerDocument.body.createEl("input", {
+      type: "text",
+      cls: "ot-title-input",
+    });
     input.value = task.title;
-    input.className = "ot-title-input";
     titleEl.replaceWith(input);
     input.focus();
     input.select();
@@ -755,10 +753,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.render();
     };
 
-    input.addEventListener("keydown", async (e: KeyboardEvent) => {
+    input.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Enter") {
         input.disabled = true;
-        await save();
+        void save();
       } else if (e.key === "Escape") {
         cancel();
       }
@@ -774,45 +772,17 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
    */
   private addSubtaskTo(parent: Task) {
     const doc = this.containerEl.ownerDocument;
-    const overlay = doc.createElement("div");
-    Object.assign(overlay.style, {
-      position: "fixed", inset: "0", background: "rgba(0,0,0,.6)",
-      zIndex: "var(--layer-modal, 40)", display: "flex",
-      alignItems: "center", justifyContent: "center",
-    } as CSSStyleDeclaration);
-
-    const box = doc.createElement("div");
-    Object.assign(box.style, {
-      background: "var(--background-secondary)", border: "1px solid var(--background-modifier-border)",
-      borderRadius: "10px", padding: "18px", width: "min(360px, 90vw)",
-    } as CSSStyleDeclaration);
-
-    const label = doc.createElement("div");
-    label.textContent = t("subtask-of").replace("{title}", parent.title);
-    Object.assign(label.style, {
-      fontSize: "var(--font-ui-small)", color: "var(--text-muted)", marginBottom: "10px",
-    } as CSSStyleDeclaration);
-
-    const input = doc.createElement("input");
-    input.type = "text";
-    input.placeholder = t("subtask-placeholder");
-    Object.assign(input.style, {
-      width: "100%", background: "var(--background-primary)",
-      border: "1px solid var(--background-modifier-border-hover)",
-      borderRadius: "6px", color: "var(--text-normal)",
-      padding: "8px 10px", font: "inherit", outline: "none",
-    } as CSSStyleDeclaration);
-
-    const btns = doc.createElement("div");
-    Object.assign(btns.style, { display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "14px" } as CSSStyleDeclaration);
-
-    const cancelBtn = doc.createElement("button");
-    cancelBtn.textContent = t("cancel");
-    cancelBtn.className = "mod-muted";
-
-    const okBtn = doc.createElement("button");
-    okBtn.textContent = t("create");
-    okBtn.className = "mod-cta";
+    const overlay = doc.body.createDiv({ cls: "ot-modal-overlay" });
+    const box = overlay.createDiv({ cls: "ot-modal-box" });
+    box.createDiv({ cls: "ot-modal-label", text: t("subtask-of").replace("{title}", parent.title) });
+    const input = box.createEl("input", {
+      type: "text",
+      cls: "ot-modal-input",
+      placeholder: t("subtask-placeholder"),
+    });
+    const btns = box.createDiv({ cls: "ot-modal-btns" });
+    const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
+    const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
 
     const close = () => overlay.remove();
 
@@ -849,10 +819,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       if (e.target === overlay) close();
     });
 
-    btns.append(cancelBtn, okBtn);
-    box.append(label, input, btns);
-    overlay.appendChild(box);
-    doc.body.appendChild(overlay);
     input.focus();
   }
 
@@ -868,7 +834,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       placeholder: t("add-task"),
     });
 
-    input.addEventListener("keydown", async (e: KeyboardEvent) => {
+    input.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Enter" && input.value.trim()) {
         input.disabled = true;
 
@@ -883,17 +849,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
           due: qa.due ?? filterDefaults.due,
         };
 
-        const created = await this.onCreateTask(
-          qa.title,
-          merged,
-          qa.labels,
-          qa.priority,
-        );
-        if (created) {
-          input.value = "";
-        }
-        input.disabled = false;
-        input.focus();
+        this.onCreateTask(qa.title, merged, qa.labels, qa.priority)
+          .then((created) => {
+            if (created) {
+              input.value = "";
+            }
+          })
+          .finally(() => {
+            input.disabled = false;
+            input.focus();
+          });
       }
     });
   }

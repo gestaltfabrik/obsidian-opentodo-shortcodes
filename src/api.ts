@@ -38,7 +38,8 @@ export class OpenTodoAPI {
       throw: false,
     });
     if (resp.status >= 400) {
-      const msg = resp.json?.error?.message ?? resp.text ?? `HTTP ${resp.status}`;
+      const body = resp.json as { error?: { message?: string } } | null;
+      const msg = body?.error?.message ?? resp.text ?? `HTTP ${resp.status}`;
       throw new Error(`OpenTodo API ${resp.status}: ${msg}`);
     }
     return resp.json as T;

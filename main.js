@@ -73,7 +73,8 @@ var OpenTodoAPI = class {
       throw: false
     });
     if (resp.status >= 400) {
-      const msg = resp.json?.error?.message ?? resp.text ?? `HTTP ${resp.status}`;
+      const body = resp.json;
+      const msg = body?.error?.message ?? resp.text ?? `HTTP ${resp.status}`;
       throw new Error(`OpenTodo API ${resp.status}: ${msg}`);
     }
     return resp.json;
@@ -250,15 +251,15 @@ var SyncEngine = class {
     this.sseAbort?.abort();
     this.sseAbort = null;
     if (this.pollTimer) {
-      clearTimeout(this.pollTimer);
+      window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
     if (this.sseRetryTimer) {
-      clearTimeout(this.sseRetryTimer);
+      window.clearTimeout(this.sseRetryTimer);
       this.sseRetryTimer = null;
     }
     if (this.syncDebounceTimer) {
-      clearTimeout(this.syncDebounceTimer);
+      window.clearTimeout(this.syncDebounceTimer);
       this.syncDebounceTimer = null;
     }
   }
@@ -394,7 +395,7 @@ var SyncEngine = class {
     const abort = new AbortController();
     this.sseAbort = abort;
     const url = this.api.sseUrl(this.deviceId);
-    this.startSSE(url, abort.signal);
+    void this.startSSE(url, abort.signal);
   }
   /** Force a sync exchange now (e.g. refresh button), coalescing calls. */
   async refresh() {
@@ -466,18 +467,18 @@ var SyncEngine = class {
   }
   scheduleSSERetry() {
     if (this.stopped) return;
-    if (this.sseRetryTimer) clearTimeout(this.sseRetryTimer);
+    if (this.sseRetryTimer) window.clearTimeout(this.sseRetryTimer);
     const jitter = Math.random() * this.retryDelay * 0.5;
     const delay = this.retryDelay + jitter;
     this.retryDelay = Math.min(this.retryDelay * 2, this.maxRetryDelay);
-    this.sseRetryTimer = setTimeout(() => {
+    this.sseRetryTimer = window.setTimeout(() => {
       this.sseRetryTimer = null;
       if (this.stopped) return;
       if (!this.sseAbort) {
         this.connectSSE();
         return;
       }
-      this.startSSE(this.api.sseUrl(this.deviceId), this.sseAbort.signal);
+      void this.startSSE(this.api.sseUrl(this.deviceId), this.sseAbort.signal);
     }, delay);
   }
   /**
@@ -486,15 +487,15 @@ var SyncEngine = class {
    */
   scheduleSyncExchange() {
     if (this.syncDebounceTimer) return;
-    this.syncDebounceTimer = setTimeout(() => {
+    this.syncDebounceTimer = window.setTimeout(() => {
       this.syncDebounceTimer = null;
       void this.doSyncExchange();
     }, 200);
   }
   schedulePoll() {
-    if (this.pollTimer) clearTimeout(this.pollTimer);
+    if (this.pollTimer) window.clearTimeout(this.pollTimer);
     const interval = this.sseConnected ? this.pollIntervalConnected : this.pollIntervalDisconnected;
-    this.pollTimer = setTimeout(async () => {
+    this.pollTimer = window.setTimeout(async () => {
       await this.doSyncExchange();
       this.schedulePoll();
     }, interval);
@@ -2681,7 +2682,8 @@ function parseQuickAdd(input, engine) {
     const hmMatch = token.match(/^(\d{1,2})(?::(\d{2})|h(\d{2})?)(?!\d)$/i);
     if (hmMatch) {
       const hh = parseInt(hmMatch[1]);
-      const mm = (hmMatch[2] ?? hmMatch[3]) !== void 0 ? parseInt(hmMatch[2] ?? hmMatch[3]) : 0;
+      const mmStr = hmMatch[2] ?? hmMatch[3];
+      const mm = mmStr !== void 0 ? parseInt(mmStr) : 0;
       if (hh < 24 && mm < 60) {
         result.time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
         continue;
@@ -2838,10 +2840,10 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
             cls: "ot-more-btn ot-retry-btn",
             text: t("retry")
           });
-          retryBtn.addEventListener("click", async () => {
+          retryBtn.addEventListener("click", () => {
             retryBtn.setAttribute("disabled", "true");
             retryBtn.setText(t("loading"));
-            await this.engine.retry();
+            void this.engine.retry();
           });
           if (hasHydratedData) {
             this.renderTaskData(el);
@@ -2859,17 +2861,14 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     const doneCount = matched.filter((t2) => t2.completed_at).length;
     const countEl = header.createSpan({ cls: "ot-count" });
     countEl.setText(tf("task-count")(openCount, doneCount));
-    const sep = header.createSpan({ cls: "ot-header-sep", text: "\xB7" });
+    header.createSpan({ cls: "ot-header-sep", text: "\xB7" });
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
     (0, import_obsidian2.setIcon)(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
-    refreshBtn.addEventListener("click", async () => {
+    refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
-      try {
-        await this.engine.refresh();
-      } catch {
-      }
-      this.render();
+      this.engine.refresh().catch(() => {
+      }).finally(() => this.render());
     });
     if (!this.noinput) {
       this.renderNewTaskInput(el);
@@ -3115,19 +3114,14 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       checkBtn.addClass("ot-check--done");
       (0, import_obsidian2.setIcon)(checkBtn, "check");
     }
-    checkBtn.addEventListener("click", async () => {
+    checkBtn.addEventListener("click", () => {
       checkBtn.setAttribute("disabled", "true");
-      try {
-        if (task.completed_at) {
-          await this.engine.pushReopenTask(task.id);
-        } else {
-          await this.engine.pushCompleteTask(task.id);
-        }
-      } catch (e) {
+      const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
+      toggle.catch((e) => {
         const msg = e instanceof Error ? e.message : String(e);
         new import_obsidian2.Notice(tf("update-failed")(msg));
         checkBtn.removeAttribute("disabled");
-      }
+      });
     });
     const body = row.createDiv({ cls: "ot-task-body" });
     const titleRow = body.createDiv({ cls: "ot-title-row" });
@@ -3310,10 +3304,11 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       `[data-task-id="${CSS.escape(task.id)}"] .ot-title`
     );
     if (!titleEl) return;
-    const input = document.createElement("input");
-    input.type = "text";
+    const input = this.containerEl.ownerDocument.body.createEl("input", {
+      type: "text",
+      cls: "ot-title-input"
+    });
     input.value = task.title;
-    input.className = "ot-title-input";
     titleEl.replaceWith(input);
     input.focus();
     input.select();
@@ -3339,10 +3334,10 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       settled = true;
       this.render();
     };
-    input.addEventListener("keydown", async (e) => {
+    input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         input.disabled = true;
-        await save();
+        void save();
       } else if (e.key === "Escape") {
         cancel();
       }
@@ -3357,52 +3352,17 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
    */
   addSubtaskTo(parent) {
     const doc = this.containerEl.ownerDocument;
-    const overlay = doc.createElement("div");
-    Object.assign(overlay.style, {
-      position: "fixed",
-      inset: "0",
-      background: "rgba(0,0,0,.6)",
-      zIndex: "var(--layer-modal, 40)",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center"
+    const overlay = doc.body.createDiv({ cls: "ot-modal-overlay" });
+    const box = overlay.createDiv({ cls: "ot-modal-box" });
+    box.createDiv({ cls: "ot-modal-label", text: t("subtask-of").replace("{title}", parent.title) });
+    const input = box.createEl("input", {
+      type: "text",
+      cls: "ot-modal-input",
+      placeholder: t("subtask-placeholder")
     });
-    const box = doc.createElement("div");
-    Object.assign(box.style, {
-      background: "var(--background-secondary)",
-      border: "1px solid var(--background-modifier-border)",
-      borderRadius: "10px",
-      padding: "18px",
-      width: "min(360px, 90vw)"
-    });
-    const label = doc.createElement("div");
-    label.textContent = t("subtask-of").replace("{title}", parent.title);
-    Object.assign(label.style, {
-      fontSize: "var(--font-ui-small)",
-      color: "var(--text-muted)",
-      marginBottom: "10px"
-    });
-    const input = doc.createElement("input");
-    input.type = "text";
-    input.placeholder = t("subtask-placeholder");
-    Object.assign(input.style, {
-      width: "100%",
-      background: "var(--background-primary)",
-      border: "1px solid var(--background-modifier-border-hover)",
-      borderRadius: "6px",
-      color: "var(--text-normal)",
-      padding: "8px 10px",
-      font: "inherit",
-      outline: "none"
-    });
-    const btns = doc.createElement("div");
-    Object.assign(btns.style, { display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "14px" });
-    const cancelBtn = doc.createElement("button");
-    cancelBtn.textContent = t("cancel");
-    cancelBtn.className = "mod-muted";
-    const okBtn = doc.createElement("button");
-    okBtn.textContent = t("create");
-    okBtn.className = "mod-cta";
+    const btns = box.createDiv({ cls: "ot-modal-btns" });
+    const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
+    const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
     const close = () => overlay.remove();
     const create = async () => {
       const raw = input.value.trim();
@@ -3434,10 +3394,6 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
     overlay.addEventListener("mousedown", (e) => {
       if (e.target === overlay) close();
     });
-    btns.append(cancelBtn, okBtn);
-    box.append(label, input, btns);
-    overlay.appendChild(box);
-    doc.body.appendChild(overlay);
     input.focus();
   }
   renderNewTaskInput(el) {
@@ -3449,7 +3405,7 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
       cls: "ot-new-input",
       placeholder: t("add-task")
     });
-    input.addEventListener("keydown", async (e) => {
+    input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && input.value.trim()) {
         input.disabled = true;
         const qa = parseQuickAdd(input.value.trim(), this.engine);
@@ -3458,17 +3414,14 @@ var ShortcodeRenderer = class extends import_obsidian2.MarkdownRenderChild {
           projectId: qa.projectId ?? filterDefaults.projectId,
           due: qa.due ?? filterDefaults.due
         };
-        const created = await this.onCreateTask(
-          qa.title,
-          merged,
-          qa.labels,
-          qa.priority
-        );
-        if (created) {
-          input.value = "";
-        }
-        input.disabled = false;
-        input.focus();
+        this.onCreateTask(qa.title, merged, qa.labels, qa.priority).then((created) => {
+          if (created) {
+            input.value = "";
+          }
+        }).finally(() => {
+          input.disabled = false;
+          input.focus();
+        });
       }
     });
   }
@@ -3522,10 +3475,10 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
       }
     });
     if (this.api.configured) {
-      this.startSync();
+      void this.startSync();
       this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
         if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
-          this.startSync();
+          void this.startSync();
         } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
           this.started = true;
         }
@@ -3569,7 +3522,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
         this.saveSettingsDebounced();
       },
       onCacheChange: () => {
-        if (!this.cacheSaveTimer) this.cacheSaveTimer = setTimeout(() => {
+        if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
           this.cacheSaveTimer = null;
           const snap = engine.snapshot();
           const hasData = snap.tasks.length > 0 || snap.projects.length > 0;
@@ -3637,7 +3590,8 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
     }
   }
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const saved = await this.loadData();
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
   }
   /**
    * Debounced save for text inputs: onChange fires on every keystroke, and
@@ -3649,15 +3603,15 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian3.Plugin {
   /** Debounced cache-snapshot timer (see createSyncEngine's onCacheChange). */
   cacheSaveTimer = null;
   saveSettingsDebounced() {
-    if (this.settingsSaveTimer) clearTimeout(this.settingsSaveTimer);
-    this.settingsSaveTimer = setTimeout(() => {
+    if (this.settingsSaveTimer) window.clearTimeout(this.settingsSaveTimer);
+    this.settingsSaveTimer = window.setTimeout(() => {
       this.settingsSaveTimer = null;
       void this.saveSettings();
     }, 400);
   }
   async saveSettings() {
     if (this.cacheSaveTimer) {
-      clearTimeout(this.cacheSaveTimer);
+      window.clearTimeout(this.cacheSaveTimer);
       this.cacheSaveTimer = null;
       const snap = this.sync?.snapshot?.();
       if (snap && this.api.configured) {
@@ -3688,25 +3642,22 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
   }
   /** Plugin info + support links, shown on both the login and connected screens. */
   displayCredits(containerEl) {
-    const sep = containerEl.createDiv({ cls: "opentodo-credits-sep" });
-    sep.style.cssText = "height:1px;background:var(--background-modifier-border);margin:24px 0 8px;";
-    const info = containerEl.createDiv();
-    info.style.cssText = "font-size:var(--font-ui-small);color:var(--text-muted);line-height:1.7;";
+    containerEl.createDiv({ cls: "opentodo-credits-sep" });
+    const info = containerEl.createDiv({ cls: "opentodo-credits" });
     const link = (href, text, external = true) => {
-      const a = document.createElement("a");
+      const a = info.createEl("a", { text });
       a.href = href;
-      a.textContent = text;
       if (external) {
         a.target = "_blank";
         a.rel = "noopener";
       }
       return a;
     };
-    const line1 = info.createDiv();
+    const line1 = info.createDiv({ cls: "opentodo-credits-line" });
     line1.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes", "OpenTodo Shortcodes"));
     line1.appendText(tf("credits.made-by")());
     line1.appendChild(link("https://github.com/gestaltfabrik", "Andrei Bocan"));
-    const line2 = info.createDiv();
+    const line2 = info.createDiv({ cls: "opentodo-credits-line" });
     const bug = tf("credits.report-bug")();
     line2.appendText(bug.before);
     line2.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/issues", bug.linkText));
@@ -3715,15 +3666,14 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
     line2.appendText(feat.before);
     line2.appendChild(link("mailto:code@bocan.work", feat.linkText, false));
     line2.appendText(feat.after);
-    const coffee = info.createDiv();
-    coffee.style.cssText = "margin-top:8px;";
+    const coffee = info.createDiv({ cls: "opentodo-credits-coffee" });
     const coffeeLink = link("https://buymeacoffee.com/gstltfbrk", "");
-    const img = document.createElement("img");
-    img.src = "https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black";
-    img.alt = "Buy Me A Coffee";
-    img.style.height = "20px";
-    img.style.verticalAlign = "middle";
-    coffeeLink.appendChild(img);
+    coffeeLink.createEl("img", {
+      attr: {
+        src: "https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black",
+        alt: "Buy Me A Coffee"
+      }
+    });
     coffee.appendChild(coffeeLink);
   }
   displayConnectedState(containerEl) {
@@ -3733,7 +3683,7 @@ var OpenTodoSettingsTab = class extends import_obsidian3.PluginSettingTab {
     const statusSetting = new import_obsidian3.Setting(containerEl).setName(t("settings.connected")).setDesc(tf("settings.connected-desc")(serverUrl, user, version));
     statusSetting.descEl.addClass("opentodo-connected-status");
     new import_obsidian3.Setting(containerEl).setName(t("settings.disconnect")).setDesc(t("settings.disconnect-desc")).addButton(
-      (btn) => btn.setButtonText(t("settings.disconnect-btn")).setWarning().onClick(async () => {
+      (btn) => btn.setButtonText(t("settings.disconnect-btn")).setDestructive().onClick(async () => {
         await this.plugin.disconnect();
         this.display();
       })

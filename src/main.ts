@@ -4,7 +4,6 @@ import { DEFAULT_SETTINGS } from "./types";
 import { OpenTodoAPI } from "./api";
 import { SyncEngine } from "./sync";
 import { ShortcodeRenderer } from "./renderer";
-import { extractDefaults } from "./filter/defaults";
 import { t, tf, setLocale } from "./i18n";
 
 export default class OpenTodoShortcodesPlugin extends Plugin {
@@ -60,12 +59,12 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     });
 
     if (this.api.configured) {
-      this.startSync();
+      void this.startSync();
       // If the server was unreachable at startup, retry when the app
       // regains focus (covers laptop sleep / network loss scenarios).
       this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
         if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
-          this.startSync();
+          void this.startSync();
         } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
           // Retry succeeded earlier — mark as started so we don't re-run
           // the initial load on every focus change.
@@ -118,7 +117,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       onCacheChange: () => {
         // Snapshot the current data into settings. Persisted debounced —
         // bursts of ops (initial load, SSE storms) coalesce into one write.
-        if (!this.cacheSaveTimer) this.cacheSaveTimer = setTimeout(() => {
+        if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
           this.cacheSaveTimer = null;
           const snap = engine.snapshot();
           // Guard: never overwrite a non-empty cache with an empty snapshot
@@ -200,7 +199,8 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const saved = (await this.loadData()) as Partial<PluginSettings>;
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
   }
 
   /**
@@ -209,14 +209,14 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
    * of edits into a single write. The timer is flushed by saveSettings()
    * (used by all non-debounced paths: connect, disconnect…).
    */
-  private settingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private settingsSaveTimer: number | null = null;
 
   /** Debounced cache-snapshot timer (see createSyncEngine's onCacheChange). */
-  private cacheSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private cacheSaveTimer: number | null = null;
 
   saveSettingsDebounced(): void {
-    if (this.settingsSaveTimer) clearTimeout(this.settingsSaveTimer);
-    this.settingsSaveTimer = setTimeout(() => {
+    if (this.settingsSaveTimer) window.clearTimeout(this.settingsSaveTimer);
+    this.settingsSaveTimer = window.setTimeout(() => {
       this.settingsSaveTimer = null;
       void this.saveSettings();
     }, 400);
@@ -224,7 +224,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
 
   async saveSettings() {
     if (this.cacheSaveTimer) {
-      clearTimeout(this.cacheSaveTimer);
+      window.clearTimeout(this.cacheSaveTimer);
       this.cacheSaveTimer = null;
       // Flush a pending cache snapshot synchronously so disconnect()/unload
       // don't lose the latest state.
@@ -265,16 +265,13 @@ class OpenTodoSettingsTab extends PluginSettingTab {
 
   /** Plugin info + support links, shown on both the login and connected screens. */
   private displayCredits(containerEl: HTMLElement) {
-    const sep = containerEl.createDiv({ cls: "opentodo-credits-sep" });
-    sep.style.cssText = "height:1px;background:var(--background-modifier-border);margin:24px 0 8px;";
+    containerEl.createDiv({ cls: "opentodo-credits-sep" });
 
-    const info = containerEl.createDiv();
-    info.style.cssText = "font-size:var(--font-ui-small);color:var(--text-muted);line-height:1.7;";
+    const info = containerEl.createDiv({ cls: "opentodo-credits" });
 
     const link = (href: string, text: string, external = true) => {
-      const a = document.createElement("a");
+      const a = info.createEl("a", { text });
       a.href = href;
-      a.textContent = text;
       if (external) {
         a.target = "_blank";
         a.rel = "noopener";
@@ -284,12 +281,12 @@ class OpenTodoSettingsTab extends PluginSettingTab {
 
     // Links are applied directly on the sentence text, not next to it.
     // Line 1: "OpenTodo Shortcodes [repo] <made-by> Andrei Bocan [author]"
-    const line1 = info.createDiv();
+    const line1 = info.createDiv({ cls: "opentodo-credits-line" });
     line1.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes", "OpenTodo Shortcodes"));
     line1.appendText(tf("credits.made-by")());
     line1.appendChild(link("https://github.com/gestaltfabrik", "Andrei Bocan"));
 
-    const line2 = info.createDiv();
+    const line2 = info.createDiv({ cls: "opentodo-credits-line" });
     const bug = tf("credits.report-bug")();
     line2.appendText(bug.before);
     line2.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/issues", bug.linkText));
@@ -300,15 +297,14 @@ class OpenTodoSettingsTab extends PluginSettingTab {
     line2.appendText(feat.after);
 
     // Same discreet badge as the README (static shields.io image)
-    const coffee = info.createDiv();
-    coffee.style.cssText = "margin-top:8px;";
+    const coffee = info.createDiv({ cls: "opentodo-credits-coffee" });
     const coffeeLink = link("https://buymeacoffee.com/gstltfbrk", "");
-    const img = document.createElement("img");
-    img.src = "https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black";
-    img.alt = "Buy Me A Coffee";
-    img.style.height = "20px";
-    img.style.verticalAlign = "middle";
-    coffeeLink.appendChild(img);
+    coffeeLink.createEl("img", {
+      attr: {
+        src: "https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black",
+        alt: "Buy Me A Coffee",
+      },
+    });
     coffee.appendChild(coffeeLink);
   }
 
@@ -330,7 +326,7 @@ class OpenTodoSettingsTab extends PluginSettingTab {
       .addButton((btn) =>
         btn
           .setButtonText(t("settings.disconnect-btn"))
-          .setWarning()
+          .setDestructive()
           .onClick(async () => {
             await this.plugin.disconnect();
             this.display();

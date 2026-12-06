@@ -7,6 +7,9 @@ on:
 
 permissions:
   contents: write
+  # Required for artifact attestations (provenance of release assets)
+  id-token: write
+  attestations: write
 
 jobs:
   build:
@@ -22,6 +25,14 @@ jobs:
       - run: npm install --ignore-scripts
       - run: node node_modules/esbuild/install.js
       - run: npm run build
+
+      - name: Generate artifact attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
 
       - name: Create release
         env:

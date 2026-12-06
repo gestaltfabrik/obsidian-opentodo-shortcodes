@@ -32,7 +32,7 @@ export class SyncEngine implements SyncStore {
   private generation: string | null = null;
   readonly deviceId: string;
   private sseAbort: AbortController | null = null;
-  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: number | null = null;
   private sseConnected = false;
   private retryDelay = 1000;
   private maxRetryDelay = 30_000;
@@ -49,8 +49,8 @@ export class SyncEngine implements SyncStore {
   private pollIntervalDisconnected: number;
   private startPromise: Promise<void> | null = null;
   private stopped = false;
-  private sseRetryTimer: ReturnType<typeof setTimeout> | null = null;
-  private syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private sseRetryTimer: number | null = null;
+  private syncDebounceTimer: number | null = null;
   private syncInFlight: Promise<void> | null = null;
   private onSyncStateChange: ((state: { cursor: number; generation: string | null }) => void) | null = null;
   private onCacheChange: (() => void) | null = null;
@@ -170,15 +170,15 @@ export class SyncEngine implements SyncStore {
     this.sseAbort?.abort();
     this.sseAbort = null;
     if (this.pollTimer) {
-      clearTimeout(this.pollTimer);
+      window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
     if (this.sseRetryTimer) {
-      clearTimeout(this.sseRetryTimer);
+      window.clearTimeout(this.sseRetryTimer);
       this.sseRetryTimer = null;
     }
     if (this.syncDebounceTimer) {
-      clearTimeout(this.syncDebounceTimer);
+      window.clearTimeout(this.syncDebounceTimer);
       this.syncDebounceTimer = null;
     }
   }
@@ -332,7 +332,7 @@ export class SyncEngine implements SyncStore {
 
     const url = this.api.sseUrl(this.deviceId);
 
-    this.startSSE(url, abort.signal);
+    void this.startSSE(url, abort.signal);
   }
 
   /** Force a sync exchange now (e.g. refresh button), coalescing calls. */
@@ -419,11 +419,11 @@ export class SyncEngine implements SyncStore {
 
   private scheduleSSERetry() {
     if (this.stopped) return;
-    if (this.sseRetryTimer) clearTimeout(this.sseRetryTimer);
+    if (this.sseRetryTimer) window.clearTimeout(this.sseRetryTimer);
     const jitter = Math.random() * this.retryDelay * 0.5;
     const delay = this.retryDelay + jitter;
     this.retryDelay = Math.min(this.retryDelay * 2, this.maxRetryDelay);
-    this.sseRetryTimer = setTimeout(() => {
+    this.sseRetryTimer = window.setTimeout(() => {
       this.sseRetryTimer = null;
       if (this.stopped) return;
       if (!this.sseAbort) {
@@ -431,7 +431,7 @@ export class SyncEngine implements SyncStore {
         this.connectSSE();
         return;
       }
-      this.startSSE(this.api.sseUrl(this.deviceId), this.sseAbort.signal);
+      void this.startSSE(this.api.sseUrl(this.deviceId), this.sseAbort.signal);
     }, delay);
   }
 
@@ -441,18 +441,18 @@ export class SyncEngine implements SyncStore {
    */
   private scheduleSyncExchange() {
     if (this.syncDebounceTimer) return;
-    this.syncDebounceTimer = setTimeout(() => {
+    this.syncDebounceTimer = window.setTimeout(() => {
       this.syncDebounceTimer = null;
       void this.doSyncExchange();
     }, 200);
   }
 
   private schedulePoll() {
-    if (this.pollTimer) clearTimeout(this.pollTimer);
+    if (this.pollTimer) window.clearTimeout(this.pollTimer);
     const interval = this.sseConnected
       ? this.pollIntervalConnected
       : this.pollIntervalDisconnected;
-    this.pollTimer = setTimeout(async () => {
+    this.pollTimer = window.setTimeout(async () => {
       await this.doSyncExchange();
       this.schedulePoll();
     }, interval);

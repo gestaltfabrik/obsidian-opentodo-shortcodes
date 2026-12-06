@@ -112,9 +112,8 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
     const hmMatch = token.match(/^(\d{1,2})(?::(\d{2})|h(\d{2})?)(?!\d)$/i);
     if (hmMatch) {
       const hh = parseInt(hmMatch[1]);
-      const mm = (hmMatch[2] ?? hmMatch[3]) !== undefined
-        ? parseInt(hmMatch[2] ?? hmMatch[3]!)
-        : 0;
+      const mmStr = hmMatch[2] ?? hmMatch[3];
+      const mm = mmStr !== undefined ? parseInt(mmStr) : 0;
       if (hh < 24 && mm < 60) {
         result.time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
         continue;
