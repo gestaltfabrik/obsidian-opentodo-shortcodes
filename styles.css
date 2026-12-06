@@ -756,3 +756,70 @@ body.theme-dark {
   display: flex;
   gap: 8px;
 }
+
+/* ── Quick-add modal ── */
+
+.opentodo-quickadd-input {
+  width: 100%;
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  padding: 10px 12px;
+  outline: none;
+}
+
+.opentodo-quickadd-input:focus {
+  border-color: var(--text-accent);
+}
+
+.opentodo-quickadd-preview {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  min-height: 24px;
+  align-items: center;
+}
+
+.opentodo-quickadd-preview.is-empty {
+  min-height: 0;
+}
+
+.ot-chip {
+  display: inline-flex;
+  align-items: center;
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.ot-chip-project {
+  color: var(--text-accent);
+}
+
+.ot-chip-prio { color: var(--ot-p4); }
+.ot-chip-prio.p1 { color: var(--ot-p1); }
+.ot-chip-prio.p2 { color: var(--ot-p2); }
+.ot-chip-prio.p3 { color: var(--ot-p3); }
+.ot-chip-prio.p4 { color: var(--ot-p4); }
+
+.ot-chip-due {
+  color: var(--ot-due-today);
+}
+
+.opentodo-quickadd-noparse {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.opentodo-quickadd-hint {
+  margin-top: 12px;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}

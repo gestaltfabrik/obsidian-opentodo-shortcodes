@@ -6,6 +6,7 @@ import { OpenTodoAPI } from "./api";
 import { SyncEngine } from "./sync";
 import { ShortcodeRenderer } from "./renderer";
 import { BlockBuilderModal } from "./blockbuilder";
+import { QuickAddModal } from "./quickaddmodal";
 import { t, tf, setLocale } from "./i18n";
 
 export default class OpenTodoShortcodesPlugin extends Plugin {
@@ -60,6 +61,26 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
           this.sync,
           (ed, code) => ed.replaceSelection(code + "\n"),
           () => editor,
+        ).open();
+      },
+    });
+
+    this.addCommand({
+      id: "quick-add",
+      name: t("command.quick-add"),
+      callback: () => {
+        if (!this.api.configured) {
+          new Notice(t("command.not-configured"));
+          return;
+        }
+        // Origin: the active note, if any (link back from OpenTodo).
+        const file = this.app.workspace.getActiveFile();
+        new QuickAddModal(
+          this.app,
+          this.sync,
+          (title, defaults, labels, priority) =>
+            this.createTask(title, defaults, labels, priority),
+          file?.path ?? null,
         ).open();
       },
     });
