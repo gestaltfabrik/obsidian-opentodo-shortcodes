@@ -1,0 +1,270 @@
+import { App, Modal, Notice } from "obsidian";
+import { t, tf } from "./i18n";
+import { parseQuickAdd } from "./quickadd";
+import { noticeForError } from "./notices";
+import type { SyncEngine, SyncStore } from "./sync";
+import type { Task, DueDate, Project, Label } from "./types";
+
+/**
+ * Due-date field → resolved date. Empty text clears the date (null) and is
+ * told apart from unrecognized text by the caller, also null here.
+ */
+export function parseDueText(text: string, engine: SyncStore): DueDate | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  // Same grammar as the quick-add: "demain 15h30", "dans 3 jours",
+  // "15/01/2027", "friday", "2027-01-15 09:00"…
+  return parseQuickAdd(trimmed, engine).due;
+}
+
+/** Form state of the task editor. */
+export interface TaskDraft {
+  title: string;
+  /** Raw natural-language due date ("demain 15h30", "2027-01-15", or ""). */
+  dueText: string;
+  priority: number;
+  projectId: string | null;
+  labels: string[];
+  description: string;
+}
+
+/**
+ * PATCH payload holding only the fields the user actually changed, so an
+ * untouched field can't overwrite a concurrent edit from another device.
+ */
+export function buildTaskPatch(task: Task, draft: TaskDraft, engine: SyncStore): Partial<Task> {
+  const patch: Partial<Task> = {};
+
+  // An emptied title is ignored, not sent: the server refuses empty titles.
+  const title = draft.title.trim();
+  if (title && title !== task.title) patch.title = title;
+
+  const dueText = draft.dueText.trim();
+  if (!dueText) {
+    if (task.due) patch.due = null;
+  } else {
+    const due = parseDueText(dueText, engine);
+    // Unrecognized text leaves the current due date untouched.
+    if (due) {
+      const unchanged = task.due
+        && task.due.date === due.date
+        && (task.due.time ?? null) === (due.time ?? null);
+      if (!unchanged) patch.due = due;
+    }
+  }
+
+  if (draft.priority !== (task.priority ?? 4)) patch.priority = draft.priority;
+  if (draft.projectId !== (task.project_id ?? null)) patch.project_id = draft.projectId;
+
+  const currentLabels = task.labels ?? [];
+  const labelsUnchanged = draft.labels.length === currentLabels.length
+    && draft.labels.every((id) => currentLabels.includes(id));
+  if (!labelsUnchanged) patch.labels = draft.labels;
+
+  if (draft.description !== (task.description ?? "")) patch.description = draft.description;
+
+  return patch;
+}
+
+/** Field prefill for an existing due date ("2027-01-15" / "… 15:30"). */
+function dueToText(due: DueDate | null): string {
+  if (!due) return "";
+  return due.time ? `${due.date} ${due.time}` : due.date;
+}
+
+type EditorLabelKey =
+  | "editor.title"
+  | "editor.due"
+  | "editor.project"
+  | "editor.labels"
+  | "editor.description";
+
+/**
+ * Full task editor — title, due date (natural-language, same grammar as the
+ * quick-add), priority, project, labels and description in one modal, with
+ * the same controls on desktop and mobile (no window.prompt/confirm).
+ */
+export class TaskEditorModal extends Modal {
+  private busy = false;
+
+  constructor(
+    app: App,
+    private engine: SyncEngine,
+    private task: Task,
+  ) {
+    super(app);
+  }
+
+  onOpen() {
+    const el = this.contentEl;
+    el.addClass("opentodo-editor");
+    this.titleEl.setText(t("edit-task"));
+
+    // ── Title ──
+    const titleInput = this.field(el, "editor.title").createEl("input", {
+      type: "text",
+      cls: "opentodo-editor-input",
+    });
+    titleInput.value = this.task.title;
+
+    // ── Due date (natural language) ──
+    const dueBox = this.field(el, "editor.due");
+    const dueInput = dueBox.createEl("input", {
+      type: "text",
+      cls: "opentodo-editor-input",
+    });
+    dueInput.placeholder = t("editor.due-placeholder");
+    dueInput.value = dueToText(this.task.due);
+    const preview = dueBox.createDiv({ cls: "opentodo-editor-preview" });
+    const refreshPreview = () => {
+      preview.empty();
+      const text = dueInput.value.trim();
+      if (!text) return;
+      const due = parseDueText(text, this.engine);
+      if (due) {
+        const label = due.time ? `${due.date} ${due.time}` : due.date;
+        preview.createSpan({ cls: "ot-chip ot-chip-due", text: label });
+      } else {
+        preview.createSpan({ cls: "opentodo-editor-invalid", text: t("editor.due-invalid") });
+      }
+    };
+    dueInput.addEventListener("input", refreshPreview);
+    refreshPreview();
+
+    // ── Priority ──
+    const prioRow = this.field(el, "priority").createDiv({
+      cls: "opentodo-editor-priorities",
+    });
+    let priority = this.task.priority ?? 4;
+    const prioBtns: HTMLButtonElement[] = [];
+    for (const p of [1, 2, 3, 4]) {
+      const btn = prioRow.createEl("button", {
+        cls: `opentodo-editor-prio p${p}`,
+        text: `P${p}`,
+      });
+      btn.addEventListener("click", () => {
+        priority = p;
+        prioBtns.forEach((b, i) => b.toggleClass("is-on", i + 1 === priority));
+      });
+      prioBtns.push(btn);
+    }
+    prioBtns[priority - 1].addClass("is-on");
+
+    // ── Project (archived ones stay selectable: the task may live in one) ──
+    const projSelect = this.field(el, "editor.project").createEl("select", {
+      cls: "opentodo-editor-select",
+    });
+    const noneOpt = projSelect.createEl("option");
+    noneOpt.value = "";
+    noneOpt.textContent = t("editor.no-project");
+    for (const project of this.projectChoices()) {
+      const opt = projSelect.createEl("option");
+      opt.value = project.id;
+      opt.textContent = project.name;
+    }
+    projSelect.value = this.task.project_id ?? "";
+
+    // ── Labels ──
+    const labelIds = new Set(this.task.labels ?? []);
+    const labels = this.labelChoices();
+    if (labels.length > 0) {
+      const labelRow = this.field(el, "editor.labels").createDiv({
+        cls: "opentodo-editor-labels",
+      });
+      for (const label of labels) {
+        const chip = labelRow.createEl("button", {
+          cls: "ot-chip opentodo-editor-chip",
+          text: label.name,
+        });
+        chip.toggleClass("is-on", labelIds.has(label.id));
+        chip.addEventListener("click", () => {
+          if (labelIds.has(label.id)) {
+            labelIds.delete(label.id);
+          } else {
+            labelIds.add(label.id);
+          }
+          chip.toggleClass("is-on", labelIds.has(label.id));
+        });
+      }
+    }
+
+    // ── Description ──
+    const descInput = this.field(el, "editor.description").createEl("textarea", {
+      cls: "opentodo-editor-textarea",
+    });
+    descInput.rows = 4;
+    descInput.value = this.task.description ?? "";
+
+    // ── Footer ──
+    const footer = el.createDiv({ cls: "opentodo-editor-footer" });
+    const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
+    const saveBtn = footer.createEl("button", { cls: "mod-cta", text: t("editor.save") });
+
+    const save = async () => {
+      if (this.busy) return;
+      const draft: TaskDraft = {
+        title: titleInput.value,
+        dueText: dueInput.value,
+        priority,
+        projectId: projSelect.value || null,
+        labels: [...labelIds],
+        description: descInput.value,
+      };
+      const patch = buildTaskPatch(this.task, draft, this.engine);
+      if (Object.keys(patch).length === 0) {
+        this.close();
+        return;
+      }
+      this.busy = true;
+      saveBtn.setAttribute("disabled", "true");
+      try {
+        await this.engine.pushUpdateTask(this.task.id, patch);
+        new Notice(t("task-saved"));
+        this.close();
+      } catch (e: unknown) {
+        // Keep the modal open so the edits aren't lost.
+        const msg = e instanceof Error ? e.message : String(e);
+        noticeForError(msg, tf("update-failed")(msg));
+        this.busy = false;
+        saveBtn.removeAttribute("disabled");
+      }
+    };
+
+    cancelBtn.addEventListener("click", () => this.close());
+    saveBtn.addEventListener("click", () => void save());
+    const saveOnEnter = (input: HTMLInputElement) => {
+      input.addEventListener("keydown", (e: KeyboardEvent) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          void save();
+        }
+      });
+    };
+    saveOnEnter(titleInput);
+    saveOnEnter(dueInput);
+
+    window.setTimeout(() => {
+      titleInput.focus();
+      titleInput.select();
+    }, 10);
+  }
+
+  /** Label above a control; the control itself is appended by the caller. */
+  private field(parent: HTMLElement, key: EditorLabelKey | "priority"): HTMLElement {
+    const box = parent.createDiv({ cls: "opentodo-editor-field" });
+    box.createDiv({ cls: "opentodo-editor-label", text: t(key) });
+    return box;
+  }
+
+  private projectChoices(): Project[] {
+    return [...this.engine.projects.values()]
+      .filter((p) => !p.deleted_at)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  private labelChoices(): Label[] {
+    return [...this.engine.labels.values()]
+      .filter((l) => !l.deleted_at)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+}

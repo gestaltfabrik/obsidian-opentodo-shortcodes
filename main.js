@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => OpenTodoShortcodesPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian6 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_SETTINGS = {
@@ -583,7 +583,7 @@ var SyncEngine = class {
 };
 
 // src/renderer.ts
-var import_obsidian3 = require("obsidian");
+var import_obsidian5 = require("obsidian");
 
 // src/blockoptions.ts
 function parseBlockOptions(source) {
@@ -768,6 +768,7 @@ var strings = {
   "retry": "R\xE9essayer",
   "refresh": "Rafra\xEEchir",
   "edit-title": "Modifier le titre",
+  "edit-task": "\xC9diter la t\xE2che\u2026",
   "open-in-opentodo": "Ouvrir dans OpenTodo",
   "delete-task": "Supprimer la t\xE2che",
   "add-subtask": "Ajouter une sous-t\xE2che\u2026",
@@ -803,6 +804,16 @@ var strings = {
   "quickadd.placeholder": "Titre\u2026 (#projet @\xE9tiquette p1 demain accept\xE9s)",
   "quickadd.hint": "Entr\xE9e pour cr\xE9er \xB7 \xC9chap pour fermer. Sans #projet ni date, la t\xE2che va dans la bo\xEEte de r\xE9ception.",
   "quickadd.inbox": "\u2192 bo\xEEte de r\xE9ception",
+  "editor.title": "Titre",
+  "editor.due": "\xC9ch\xE9ance",
+  "editor.due-placeholder": "demain, dans 3 jours, 15/01/2027, 15h30\u2026",
+  "editor.due-invalid": "Date non reconnue \u2014 l'\xE9ch\xE9ance ne sera pas modifi\xE9e",
+  "editor.project": "Projet",
+  "editor.no-project": "Sans projet",
+  "editor.labels": "\xC9tiquettes",
+  "editor.description": "Description",
+  "editor.save": "Enregistrer",
+  "task-saved": "T\xE2che modifi\xE9e",
   "command.not-configured": "OpenTodo : non connect\xE9 \u2014 r\xE9glages du plugin",
   "builder.title": "Construire un bloc",
   "builder.filter": "Filtre",
@@ -893,6 +904,7 @@ var strings2 = {
   "retry": "Retry",
   "refresh": "Refresh",
   "edit-title": "Edit title",
+  "edit-task": "Edit task\u2026",
   "open-in-opentodo": "Open in OpenTodo",
   "delete-task": "Delete task",
   "add-subtask": "Add a subtask\u2026",
@@ -928,6 +940,16 @@ var strings2 = {
   "quickadd.placeholder": "Title\u2026 (#project @label p1 tomorrow accepted)",
   "quickadd.hint": "Enter to create \xB7 Esc to close. Without #project or a date, the task goes to the inbox.",
   "quickadd.inbox": "\u2192 inbox",
+  "editor.title": "Title",
+  "editor.due": "Due date",
+  "editor.due-placeholder": "tomorrow, in 3 days, 2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Date not recognized \u2014 the due date will stay unchanged",
+  "editor.project": "Project",
+  "editor.no-project": "No project",
+  "editor.labels": "Labels",
+  "editor.description": "Description",
+  "editor.save": "Save",
+  "task-saved": "Task updated",
   "command.not-configured": "OpenTodo: not connected \u2014 plugin settings",
   "builder.title": "Build a block",
   "builder.filter": "Filter",
@@ -1017,6 +1039,7 @@ var strings3 = {
   "retry": "Erneut versuchen",
   "refresh": "Aktualisieren",
   "edit-title": "Titel bearbeiten",
+  "edit-task": "Aufgabe bearbeiten\u2026",
   "open-in-opentodo": "In OpenTodo \xF6ffnen",
   "delete-task": "Aufgabe l\xF6schen",
   "add-subtask": "Teilaufgabe hinzuf\xFCgen\u2026",
@@ -1052,6 +1075,16 @@ var strings3 = {
   "quickadd.placeholder": "Titel\u2026 (#Projekt @Label p1 morgen m\xF6glich)",
   "quickadd.hint": "Enter zum Erstellen \xB7 Esc zum Schlie\xDFen. Ohne #Projekt oder Datum landet die Aufgabe im Eingang.",
   "quickadd.inbox": "\u2192 Eingang",
+  "editor.title": "Titel",
+  "editor.due": "F\xE4lligkeitsdatum",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Datum nicht erkannt \u2014 das F\xE4lligkeitsdatum bleibt unver\xE4ndert",
+  "editor.project": "Projekt",
+  "editor.no-project": "Kein Projekt",
+  "editor.labels": "Labels",
+  "editor.description": "Beschreibung",
+  "editor.save": "Speichern",
+  "task-saved": "Aufgabe aktualisiert",
   "command.not-configured": "OpenTodo: nicht verbunden \u2014 Plugin-Einstellungen",
   "builder.title": "Block erstellen",
   "builder.filter": "Filter",
@@ -1141,6 +1174,7 @@ var strings4 = {
   "retry": "Reintentar",
   "refresh": "Actualizar",
   "edit-title": "Editar t\xEDtulo",
+  "edit-task": "Editar tarea\u2026",
   "open-in-opentodo": "Abrir en OpenTodo",
   "delete-task": "Eliminar tarea",
   "add-subtask": "A\xF1adir subtarea\u2026",
@@ -1176,6 +1210,16 @@ var strings4 = {
   "quickadd.placeholder": "T\xEDtulo\u2026 (#proyecto @etiqueta p1 ma\xF1ana aceptados)",
   "quickadd.hint": "Enter para crear \xB7 Esc para cerrar. Sin #proyecto ni fecha, la tarea va a la bandeja de entrada.",
   "quickadd.inbox": "\u2192 bandeja de entrada",
+  "editor.title": "T\xEDtulo",
+  "editor.due": "Fecha l\xEDmite",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Fecha no reconocida \u2014 la fecha l\xEDmite no se modificar\xE1",
+  "editor.project": "Proyecto",
+  "editor.no-project": "Sin proyecto",
+  "editor.labels": "Etiquetas",
+  "editor.description": "Descripci\xF3n",
+  "editor.save": "Guardar",
+  "task-saved": "Tarea actualizada",
   "command.not-configured": "OpenTodo: sin conexi\xF3n \u2014 ajustes del plugin",
   "builder.title": "Crear un bloque",
   "builder.filter": "Filtro",
@@ -1265,6 +1309,7 @@ var strings5 = {
   "retry": "Riprova",
   "refresh": "Aggiorna",
   "edit-title": "Modifica titolo",
+  "edit-task": "Modifica attivit\xE0\u2026",
   "open-in-opentodo": "Apri in OpenTodo",
   "delete-task": "Elimina attivit\xE0",
   "add-subtask": "Aggiungi sottoattivit\xE0\u2026",
@@ -1300,6 +1345,16 @@ var strings5 = {
   "quickadd.placeholder": "Titolo\u2026 (#progetto @etichetta p1 domani accettati)",
   "quickadd.hint": "Invio per creare \xB7 Esc per chiudere. Senza #progetto o data, l'attivit\xE0 va in arrivo.",
   "quickadd.inbox": "\u2192 arrivo",
+  "editor.title": "Titolo",
+  "editor.due": "Scadenza",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Data non riconosciuta \u2014 la scadenza rester\xE0 invariata",
+  "editor.project": "Progetto",
+  "editor.no-project": "Senza progetto",
+  "editor.labels": "Etichette",
+  "editor.description": "Descrizione",
+  "editor.save": "Salva",
+  "task-saved": "Attivit\xE0 aggiornata",
   "command.not-configured": "OpenTodo: non connesso \u2014 impostazioni del plugin",
   "builder.title": "Crea un blocco",
   "builder.filter": "Filtro",
@@ -1389,6 +1444,7 @@ var strings6 = {
   "retry": "Opnieuw proberen",
   "refresh": "Vernieuwen",
   "edit-title": "Titel bewerken",
+  "edit-task": "Taak bewerken\u2026",
   "open-in-opentodo": "Openen in OpenTodo",
   "delete-task": "Taak verwijderen",
   "add-subtask": "Subtaak toevoegen\u2026",
@@ -1424,6 +1480,16 @@ var strings6 = {
   "quickadd.placeholder": "Titel\u2026 (#project @label p1 morgen toegestaan)",
   "quickadd.hint": "Enter om aan te maken \xB7 Esc om te sluiten. Zonder #project of datum gaat de taak naar de inbox.",
   "quickadd.inbox": "\u2192 inbox",
+  "editor.title": "Titel",
+  "editor.due": "Vervaldatum",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Datum niet herkend \u2014 de vervaldatum blijft ongewijzigd",
+  "editor.project": "Project",
+  "editor.no-project": "Zonder project",
+  "editor.labels": "Labels",
+  "editor.description": "Beschrijving",
+  "editor.save": "Opslaan",
+  "task-saved": "Taak bijgewerkt",
   "command.not-configured": "OpenTodo: niet verbonden \u2014 plug-in instellingen",
   "builder.title": "Bouw een blok",
   "builder.filter": "Filter",
@@ -1513,6 +1579,7 @@ var strings7 = {
   "retry": "Spr\xF3buj ponownie",
   "refresh": "Od\u015Bwie\u017C",
   "edit-title": "Edytuj tytu\u0142",
+  "edit-task": "Edytuj zadanie\u2026",
   "open-in-opentodo": "Otw\xF3rz w OpenTodo",
   "delete-task": "Usu\u0144 zadanie",
   "add-subtask": "Dodaj podzadanie\u2026",
@@ -1548,6 +1615,16 @@ var strings7 = {
   "quickadd.placeholder": "Tytu\u0142\u2026 (#projekt @etykieta p1 jutro dopuszczalne)",
   "quickadd.hint": "Enter, aby utworzy\u0107 \xB7 Esc, aby zamkn\u0105\u0107. Bez #projektu i daty zadanie trafi do skrzynki odbiorczej.",
   "quickadd.inbox": "\u2192 skrzynka odbiorcza",
+  "editor.title": "Tytu\u0142",
+  "editor.due": "Termin",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Nie rozpoznano daty \u2014 termin pozostanie bez zmian",
+  "editor.project": "Projekt",
+  "editor.no-project": "Bez projektu",
+  "editor.labels": "Etykiety",
+  "editor.description": "Opis",
+  "editor.save": "Zapisz",
+  "task-saved": "Zadanie zaktualizowane",
   "command.not-configured": "OpenTodo: nie po\u0142\u0105czono \u2014 ustawienia wtyczki",
   "builder.title": "Utw\xF3rz blok",
   "builder.filter": "Filtr",
@@ -1637,6 +1714,7 @@ var strings8 = {
   "retry": "Tentar novamente",
   "refresh": "Atualizar",
   "edit-title": "Editar t\xEDtulo",
+  "edit-task": "Editar tarefa\u2026",
   "open-in-opentodo": "Abrir no OpenTodo",
   "delete-task": "Excluir tarefa",
   "add-subtask": "Adicionar subtarefa\u2026",
@@ -1672,6 +1750,16 @@ var strings8 = {
   "quickadd.placeholder": "T\xEDtulo\u2026 (#projeto @etiqueta p1 amanh\xE3 aceites)",
   "quickadd.hint": "Enter para criar \xB7 Esc para fechar. Sem #projeto nem data, a tarefa vai para a caixa de entrada.",
   "quickadd.inbox": "\u2192 caixa de entrada",
+  "editor.title": "T\xEDtulo",
+  "editor.due": "Data de vencimento",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Data n\xE3o reconhecida \u2014 a data de vencimento n\xE3o ser\xE1 alterada",
+  "editor.project": "Projeto",
+  "editor.no-project": "Sem projeto",
+  "editor.labels": "Etiquetas",
+  "editor.description": "Descri\xE7\xE3o",
+  "editor.save": "Salvar",
+  "task-saved": "Tarefa atualizada",
   "command.not-configured": "OpenTodo: n\xE3o conectado \u2014 configura\xE7\xF5es do plugin",
   "builder.title": "Criar um bloco",
   "builder.filter": "Filtro",
@@ -1761,6 +1849,7 @@ var strings9 = {
   "retry": "Tekrar dene",
   "refresh": "Yenile",
   "edit-title": "Ba\u015Fl\u0131\u011F\u0131 d\xFCzenle",
+  "edit-task": "G\xF6revi d\xFCzenle\u2026",
   "open-in-opentodo": "OpenTodo'da a\xE7",
   "delete-task": "G\xF6revi sil",
   "add-subtask": "Alt g\xF6rev ekle\u2026",
@@ -1796,6 +1885,16 @@ var strings9 = {
   "quickadd.placeholder": "Ba\u015Fl\u0131k\u2026 (#proje @etiket p1 yar\u0131n kabul edilir)",
   "quickadd.hint": "Olu\u015Fturmak i\xE7in Enter \xB7 kapatmak i\xE7in Esc. #Proje veya tarih yoksa g\xF6rev gelen kutusuna gider.",
   "quickadd.inbox": "\u2192 gelen kutusu",
+  "editor.title": "Ba\u015Fl\u0131k",
+  "editor.due": "Biti\u015F tarihi",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Tarih tan\u0131nmad\u0131 \u2014 biti\u015F tarihi de\u011Fi\u015Fmeyecek",
+  "editor.project": "Proje",
+  "editor.no-project": "Projesiz",
+  "editor.labels": "Etiketler",
+  "editor.description": "A\xE7\u0131klama",
+  "editor.save": "Kaydet",
+  "task-saved": "G\xF6rev g\xFCncellendi",
   "command.not-configured": "OpenTodo: ba\u011Fl\u0131 de\u011Fil \u2014 eklenti ayarlar\u0131",
   "builder.title": "Blok olu\u015Ftur",
   "builder.filter": "Filtre",
@@ -1885,6 +1984,7 @@ var strings10 = {
   "retry": "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
   "refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
   "edit-title": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435",
+  "edit-task": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\u2026",
   "open-in-opentodo": "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0432 OpenTodo",
   "delete-task": "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
   "add-subtask": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0443\u2026",
@@ -1920,6 +2020,16 @@ var strings10 = {
   "quickadd.placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u2026 (#\u043F\u0440\u043E\u0435\u043A\u0442 @\u043C\u0435\u0442\u043A\u0430 p1 \u0437\u0430\u0432\u0442\u0440\u0430 \u0434\u043E\u043F\u0443\u0441\u043A\u0430\u044E\u0442\u0441\u044F)",
   "quickadd.hint": "Enter \u2014 \u0441\u043E\u0437\u0434\u0430\u0442\u044C \xB7 Esc \u2014 \u0437\u0430\u043A\u0440\u044B\u0442\u044C. \u0411\u0435\u0437 #\u043F\u0440\u043E\u0435\u043A\u0442\u0430 \u0438 \u0434\u0430\u0442\u044B \u0437\u0430\u0434\u0430\u0447\u0430 \u043F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432\u043E \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0435.",
   "quickadd.inbox": "\u2192 \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0435",
+  "editor.title": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435",
+  "editor.due": "\u0421\u0440\u043E\u043A",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "\u0414\u0430\u0442\u0430 \u043D\u0435 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u043D\u0430 \u2014 \u0441\u0440\u043E\u043A \u043E\u0441\u0442\u0430\u043D\u0435\u0442\u0441\u044F \u043F\u0440\u0435\u0436\u043D\u0438\u043C",
+  "editor.project": "\u041F\u0440\u043E\u0435\u043A\u0442",
+  "editor.no-project": "\u0411\u0435\u0437 \u043F\u0440\u043E\u0435\u043A\u0442\u0430",
+  "editor.labels": "\u041C\u0435\u0442\u043A\u0438",
+  "editor.description": "\u041E\u043F\u0438\u0441\u0430\u043D\u0438\u0435",
+  "editor.save": "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C",
+  "task-saved": "\u0417\u0430\u0434\u0430\u0447\u0430 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0430",
   "command.not-configured": "OpenTodo: \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u2014 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430",
   "builder.title": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u043B\u043E\u043A",
   "builder.filter": "\u0424\u0438\u043B\u044C\u0442\u0440",
@@ -2018,6 +2128,7 @@ var strings11 = {
   "retry": "Re\xEEncearc\u0103",
   "refresh": "Re\xEEmprosp\u0103tare",
   "edit-title": "Modific\u0103 titlul",
+  "edit-task": "Editeaz\u0103 sarcina\u2026",
   "open-in-opentodo": "Deschide \xEEn OpenTodo",
   "delete-task": "\u0218terge sarcina",
   "add-subtask": "Adaug\u0103 o subsarcin\u0103\u2026",
@@ -2053,6 +2164,16 @@ var strings11 = {
   "quickadd.placeholder": "Titlu\u2026 (#proiect @etichet\u0103 p1 m\xE2ine acceptate)",
   "quickadd.hint": "Enter pentru a crea \xB7 Esc pentru a \xEEnchide. F\u0103r\u0103 #proiect sau dat\u0103, sarcina merge \xEEn inbox.",
   "quickadd.inbox": "\u2192 inbox",
+  "editor.title": "Titlu",
+  "editor.due": "Scaden\u021B\u0103",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "Dat\u0103 nerecunoscut\u0103 \u2014 scaden\u021Ba r\u0103m\xE2ne neschimbat\u0103",
+  "editor.project": "Proiect",
+  "editor.no-project": "F\u0103r\u0103 proiect",
+  "editor.labels": "Etichete",
+  "editor.description": "Descriere",
+  "editor.save": "Salveaz\u0103",
+  "task-saved": "Sarcin\u0103 actualizat\u0103",
   "command.not-configured": "OpenTodo: neconectat \u2014 set\u0103rile pluginului",
   "builder.title": "Creeaz\u0103 un bloc",
   "builder.filter": "Filtru",
@@ -2148,6 +2269,7 @@ var strings12 = {
   "retry": "\u518D\u8A66\u884C",
   "refresh": "\u66F4\u65B0",
   "edit-title": "\u30BF\u30A4\u30C8\u30EB\u3092\u7DE8\u96C6",
+  "edit-task": "\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6\u2026",
   "open-in-opentodo": "OpenTodo\u3067\u958B\u304F",
   "delete-task": "\u30BF\u30B9\u30AF\u3092\u524A\u9664",
   "add-subtask": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u2026",
@@ -2183,6 +2305,16 @@ var strings12 = {
   "quickadd.placeholder": "\u30BF\u30A4\u30C8\u30EB\u2026\uFF08#\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8 @\u30E9\u30D9\u30EB p1 \u660E\u65E5 \u5165\u529B\u53EF\uFF09",
   "quickadd.hint": "Enter \u3067\u4F5C\u6210 \xB7 Esc \u3067\u9589\u3058\u308B\u3002#\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3082\u65E5\u4ED8\u3082\u306A\u3044\u5834\u5408\u3001\u30BF\u30B9\u30AF\u306F\u53D7\u4FE1\u7BB1\u306B\u5165\u308A\u307E\u3059\u3002",
   "quickadd.inbox": "\u2192 \u53D7\u4FE1\u7BB1",
+  "editor.title": "\u30BF\u30A4\u30C8\u30EB",
+  "editor.due": "\u671F\u9650",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "\u65E5\u4ED8\u3092\u8A8D\u8B58\u3067\u304D\u307E\u305B\u3093 \u2014 \u671F\u9650\u306F\u5909\u66F4\u3055\u308C\u307E\u305B\u3093",
+  "editor.project": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8",
+  "editor.no-project": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306A\u3057",
+  "editor.labels": "\u30E9\u30D9\u30EB",
+  "editor.description": "\u8AAC\u660E",
+  "editor.save": "\u4FDD\u5B58",
+  "task-saved": "\u30BF\u30B9\u30AF\u3092\u66F4\u65B0\u3057\u307E\u3057\u305F",
   "command.not-configured": "OpenTodo: \u672A\u63A5\u7D9A \u2014 \u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u8A2D\u5B9A",
   "builder.title": "\u30D6\u30ED\u30C3\u30AF\u3092\u4F5C\u6210",
   "builder.filter": "\u30D5\u30A3\u30EB\u30BF\u30FC",
@@ -2272,6 +2404,7 @@ var strings13 = {
   "retry": "\u91CD\u8A66",
   "refresh": "\u91CD\u65B0\u6574\u7406",
   "edit-title": "\u7DE8\u8F2F\u6A19\u984C",
+  "edit-task": "\u7DE8\u8F2F\u4EFB\u52D9\u2026",
   "open-in-opentodo": "\u5728 OpenTodo \u958B\u555F",
   "delete-task": "\u522A\u9664\u4EFB\u52D9",
   "add-subtask": "\u65B0\u589E\u5B50\u4EFB\u52D9\u2026",
@@ -2307,6 +2440,16 @@ var strings13 = {
   "quickadd.placeholder": "\u6A19\u984C\u2026\uFF08\u53EF\u8F38\u5165 #\u5C08\u6848 @\u6A19\u7C64 p1 \u660E\u5929\uFF09",
   "quickadd.hint": "Enter \u5EFA\u7ACB \xB7 Esc \u95DC\u9589\u3002\u6C92\u6709 #\u5C08\u6848\u6216\u65E5\u671F\u6642\uFF0C\u4EFB\u52D9\u6703\u9032\u5230\u6536\u4EF6\u5323\u3002",
   "quickadd.inbox": "\u2192 \u6536\u4EF6\u5323",
+  "editor.title": "\u6A19\u984C",
+  "editor.due": "\u5230\u671F\u65E5",
+  "editor.due-placeholder": "2027-01-15, 15:30\u2026",
+  "editor.due-invalid": "\u7121\u6CD5\u8FA8\u8B58\u65E5\u671F \u2014 \u5230\u671F\u65E5\u4E0D\u6703\u8B8A\u66F4",
+  "editor.project": "\u5C08\u6848",
+  "editor.no-project": "\u7121\u5C08\u6848",
+  "editor.labels": "\u6A19\u7C64",
+  "editor.description": "\u63CF\u8FF0",
+  "editor.save": "\u5132\u5B58",
+  "task-saved": "\u5DF2\u66F4\u65B0\u4EFB\u52D9",
   "command.not-configured": "OpenTodo\uFF1A\u672A\u9023\u7DDA \u2014 \u5916\u639B\u8A2D\u5B9A",
   "builder.title": "\u5EFA\u7ACB\u5340\u584A",
   "builder.filter": "\u7BE9\u9078\u5668",
@@ -3454,6 +3597,207 @@ function attachAutocomplete(input, engine, opts) {
   };
 }
 
+// src/taskeditor.ts
+var import_obsidian4 = require("obsidian");
+
+// src/notices.ts
+var import_obsidian3 = require("obsidian");
+function noticeForError(msg, fallback) {
+  if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
+    new import_obsidian3.Notice(t("offline-create"));
+  } else {
+    new import_obsidian3.Notice(fallback);
+  }
+}
+
+// src/taskeditor.ts
+function parseDueText(text, engine) {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  return parseQuickAdd(trimmed, engine).due;
+}
+function buildTaskPatch(task, draft, engine) {
+  const patch = {};
+  const title = draft.title.trim();
+  if (title && title !== task.title) patch.title = title;
+  const dueText = draft.dueText.trim();
+  if (!dueText) {
+    if (task.due) patch.due = null;
+  } else {
+    const due = parseDueText(dueText, engine);
+    if (due) {
+      const unchanged = task.due && task.due.date === due.date && (task.due.time ?? null) === (due.time ?? null);
+      if (!unchanged) patch.due = due;
+    }
+  }
+  if (draft.priority !== (task.priority ?? 4)) patch.priority = draft.priority;
+  if (draft.projectId !== (task.project_id ?? null)) patch.project_id = draft.projectId;
+  const currentLabels = task.labels ?? [];
+  const labelsUnchanged = draft.labels.length === currentLabels.length && draft.labels.every((id) => currentLabels.includes(id));
+  if (!labelsUnchanged) patch.labels = draft.labels;
+  if (draft.description !== (task.description ?? "")) patch.description = draft.description;
+  return patch;
+}
+function dueToText(due) {
+  if (!due) return "";
+  return due.time ? `${due.date} ${due.time}` : due.date;
+}
+var TaskEditorModal = class extends import_obsidian4.Modal {
+  constructor(app, engine, task) {
+    super(app);
+    this.engine = engine;
+    this.task = task;
+  }
+  busy = false;
+  onOpen() {
+    const el = this.contentEl;
+    el.addClass("opentodo-editor");
+    this.titleEl.setText(t("edit-task"));
+    const titleInput = this.field(el, "editor.title").createEl("input", {
+      type: "text",
+      cls: "opentodo-editor-input"
+    });
+    titleInput.value = this.task.title;
+    const dueBox = this.field(el, "editor.due");
+    const dueInput = dueBox.createEl("input", {
+      type: "text",
+      cls: "opentodo-editor-input"
+    });
+    dueInput.placeholder = t("editor.due-placeholder");
+    dueInput.value = dueToText(this.task.due);
+    const preview = dueBox.createDiv({ cls: "opentodo-editor-preview" });
+    const refreshPreview = () => {
+      preview.empty();
+      const text = dueInput.value.trim();
+      if (!text) return;
+      const due = parseDueText(text, this.engine);
+      if (due) {
+        const label = due.time ? `${due.date} ${due.time}` : due.date;
+        preview.createSpan({ cls: "ot-chip ot-chip-due", text: label });
+      } else {
+        preview.createSpan({ cls: "opentodo-editor-invalid", text: t("editor.due-invalid") });
+      }
+    };
+    dueInput.addEventListener("input", refreshPreview);
+    refreshPreview();
+    const prioRow = this.field(el, "priority").createDiv({
+      cls: "opentodo-editor-priorities"
+    });
+    let priority = this.task.priority ?? 4;
+    const prioBtns = [];
+    for (const p of [1, 2, 3, 4]) {
+      const btn = prioRow.createEl("button", {
+        cls: `opentodo-editor-prio p${p}`,
+        text: `P${p}`
+      });
+      btn.addEventListener("click", () => {
+        priority = p;
+        prioBtns.forEach((b, i) => b.toggleClass("is-on", i + 1 === priority));
+      });
+      prioBtns.push(btn);
+    }
+    prioBtns[priority - 1].addClass("is-on");
+    const projSelect = this.field(el, "editor.project").createEl("select", {
+      cls: "opentodo-editor-select"
+    });
+    const noneOpt = projSelect.createEl("option");
+    noneOpt.value = "";
+    noneOpt.textContent = t("editor.no-project");
+    for (const project of this.projectChoices()) {
+      const opt = projSelect.createEl("option");
+      opt.value = project.id;
+      opt.textContent = project.name;
+    }
+    projSelect.value = this.task.project_id ?? "";
+    const labelIds = new Set(this.task.labels ?? []);
+    const labels = this.labelChoices();
+    if (labels.length > 0) {
+      const labelRow = this.field(el, "editor.labels").createDiv({
+        cls: "opentodo-editor-labels"
+      });
+      for (const label of labels) {
+        const chip = labelRow.createEl("button", {
+          cls: "ot-chip opentodo-editor-chip",
+          text: label.name
+        });
+        chip.toggleClass("is-on", labelIds.has(label.id));
+        chip.addEventListener("click", () => {
+          if (labelIds.has(label.id)) {
+            labelIds.delete(label.id);
+          } else {
+            labelIds.add(label.id);
+          }
+          chip.toggleClass("is-on", labelIds.has(label.id));
+        });
+      }
+    }
+    const descInput = this.field(el, "editor.description").createEl("textarea", {
+      cls: "opentodo-editor-textarea"
+    });
+    descInput.rows = 4;
+    descInput.value = this.task.description ?? "";
+    const footer = el.createDiv({ cls: "opentodo-editor-footer" });
+    const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
+    const saveBtn = footer.createEl("button", { cls: "mod-cta", text: t("editor.save") });
+    const save = async () => {
+      if (this.busy) return;
+      const draft = {
+        title: titleInput.value,
+        dueText: dueInput.value,
+        priority,
+        projectId: projSelect.value || null,
+        labels: [...labelIds],
+        description: descInput.value
+      };
+      const patch = buildTaskPatch(this.task, draft, this.engine);
+      if (Object.keys(patch).length === 0) {
+        this.close();
+        return;
+      }
+      this.busy = true;
+      saveBtn.setAttribute("disabled", "true");
+      try {
+        await this.engine.pushUpdateTask(this.task.id, patch);
+        new import_obsidian4.Notice(t("task-saved"));
+        this.close();
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        noticeForError(msg, tf("update-failed")(msg));
+        this.busy = false;
+        saveBtn.removeAttribute("disabled");
+      }
+    };
+    cancelBtn.addEventListener("click", () => this.close());
+    saveBtn.addEventListener("click", () => void save());
+    const saveOnEnter = (input) => {
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          void save();
+        }
+      });
+    };
+    saveOnEnter(titleInput);
+    saveOnEnter(dueInput);
+    window.setTimeout(() => {
+      titleInput.focus();
+      titleInput.select();
+    }, 10);
+  }
+  /** Label above a control; the control itself is appended by the caller. */
+  field(parent, key) {
+    const box = parent.createDiv({ cls: "opentodo-editor-field" });
+    box.createDiv({ cls: "opentodo-editor-label", text: t(key) });
+    return box;
+  }
+  projectChoices() {
+    return [...this.engine.projects.values()].filter((p) => !p.deleted_at).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  labelChoices() {
+    return [...this.engine.labels.values()].filter((l) => !l.deleted_at).sort((a, b) => a.name.localeCompare(b.name));
+  }
+};
+
 // src/renderer.ts
 var PRIORITY_CSS_VARS = {
   1: "var(--ot-p1)",
@@ -3478,7 +3822,7 @@ function formatDueLabel(dateStr) {
   const today = todayStr();
   const tomorrowStr = addDays(today, 1);
   const yesterdayStr = addDays(today, -1);
-  const lang = import_obsidian3.moment.locale() || "fr-FR";
+  const lang = import_obsidian5.moment.locale() || "fr-FR";
   if (dateStr === today) {
     return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
   }
@@ -3496,8 +3840,8 @@ function formatDueLabel(dateStr) {
   }
   return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
 }
-var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
-  constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName) {
+var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
+  constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName, app) {
     super(containerEl);
     this.source = source;
     this.engine = engine;
@@ -3505,6 +3849,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     this.onCreateTask = onCreateTask;
     this.sourcePath = sourcePath;
     this.vaultName = vaultName;
+    this.app = app;
     try {
       const opts = parseBlockOptions(source);
       this.sortMode = opts.sortMode;
@@ -3600,7 +3945,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     countEl.setText(tf("task-count")(openCount, doneCount));
     header.createSpan({ cls: "ot-header-sep", text: "\xB7" });
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
-    (0, import_obsidian3.setIcon)(refreshBtn, "refresh-cw");
+    (0, import_obsidian5.setIcon)(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
     refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
@@ -3849,14 +4194,14 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     checkBtn.style.setProperty("--ot-prio-color", color);
     if (task.completed_at) {
       checkBtn.addClass("ot-check--done");
-      (0, import_obsidian3.setIcon)(checkBtn, "check");
+      (0, import_obsidian5.setIcon)(checkBtn, "check");
     }
     checkBtn.addEventListener("click", () => {
       checkBtn.setAttribute("disabled", "true");
       const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
       toggle.catch((e) => {
         const msg = e instanceof Error ? e.message : String(e);
-        this.noticeForError(msg, tf("update-failed")(msg));
+        noticeForError(msg, tf("update-failed")(msg));
         checkBtn.removeAttribute("disabled");
       });
     });
@@ -3869,7 +4214,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
       cls: "ot-open-btn",
       href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`
     });
-    (0, import_obsidian3.setIcon)(openBtn, "external-link");
+    (0, import_obsidian5.setIcon)(openBtn, "external-link");
     openBtn.setAttribute("target", "_blank");
     openBtn.setAttribute("rel", "noopener");
     openBtn.setAttribute("aria-label", t("open-in-opentodo"));
@@ -3910,14 +4255,14 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
           dueEl.addClass("ot-due--overdue");
         }
         const icon = dueEl.createSpan({ cls: "ot-due-icon" });
-        (0, import_obsidian3.setIcon)(icon, "calendar");
+        (0, import_obsidian5.setIcon)(icon, "calendar");
         const label = formatDueLabel(task.due.date);
         dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
       }
       if (prio < 4) {
         const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
         const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
-        (0, import_obsidian3.setIcon)(prioIcon, "bar-chart-2");
+        (0, import_obsidian5.setIcon)(prioIcon, "bar-chart-2");
         prioEl.createSpan({ text: `P${prio}` });
       }
       if (task.project_id) {
@@ -3925,7 +4270,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
         if (projName) {
           const projEl = meta.createSpan({ cls: "ot-project" });
           const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
-          (0, import_obsidian3.setIcon)(projIcon, "folder");
+          (0, import_obsidian5.setIcon)(projIcon, "folder");
           projEl.createSpan({ text: projName });
         }
       }
@@ -3934,7 +4279,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
         const total = children.length;
         const subEl = meta.createSpan({ cls: "ot-subtask-count" });
         const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
-        (0, import_obsidian3.setIcon)(subIcon, "git-merge");
+        (0, import_obsidian5.setIcon)(subIcon, "git-merge");
         subEl.createSpan({ text: `${done}/${total}` });
       }
       for (const lid of task.labels ?? []) {
@@ -3947,7 +4292,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
   }
   /** Context menu: quick date/priority edits, title, subtask, delete. */
   openTaskMenu(evt, task) {
-    const menu = new import_obsidian3.Menu();
+    const menu = new import_obsidian5.Menu();
     menu.addItem(
       (item) => item.setTitle(t("due-today")).setIcon("calendar-check").onClick(async () => {
         await this.updateTaskSafe(task.id, { due: { date: todayStr() } });
@@ -3994,6 +4339,11 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
       menu.addSeparator();
     }
     menu.addItem(
+      (item) => item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
+        new TaskEditorModal(this.app, this.engine, task).open();
+      })
+    );
+    menu.addItem(
       (item) => item.setTitle(t("edit-title")).setIcon("pencil").onClick(() => {
         this.editTaskTitle(task);
       })
@@ -4005,15 +4355,15 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     );
     menu.addItem(
       (item) => item.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
-        const confirmMenu = new import_obsidian3.Menu();
+        const confirmMenu = new import_obsidian5.Menu();
         confirmMenu.addItem(
           (cItem) => cItem.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
             try {
               await this.engine.pushDeleteTask(task.id);
-              new import_obsidian3.Notice(t("task-deleted"));
+              new import_obsidian5.Notice(t("task-deleted"));
             } catch (e) {
               const msg = e instanceof Error ? e.message : String(e);
-              this.noticeForError(msg, tf("update-failed")(msg));
+              noticeForError(msg, tf("update-failed")(msg));
             }
           })
         );
@@ -4026,24 +4376,13 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
     );
     menu.showAtMouseEvent(evt);
   }
-  /**
-   * Network-level failures (offline, DNS, timeout) get a dedicated,
-   * clearer message than the raw browser error string.
-   */
-  noticeForError(msg, fallback) {
-    if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
-      new import_obsidian3.Notice(t("offline-create"));
-    } else {
-      new import_obsidian3.Notice(fallback);
-    }
-  }
   /** PATCH wrapper with error notice. */
   async updateTaskSafe(id, patch) {
     try {
       await this.engine.pushUpdateTask(id, patch);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      this.noticeForError(msg, tf("update-failed")(msg));
+      noticeForError(msg, tf("update-failed")(msg));
     }
   }
   /** Inline title edit: replaces the row with an input, Enter saves. */
@@ -4076,7 +4415,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
         if (qa.labels.length > 0) patch.labels = qa.labels;
         if (qa.projectId) patch.project_id = qa.projectId;
         await this.updateTaskSafe(task.id, patch);
-        new import_obsidian3.Notice(t("title-saved"));
+        new import_obsidian5.Notice(t("title-saved"));
       } else {
         this.render();
       }
@@ -4134,11 +4473,11 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
           // date-filtered blocks (e.g. "due = today")
           due: qa.due ?? parent.due
         });
-        new import_obsidian3.Notice(tf("task-created")(qa.title));
+        new import_obsidian5.Notice(tf("task-created")(qa.title));
         close();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        this.noticeForError(msg, tf("create-failed")(msg));
+        noticeForError(msg, tf("create-failed")(msg));
         okBtn.removeAttribute("disabled");
       }
     };
@@ -4157,7 +4496,7 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
   renderNewTaskInput(el) {
     const row = el.createDiv({ cls: "ot-new-task" });
     const plusIcon = row.createSpan({ cls: "ot-new-plus" });
-    (0, import_obsidian3.setIcon)(plusIcon, "plus");
+    (0, import_obsidian5.setIcon)(plusIcon, "plus");
     const input = row.createEl("input", {
       type: "text",
       cls: "ot-new-input",
@@ -4191,10 +4530,10 @@ var ShortcodeRenderer = class extends import_obsidian3.MarkdownRenderChild {
 };
 
 // src/blockbuilder.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 var DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
 var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
-var BlockBuilderModal = class extends import_obsidian4.Modal {
+var BlockBuilderModal = class extends import_obsidian6.Modal {
   constructor(app, engine, onInsert, activeEditor) {
     super(app);
     this.engine = engine;
@@ -4245,7 +4584,7 @@ var BlockBuilderModal = class extends import_obsidian4.Modal {
     });
     copyBtn.onclick = async () => {
       await navigator.clipboard.writeText(this.buildCode());
-      new import_obsidian4.Notice(t("builder.copied"));
+      new import_obsidian6.Notice(t("builder.copied"));
     };
     el.appendChild(copyBtn);
     el.createEl("h3", { text: t("builder.task-preview") });
@@ -4609,8 +4948,8 @@ function createBuilderSelect(host, options, current, onChange) {
 }
 
 // src/quickaddmodal.ts
-var import_obsidian5 = require("obsidian");
-var QuickAddModal = class extends import_obsidian5.Modal {
+var import_obsidian7 = require("obsidian");
+var QuickAddModal = class extends import_obsidian7.Modal {
   constructor(app, engine, onCreateTask, sourcePath) {
     super(app);
     this.engine = engine;
@@ -4711,7 +5050,7 @@ var QuickAddModal = class extends import_obsidian5.Modal {
 };
 
 // src/main.ts
-var OpenTodoShortcodesPlugin = class extends import_obsidian6.Plugin {
+var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
   settings = { ...DEFAULT_SETTINGS };
   api;
   sync;
@@ -4729,7 +5068,8 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian6.Plugin {
         this.serverBaseUrl(),
         (title, defaults, labels, priority) => this.createTask(title, { ...defaults, sourcePath: ctx.sourcePath }, labels, priority),
         ctx.sourcePath,
-        this.app.vault.getName()
+        this.app.vault.getName(),
+        this.app
       );
       ctx.addChild(renderer);
     });
@@ -4739,7 +5079,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian6.Plugin {
       name: t("command.refresh"),
       callback: async () => {
         if (!this.api.configured) {
-          new import_obsidian6.Notice(t("command.not-configured"));
+          new import_obsidian8.Notice(t("command.not-configured"));
           return;
         }
         try {
@@ -4766,7 +5106,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian6.Plugin {
       name: t("command.quick-add"),
       callback: () => {
         if (!this.api.configured) {
-          new import_obsidian6.Notice(t("command.not-configured"));
+          new import_obsidian8.Notice(t("command.not-configured"));
           return;
         }
         const file = this.app.workspace.getActiveFile();
@@ -4800,7 +5140,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian6.Plugin {
       await this.sync.start();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian6.Notice(tf("sync-failed")(msg));
+      new import_obsidian8.Notice(tf("sync-failed")(msg));
       this.started = false;
     }
     if (this.sync.loadError) {
@@ -4885,15 +5225,11 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian6.Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new import_obsidian6.Notice(tf("task-created")(task.title));
+      new import_obsidian8.Notice(tf("task-created")(task.title));
       return task;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
-        new import_obsidian6.Notice(t("offline-create"));
-      } else {
-        new import_obsidian6.Notice(tf("create-failed")(msg));
-      }
+      noticeForError(msg, tf("create-failed")(msg));
       return null;
     }
   }
@@ -4931,7 +5267,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian6.Plugin {
     await this.saveData(this.settings);
   }
 };
-var OpenTodoSettingsTab = class extends import_obsidian6.PluginSettingTab {
+var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
     super(app, plugin);
@@ -5049,12 +5385,12 @@ var OpenTodoSettingsTab = class extends import_obsidian6.PluginSettingTab {
       const rawVersion = String(health.version);
       this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
       await this.plugin.saveSettings();
-      new import_obsidian6.Notice(tf("connected")(health.version));
+      new import_obsidian8.Notice(tf("connected")(health.version));
       await this.plugin.restartSync();
       this.update();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian6.Notice(tf("connect-failed")(msg));
+      new import_obsidian8.Notice(tf("connect-failed")(msg));
     }
   }
   /** Credits: plugin info + support links, rendered into the given element. */

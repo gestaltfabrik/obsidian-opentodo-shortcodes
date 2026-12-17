@@ -6,3 +6,12 @@
 export const moment = {
   locale: () => "en",
 };
+
+/** UI classes imported by modules under test (never instantiated there). */
+export class Modal {
+  constructor(public app: unknown) {}
+}
+
+export class Notice {
+  constructor(public message: string) {}
+}

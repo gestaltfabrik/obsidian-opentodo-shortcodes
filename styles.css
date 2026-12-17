@@ -865,3 +865,108 @@ body.theme-dark {
   font-size: var(--font-ui-smaller);
   text-align: center;
 }
+
+/* ── Task editor modal ── */
+
+.opentodo-editor-field {
+  margin-bottom: 14px;
+}
+
+.opentodo-editor-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.opentodo-editor-input,
+.opentodo-editor-select,
+.opentodo-editor-textarea {
+  width: 100%;
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  padding: 8px 10px;
+  outline: none;
+}
+
+.opentodo-editor-textarea {
+  resize: vertical;
+  font-family: inherit;
+  font-size: var(--font-ui-small);
+}
+
+.opentodo-editor-input:focus,
+.opentodo-editor-select:focus,
+.opentodo-editor-textarea:focus {
+  border-color: var(--text-accent);
+}
+
+.opentodo-editor-preview {
+  margin-top: 6px;
+  min-height: 20px;
+}
+
+.opentodo-editor-invalid {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+
+.opentodo-editor-priorities {
+  display: flex;
+  gap: 6px;
+}
+
+.opentodo-editor-prio {
+  flex: 1;
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+  padding: 6px 0;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.opentodo-editor-prio:hover {
+  background: var(--background-modifier-hover);
+}
+
+.opentodo-editor-prio.is-on {
+  color: var(--text-on-accent);
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+}
+
+.opentodo-editor-prio.p1.is-on { background: var(--ot-p1); border-color: var(--ot-p1); }
+.opentodo-editor-prio.p2.is-on { background: var(--ot-p2); border-color: var(--ot-p2); }
+.opentodo-editor-prio.p3.is-on { background: var(--ot-p3); border-color: var(--ot-p3); }
+.opentodo-editor-prio.p4.is-on { background: var(--ot-p4); border-color: var(--ot-p4); }
+
+.opentodo-editor-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.opentodo-editor-chip {
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: none;
+}
+
+.opentodo-editor-chip.is-on {
+  color: var(--text-on-accent);
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+}
+
+.opentodo-editor-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}

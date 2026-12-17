@@ -85,6 +85,7 @@ Chaque tâche montre son titre, sa date, sa priorité, son projet et ses étique
 
 **Clic droit (menu contextuel)** sur une tâche pour des actions rapides :
 
+- **Éditer la tâche** : éditeur complet en modale — titre, échéance en langage naturel (même grammaire que la création rapide : `demain 15h30`, `dans 3 jours`, `15/01/2027`), priorité, projet, étiquettes et description ; identique sur ordinateur et mobile
 - **Replanifier** : pour aujourd'hui, demain, dans une semaine, ou retirer la date
 - **Priorité** : P1 à P4
 - **Étiquettes** : ajouter/retirer une étiquette synchronisée (✓ marque celles déjà posées)

@@ -8,6 +8,7 @@ import { ShortcodeRenderer } from "./renderer";
 import { BlockBuilderModal } from "./blockbuilder";
 import { QuickAddModal } from "./quickaddmodal";
 import { t, tf, setLocale } from "./i18n";
+import { noticeForError } from "./notices";
 
 export default class OpenTodoShortcodesPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
@@ -31,6 +32,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         (title, defaults, labels, priority) => this.createTask(title, { ...defaults, sourcePath: ctx.sourcePath }, labels, priority),
         ctx.sourcePath,
         this.app.vault.getName(),
+        this.app,
       );
       ctx.addChild(renderer);
     });
@@ -220,13 +222,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       return task;
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      // Network-level failures (offline, DNS, timeout) get a dedicated,
-      // clearer message than the raw browser error string.
-      if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
-        new Notice(t("offline-create"));
-      } else {
-        new Notice(tf("create-failed")(msg));
-      }
+      noticeForError(msg, tf("create-failed")(msg));
       return null;
     }
   }

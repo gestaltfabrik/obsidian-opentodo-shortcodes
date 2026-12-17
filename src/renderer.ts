@@ -1,4 +1,5 @@
 import { MarkdownRenderChild, setIcon, Notice, Menu, moment } from "obsidian";
+import type { App } from "obsidian";
 import type { Task, DueDate } from "./types";
 import type { SyncEngine } from "./sync";
 import { parseBlockOptions, type SortMode } from "./blockoptions";
@@ -9,6 +10,8 @@ import { parseQuickAdd } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
 import { t, tf } from "./i18n";
 import { todayStr, addDays } from "./dates";
+import { TaskEditorModal } from "./taskeditor";
+import { noticeForError } from "./notices";
 
 const PRIORITY_CSS_VARS: Record<number, string> = {
   1: "var(--ot-p1)",
@@ -84,6 +87,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     private onCreateTask: (title: string, defaults: { projectId: string | null; due: DueDate | null }, labels?: string[], priority?: number | null) => Promise<Task | null>,
     private sourcePath: string,
     private vaultName: string,
+    private app: App,
   ) {
     super(containerEl);
     try {
@@ -489,7 +493,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         : this.engine.pushCompleteTask(task.id);
       toggle.catch((e: unknown) => {
         const msg = e instanceof Error ? e.message : String(e);
-        this.noticeForError(msg, tf("update-failed")(msg));
+        noticeForError(msg, tf("update-failed")(msg));
         // Re-enable so the user can retry without waiting for a re-render
         checkBtn.removeAttribute("disabled");
       });
@@ -667,6 +671,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
 
     menu.addItem((item) =>
+      item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
+        new TaskEditorModal(this.app, this.engine, task).open();
+      }),
+    );
+
+    menu.addItem((item) =>
       item.setTitle(t("edit-title")).setIcon("pencil").onClick(() => {
         this.editTaskTitle(task);
       }),
@@ -696,7 +706,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
                   new Notice(t("task-deleted"));
                 } catch (e: unknown) {
                   const msg = e instanceof Error ? e.message : String(e);
-                  this.noticeForError(msg, tf("update-failed")(msg));
+                  noticeForError(msg, tf("update-failed")(msg));
                 }
               }),
           );
@@ -710,25 +720,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     menu.showAtMouseEvent(evt);
   }
 
-  /**
-   * Network-level failures (offline, DNS, timeout) get a dedicated,
-   * clearer message than the raw browser error string.
-   */
-  private noticeForError(msg: string, fallback: string): void {
-    if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
-      new Notice(t("offline-create"));
-    } else {
-      new Notice(fallback);
-    }
-  }
-
   /** PATCH wrapper with error notice. */
   private async updateTaskSafe(id: string, patch: Partial<Task>): Promise<void> {
     try {
       await this.engine.pushUpdateTask(id, patch);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      this.noticeForError(msg, tf("update-failed")(msg));
+      noticeForError(msg, tf("update-failed")(msg));
     }
   }
 
@@ -836,7 +834,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         close();
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
-        this.noticeForError(msg, tf("create-failed")(msg));
+        noticeForError(msg, tf("create-failed")(msg));
         okBtn.removeAttribute("disabled");
       }
     };
