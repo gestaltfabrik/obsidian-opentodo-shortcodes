@@ -197,6 +197,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         .finally(() => this.render());
     });
 
+    // Sync indicator: real-time (SSE) or fallback polling. The engine
+    // notifies listeners when the state flips, which re-renders this block.
+    const live = this.engine.realtimeConnected;
+    const syncLabel = live ? t("sync-live") : t("sync-polling");
+    const syncDot = header.createSpan({
+      cls: live ? "ot-sync-dot" : "ot-sync-dot ot-sync-dot--offline",
+    });
+    syncDot.setAttribute("aria-label", syncLabel);
+    syncDot.setAttribute("title", syncLabel);
+
     // New task input (hidden by the `noinput` option)
     if (!this.noinput) {
       this.renderNewTaskInput(el);
@@ -509,6 +519,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     titleEl.setAttribute("role", "button");
     titleEl.setAttribute("tabindex", "0");
 
+    // Subtask "+" shown on hover (same action as the context menu entry)
+    const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
+    setIcon(addSubBtn, "plus");
+    addSubBtn.setAttribute("aria-label", t("add-subtask"));
+    addSubBtn.setAttribute("title", t("add-subtask"));
+    addSubBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.addSubtaskTo(task);
+    });
+
     const openBtn = titleRow.createEl("a", {
       cls: "ot-open-btn",
       href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
@@ -551,7 +571,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     // Line 2: metadata
     const hasChildren = children && children.length > 0;
-    const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0 || hasChildren;
+    const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0
+      || hasChildren || task.recurrence || task.habit;
     if (hasMeta) {
       const meta = body.createDiv({ cls: "ot-meta" });
 
@@ -585,6 +606,20 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
           setIcon(projIcon, "folder");
           projEl.createSpan({ text: projName });
         }
+      }
+
+      // Recurrence / habit badges (synced data, read-only here)
+      if (task.recurrence) {
+        const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
+        const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
+        setIcon(recIcon, "repeat");
+        recEl.createSpan({ text: t("badge.recurring") });
+      }
+      if (task.habit) {
+        const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
+        const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
+        setIcon(habitIcon, "flame");
+        habitEl.createSpan({ text: t("badge.habit") });
       }
 
       // Subtask count

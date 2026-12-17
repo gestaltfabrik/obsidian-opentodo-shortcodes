@@ -13,6 +13,8 @@ export type FilterNode =
   | { type: "search"; field: "title" | "notes" | "both"; text: string }
   | { type: "section"; name: string }
   | { type: "energy"; value: "deep" | "medium" | "low" }
+  | { type: "assignee"; value: string }
+  | { type: "estimate"; op: CompareOp; minutes: number }
   | { type: "noField"; field: string };
 
 export type CompareOp = "<" | "<=" | "=" | ">=" | ">" | "before" | "after";
@@ -26,12 +28,14 @@ export type DateValue =
 const KEYWORDS = new Set([
   // English
   "overdue", "today", "tomorrow", "no date", "no time", "no deadline",
-  "no start", "no project", "no labels", "someday", "deferred", "evening",
+  "no start", "no project", "no labels", "no estimate", "no subtasks",
+  "someday", "deferred", "evening",
   "morning", "afternoon", "blocked", "unblocked", "available", "habit",
-  "recurring", "subtask", "completed", "open",
+  "recurring", "subtask", "has subtasks", "completed", "open",
   // French
   "en retard", "aujourd'hui", "demain", "sans date", "sans heure",
   "sans échéance", "un jour", "sans projet", "sans étiquette",
+  "sans estimation", "sans sous-tâche", "avec sous-tâche",
   "un de ces jours", "reporté", "soir", "matin", "après-midi",
   "bloqué", "débloqué", "disponible", "habitude", "récurrent",
   "sous-tâche", "terminé", "ouvert",
@@ -48,6 +52,9 @@ const KEYWORD_ALIASES: Record<string, string> = {
   "un jour": "someday",
   "sans projet": "project",
   "sans étiquette": "labels",
+  "sans estimation": "estimate",
+  "sans sous-tâche": "subtasks",
+  "avec sous-tâche": "has subtasks",
   "un de ces jours": "someday",
   "reporté": "deferred",
   "soir": "evening",
@@ -314,6 +321,38 @@ function parseAtom(s: TokenStream): FilterNode {
     return { type: "section", name };
   }
 
+  // assignee:any / assignee:none / assignee:<account id or pattern>
+  if (s.match("assignee:") || s.match("assigné:")) {
+    const value = s.readName().toLowerCase();
+    if (value === "none" || value === "aucun" || value === "personne") {
+      return { type: "assignee", value: "none" };
+    }
+    if (value === "any" || value === "anyone" || value === "quelqu'un") {
+      return { type: "assignee", value: "any" };
+    }
+    return { type: "assignee", value };
+  }
+
+  // estimate:30 / estimate > 30 / estimation <= 2h (minutes; m/min/h suffixes)
+  const estimateStart = s.pos;
+  if (s.match("estimate:") || s.match("estimation:")) {
+    const minutes = readDurationMinutes(s);
+    if (minutes !== null) return { type: "estimate", op: "=", minutes };
+    s.pos = estimateStart; // not a duration — fall through to the generic error
+  }
+  for (const field of ["estimate", "estimation"]) {
+    const savedPos = s.pos;
+    if (s.matchWord(field)) {
+      s.skipWhitespace();
+      const op = tryReadOp(s);
+      if (op) {
+        const minutes = readDurationMinutes(s);
+        if (minutes !== null) return { type: "estimate", op, minutes };
+      }
+      s.pos = savedPos;
+    }
+  }
+
   // ## project (recursive)
   if (s.match("##")) {
     const name = s.readName();
@@ -442,6 +481,22 @@ function readDateValue(s: TokenStream): DateValue {
   }
 
   throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
+}
+
+/**
+ * Duration in minutes: "30" (minutes), "30m", "2h", "1 hour".
+ * The unit must end on a term boundary, so "30x" is not read as 30 minutes.
+ */
+function readDurationMinutes(s: TokenStream): number | null {
+  s.skipWhitespace();
+  const match = s
+    .remaining()
+    .match(/^(\d+)\s*(minutes?|mins?|m|heures?|hours?|hrs?|h)?(?=$|[\s&|!()=<>:])/i);
+  if (!match) return null;
+  s.pos += match[0].length;
+  const n = parseInt(match[1], 10);
+  const unit = (match[2] ?? "").toLowerCase();
+  return unit.startsWith("h") ? n * 60 : n;
 }
 
 function readNumber(s: TokenStream): string | null {

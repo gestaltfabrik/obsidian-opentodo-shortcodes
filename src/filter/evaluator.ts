@@ -11,12 +11,18 @@ export function evaluateFilter(
     includeCompleted?: boolean },
 ): Task[] {
   const includeCompleted = opts?.includeCompleted === true || filterMentionsCompleted(filter);
+  // Parent ids with at least one live subtask — computed once for
+  // "has subtasks" / "no subtasks" instead of scanning per task.
+  const parentIds = new Set<string>();
+  for (const task of tasks) {
+    if (task.parent_id && !task.deleted_at) parentIds.add(task.parent_id);
+  }
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
     if (!includeCompleted && task.completed_at) return false;
     const proj = engine.projects.get(task.project_id ?? "");
     if (proj?.archived) return false;
-    return evalNode(filter, task, engine);
+    return evalNode(filter, task, engine, parentIds);
   });
 }
 
@@ -36,14 +42,19 @@ function filterMentionsCompleted(node: FilterNode): boolean {
   }
 }
 
-function evalNode(node: FilterNode, task: Task, engine: SyncStore): boolean {
+function evalNode(
+  node: FilterNode,
+  task: Task,
+  engine: SyncStore,
+  parentIds: Set<string>,
+): boolean {
   switch (node.type) {
     case "and":
-      return evalNode(node.left, task, engine) && evalNode(node.right, task, engine);
+      return evalNode(node.left, task, engine, parentIds) && evalNode(node.right, task, engine, parentIds);
     case "or":
-      return evalNode(node.left, task, engine) || evalNode(node.right, task, engine);
+      return evalNode(node.left, task, engine, parentIds) || evalNode(node.right, task, engine, parentIds);
     case "not":
-      return !evalNode(node.child, task, engine);
+      return !evalNode(node.child, task, engine, parentIds);
 
     case "project": {
       if (!task.project_id) return false;
@@ -72,10 +83,37 @@ function evalNode(node: FilterNode, task: Task, engine: SyncStore): boolean {
       return evalComparison(node.field, node.op, node.value, task);
 
     case "keyword":
-      return evalKeyword(node.name, task);
+      return evalKeyword(node.name, task, parentIds);
 
     case "noField":
-      return evalNoField(node.field, task);
+      return evalNoField(node.field, task, parentIds);
+
+    case "assignee": {
+      const assigned = !!task.assignee_id;
+      if (node.value === "none") return !assigned;
+      if (node.value === "any") return assigned;
+      return assigned && matchWildcard(node.value, task.assignee_id!);
+    }
+
+    case "estimate": {
+      const minutes = task.estimate_minutes;
+      if (minutes === null || minutes === undefined) return false;
+      switch (node.op) {
+        case "<":
+        case "before":
+          return minutes < node.minutes;
+        case "<=":
+          return minutes <= node.minutes;
+        case "=":
+          return minutes === node.minutes;
+        case ">=":
+          return minutes >= node.minutes;
+        case ">":
+        case "after":
+          return minutes > node.minutes;
+      }
+      return false;
+    }
 
     case "search":
       return evalSearch(node.field, node.text, task);
@@ -281,7 +319,7 @@ function compareDates(a: string, b: string): number {
   return 0;
 }
 
-function evalKeyword(name: string, task: Task): boolean {
+function evalKeyword(name: string, task: Task, parentIds: Set<string>): boolean {
   const today = todayStr();
 
   switch (name) {
@@ -312,6 +350,8 @@ function evalKeyword(name: string, task: Task): boolean {
       return task.recurrence !== null && task.recurrence !== undefined;
     case "subtask":
       return task.parent_id !== null && task.parent_id !== undefined;
+    case "has subtasks":
+      return parentIds.has(task.id);
     case "completed":
       return task.completed_at !== null;
     case "open":
@@ -320,7 +360,7 @@ function evalKeyword(name: string, task: Task): boolean {
   return false;
 }
 
-function evalNoField(field: string, task: Task): boolean {
+function evalNoField(field: string, task: Task, parentIds: Set<string>): boolean {
   switch (field) {
     case "date":
       return task.due === null;
@@ -334,6 +374,10 @@ function evalNoField(field: string, task: Task): boolean {
       return task.project_id === null;
     case "labels":
       return !task.labels || task.labels.length === 0;
+    case "estimate":
+      return task.estimate_minutes === null || task.estimate_minutes === undefined;
+    case "subtasks":
+      return !parentIds.has(task.id);
   }
   return false;
 }

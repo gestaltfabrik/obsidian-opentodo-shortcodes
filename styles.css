@@ -9,6 +9,8 @@ body {
   --ot-p4: oklch(0.5544 0.0407 257.42);
   --ot-due-overdue: oklch(0.5283 0.1796 27.4);
   --ot-due-today: oklch(0.5071 0.162 260.46);
+  --ot-recurrence: oklch(0.5510 0.1290 156.0);
+  --ot-habit: oklch(0.5540 0.1250 250.0);
 }
 
 body.theme-dark {
@@ -18,6 +20,8 @@ body.theme-dark {
   --ot-p4: oklch(0.5544 0.0407 257.42);
   --ot-due-overdue: oklch(0.6986 0.1576 23.81);
   --ot-due-today: oklch(0.6988 0.133 259.53);
+  --ot-recurrence: oklch(0.7200 0.1400 156.0);
+  --ot-habit: oklch(0.7200 0.1300 250.0);
 }
 
 @supports not (color: oklch(0 0 0)) {
@@ -28,6 +32,8 @@ body.theme-dark {
     --ot-p4: #757a8c;
     --ot-due-overdue: #bf4030;
     --ot-due-today: #3064d0;
+    --ot-recurrence: #2f8f5b;
+    --ot-habit: #3f7fc0;
   }
   body.theme-dark {
     --ot-p1: #e07868;
@@ -36,6 +42,8 @@ body.theme-dark {
     --ot-p4: #757a8c;
     --ot-due-overdue: #d07060;
     --ot-due-today: #7098e0;
+    --ot-recurrence: #5ec98f;
+    --ot-habit: #6fb0e8;
   }
 }
 
@@ -84,6 +92,22 @@ body.theme-dark {
 
 .ot-count {
   font-variant-numeric: tabular-nums;
+}
+
+/* Sync indicator: green = real-time (SSE), orange = fallback polling
+   (the badge green and the P2 orange from the palette above) */
+
+.ot-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: auto;
+  flex-shrink: 0;
+  background: var(--ot-recurrence);
+}
+
+.ot-sync-dot--offline {
+  background: var(--ot-p2);
 }
 
 /* Buttons: specificity above Obsidian's native button styles
@@ -329,6 +353,36 @@ body.theme-dark {
   color: var(--text-accent);
 }
 
+.ot-add-subtask-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  line-height: 1;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.ot-task:hover .ot-add-subtask-btn,
+.ot-add-subtask-btn:focus {
+  opacity: 1;
+}
+
+.ot-add-subtask-btn:hover {
+  color: var(--text-accent);
+}
+
+.ot-add-subtask-btn .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
 .ot-open-btn {
   flex-shrink: 0;
   display: inline-flex;
@@ -421,6 +475,28 @@ body.theme-dark {
 }
 
 .ot-project-icon .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* Recurrence / habit badges */
+
+.ot-recurrence,
+.ot-habit {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.ot-recurrence {
+  color: var(--ot-recurrence);
+}
+
+.ot-habit {
+  color: var(--ot-habit);
+}
+
+.ot-badge-icon .svg-icon {
   width: 12px;
   height: 12px;
 }

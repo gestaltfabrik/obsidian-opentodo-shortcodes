@@ -75,11 +75,11 @@ While typing a `#project` or `@label` token in the task input fields (block inpu
 
 The block displays:
 
-- a task counter (open / done);
+- a task counter (open / done) and a sync indicator — green when the real-time stream (SSE) is up, orange when the plugin fell back to polling;
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title, due date, priority, project and labels. **Click a task title to edit it inline** (Enter saves, Escape cancels); the small link icon (or Ctrl/Cmd+click) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
+Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit. **Click a task title to edit it inline** (Enter saves, Escape cancels); the `+` that appears on hover adds a subtask; the small link icon (or Ctrl/Cmd+click) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
@@ -130,6 +130,11 @@ Filters use OpenTodo's query syntax. They are evaluated client-side on all synce
 | `search:text` | `search:invoice` | Search in title and notes |
 | `section:name` | `section:In Progress` | Tasks in a section |
 | `energy:level` | `energy:deep` | Energy level (`deep`, `medium`, `low`) |
+| `assignee:…` | `assignee:none` | Assigned to someone (`any`), nobody (`none`), or a given account id (wildcards allowed) |
+| `estimate …` | `estimate > 30` | Estimate in minutes — `estimate:90`, `estimate > 30`, `estimate <= 2h` |
+| `no estimate` | `no estimate` | Tasks without an estimate |
+| `has subtasks` | `has subtasks` | Tasks with at least one subtask |
+| `no subtasks` | `no subtasks` | Tasks without subtasks |
 
 ### Date values
 

@@ -34,6 +34,18 @@ export class SyncEngine implements SyncStore {
   private sseAbort: AbortController | null = null;
   private pollTimer: number | null = null;
   private sseConnected = false;
+
+  /** True while the SSE stream is up (real-time updates; otherwise polling). */
+  get realtimeConnected(): boolean {
+    return this.sseConnected;
+  }
+
+  /** State change: re-render listeners so the sync indicator follows. */
+  private setSSEConnected(connected: boolean) {
+    if (this.sseConnected === connected) return;
+    this.sseConnected = connected;
+    this.notifyListeners();
+  }
   private retryDelay = 1000;
   private maxRetryDelay = 30_000;
 
@@ -381,12 +393,12 @@ export class SyncEngine implements SyncStore {
       });
 
       if (!resp.ok || !resp.body) {
-        this.sseConnected = false;
+        this.setSSEConnected(false);
         this.scheduleSSERetry();
         return;
       }
 
-      this.sseConnected = true;
+      this.setSSEConnected(true);
       this.retryDelay = 1000;
 
       const reader = resp.body.getReader();
@@ -409,12 +421,12 @@ export class SyncEngine implements SyncStore {
       }
 
       if (!signal.aborted) {
-        this.sseConnected = false;
+        this.setSSEConnected(false);
         this.scheduleSSERetry();
       }
     } catch {
       if (signal.aborted) return;
-      this.sseConnected = false;
+      this.setSSEConnected(false);
       this.scheduleSSERetry();
     }
   }

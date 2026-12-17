@@ -390,6 +390,37 @@ describe("parseFilter", () => {
     });
   });
 
+  // ─── assignee / estimate / subtasks ───
+
+  it("parses assignee filters", () => {
+    expect(parseFilter("assignee:any")).toEqual({ type: "assignee", value: "any" });
+    expect(parseFilter("assignee:none")).toEqual({ type: "assignee", value: "none" });
+    expect(parseFilter("assignee:acct-42")).toEqual({ type: "assignee", value: "acct-42" });
+    expect(parseFilter("assigné:aucun")).toEqual({ type: "assignee", value: "none" });
+    expect(parseFilter("assigné:quelqu'un")).toEqual({ type: "assignee", value: "any" });
+  });
+
+  it("parses estimate filters", () => {
+    expect(parseFilter("estimate:30")).toEqual({ type: "estimate", op: "=", minutes: 30 });
+    expect(parseFilter("estimate:2h")).toEqual({ type: "estimate", op: "=", minutes: 120 });
+    expect(parseFilter("estimate > 30")).toEqual({ type: "estimate", op: ">", minutes: 30 });
+    expect(parseFilter("estimation <= 45m")).toEqual({ type: "estimate", op: "<=", minutes: 45 });
+    expect(parseFilter("estimate < 1 hour")).toEqual({ type: "estimate", op: "<", minutes: 60 });
+  });
+
+  it("parses subtask and estimate keywords", () => {
+    expect(parseFilter("has subtasks")).toEqual({ type: "keyword", name: "has subtasks" });
+    expect(parseFilter("no subtasks")).toEqual({ type: "noField", field: "subtasks" });
+    expect(parseFilter("avec sous-tâche")).toEqual({ type: "keyword", name: "has subtasks" });
+    expect(parseFilter("sans sous-tâche")).toEqual({ type: "noField", field: "subtasks" });
+    expect(parseFilter("no estimate")).toEqual({ type: "noField", field: "estimate" });
+    expect(parseFilter("sans estimation")).toEqual({ type: "noField", field: "estimate" });
+  });
+
+  it("rejects a malformed estimate value", () => {
+    expect(() => parseFilter("estimate:abc")).toThrow();
+  });
+
   it("keeps English semantics: French keyword evaluates identically", () => {
     // Sanity: the alias maps to the same node as the English original
     expect(parseFilter("aujourd'hui")).toEqual(parseFilter("today"));

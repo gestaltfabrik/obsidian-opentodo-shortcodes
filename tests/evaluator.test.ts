@@ -453,4 +453,43 @@ describe("evaluateFilter — boolean combinations", () => {
       filterTasks("due = this week", engine, tasks).map((t) => t.title),
     );
   });
+
+  // ─── assignee / estimate / subtasks ───
+
+  it("filters on assignee (any / none / id)", () => {
+    const tasks = [
+      makeTask({ title: "bob", assignee_id: "acct-bob" }),
+      makeTask({ title: "free", assignee_id: null }),
+    ];
+    expect(filterTasks("assignee:any", engine, tasks).map((t) => t.title)).toEqual(["bob"]);
+    expect(filterTasks("assignee:none", engine, tasks).map((t) => t.title)).toEqual(["free"]);
+    expect(filterTasks("assignee:acct-bob", engine, tasks).map((t) => t.title)).toEqual(["bob"]);
+    expect(filterTasks("assigné:personne", engine, tasks).map((t) => t.title)).toEqual(["free"]);
+    expect(filterTasks("assignee:acct-*", engine, tasks).map((t) => t.title)).toEqual(["bob"]);
+  });
+
+  it("compares the estimate in minutes", () => {
+    const tasks = [
+      makeTask({ title: "short", estimate_minutes: 15 }),
+      makeTask({ title: "long", estimate_minutes: 90 }),
+      makeTask({ title: "none", estimate_minutes: null }),
+    ];
+    expect(filterTasks("estimate > 30", engine, tasks).map((t) => t.title)).toEqual(["long"]);
+    expect(filterTasks("estimate <= 15", engine, tasks).map((t) => t.title)).toEqual(["short"]);
+    expect(filterTasks("estimate:90", engine, tasks).map((t) => t.title)).toEqual(["long"]);
+    expect(filterTasks("estimate < 2h", engine, tasks).map((t) => t.title)).toEqual([
+      "short",
+      "long",
+    ]);
+    expect(filterTasks("no estimate", engine, tasks).map((t) => t.title)).toEqual(["none"]);
+  });
+
+  it("filters on the presence of subtasks", () => {
+    const parent = makeTask({ title: "parent" });
+    const sub = makeTask({ title: "sub", parent_id: parent.id });
+    const lonely = makeTask({ title: "lonely" });
+    const tasks = [parent, sub, lonely];
+    expect(filterTasks("has subtasks", engine, tasks).map((t) => t.title)).toEqual(["parent"]);
+    expect(filterTasks("no subtasks", engine, tasks).map((t) => t.title)).toEqual(["sub", "lonely"]);
+  });
 });

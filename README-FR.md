@@ -75,11 +75,11 @@ Pendant la saisie d'un token `#projet` ou `@étiquette` dans les champs de saisi
 
 Le bloc affiche :
 
-- un compteur de tâches (ouvertes / terminées) ;
+- un compteur de tâches (ouvertes / terminées) et une pastille d'état de synchronisation — verte quand le flux temps réel (SSE) est actif, orange quand le plugin est retombé sur le polling ;
 - un champ de saisie pour créer une tâche ;
 - la liste des tâches correspondant au filtre.
 
-Chaque tâche montre son titre, sa date, sa priorité, son projet et ses étiquettes. **Cliquez sur le titre d'une tâche pour l'éditer en ligne** (Entrée valide, Échap annule) ; la petite icône de lien (ou Ctrl/Cmd+clic) ouvre la tâche dans OpenTodo. À l'enregistrement, la même syntaxe rapide que la création s'applique : `@étiquette`, `#projet`, `p1`–`p4`, dates… sont extraits du texte modifié, le reste devient le titre.
+Chaque tâche montre son titre, sa date, sa priorité, son projet et ses étiquettes, ainsi qu'un badge si elle est récurrente ou une habitude. **Cliquez sur le titre d'une tâche pour l'éditer en ligne** (Entrée valide, Échap annule) ; le `+` qui apparaît au survol ajoute une sous-tâche ; la petite icône de lien (ou Ctrl/Cmd+clic) ouvre la tâche dans OpenTodo. À l'enregistrement, la même syntaxe rapide que la création s'applique : `@étiquette`, `#projet`, `p1`–`p4`, dates… sont extraits du texte modifié, le reste devient le titre.
 
 ### Éditer les tâches
 
@@ -130,6 +130,11 @@ Les filtres utilisent la syntaxe de requête d'OpenTodo. Ils sont évalués côt
 | `search:texte` | `search:facture` | Recherche dans le titre et les notes |
 | `section:nom` | `section:En cours` | Tâches d'une section |
 | `energy:niveau` | `energy:deep` | Niveau d'énergie (`deep`, `medium`, `low`) |
+| `assignee:…` | `assignee:none` | Assignée à quelqu'un (`any`), à personne (`none`), ou à un identifiant de compte donné (jokers acceptés) — `assigné:` accepté aussi |
+| `estimate …` | `estimate > 30` | Estimation en minutes — `estimate:90`, `estimate > 30`, `estimate <= 2h` |
+| `no estimate` | `no estimate` | Tâches sans estimation (`sans estimation`) |
+| `has subtasks` | `has subtasks` | Tâches ayant au moins une sous-tâche (`avec sous-tâche`) |
+| `no subtasks` | `no subtasks` | Tâches sans sous-tâche (`sans sous-tâche`) |
 
 ### Valeurs de date
 
@@ -238,6 +243,7 @@ Les filtres et la création rapide comprennent les mots-clés et valeurs de date
 | `sous-tâche` | `subtask` |
 | `bloqué` / `débloqué` | `blocked` / `unblocked` |
 | `sans date` / `sans projet` / `sans étiquette` | `no date` / `no project` / `no labels` |
+| `sans estimation` / `sans sous-tâche` / `avec sous-tâche` | `no estimate` / `no subtasks` / `has subtasks` |
 | `matin` / `après-midi` / `soir` | `morning` / `afternoon` / `evening` |
 | `habitude` / `récurrent` | `habit` / `recurring` |
 | `un jour` | `someday` |

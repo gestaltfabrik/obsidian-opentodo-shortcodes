@@ -147,6 +147,16 @@ var SyncEngine = class {
   sseAbort = null;
   pollTimer = null;
   sseConnected = false;
+  /** True while the SSE stream is up (real-time updates; otherwise polling). */
+  get realtimeConnected() {
+    return this.sseConnected;
+  }
+  /** State change: re-render listeners so the sync indicator follows. */
+  setSSEConnected(connected) {
+    if (this.sseConnected === connected) return;
+    this.sseConnected = connected;
+    this.notifyListeners();
+  }
   retryDelay = 1e3;
   maxRetryDelay = 3e4;
   loaded = false;
@@ -434,11 +444,11 @@ var SyncEngine = class {
         signal
       });
       if (!resp.ok || !resp.body) {
-        this.sseConnected = false;
+        this.setSSEConnected(false);
         this.scheduleSSERetry();
         return;
       }
-      this.sseConnected = true;
+      this.setSSEConnected(true);
       this.retryDelay = 1e3;
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
@@ -456,12 +466,12 @@ var SyncEngine = class {
         }
       }
       if (!signal.aborted) {
-        this.sseConnected = false;
+        this.setSSEConnected(false);
         this.scheduleSSERetry();
       }
     } catch {
       if (signal.aborted) return;
-      this.sseConnected = false;
+      this.setSSEConnected(false);
       this.scheduleSSERetry();
     }
   }
@@ -776,6 +786,10 @@ var strings = {
   "due-tomorrow": "Pour demain",
   "due-next-week": "Dans une semaine",
   "clear-due": "Retirer la date",
+  "sync-live": "Synchronisation en temps r\xE9el (SSE)",
+  "sync-polling": "Mode secours \u2014 actualisation par polling",
+  "badge.recurring": "R\xE9current",
+  "badge.habit": "Habitude",
   "priority": "Priorit\xE9",
   "subtask-created": "Sous-t\xE2che cr\xE9\xE9e : {title}",
   "task-deleted": "T\xE2che supprim\xE9e",
@@ -912,6 +926,10 @@ var strings2 = {
   "due-tomorrow": "Due tomorrow",
   "due-next-week": "In one week",
   "clear-due": "Clear due date",
+  "sync-live": "Real-time sync (SSE)",
+  "sync-polling": "Fallback mode \u2014 polling",
+  "badge.recurring": "Recurring",
+  "badge.habit": "Habit",
   "priority": "Priority",
   "subtask-created": "Subtask created",
   "task-deleted": "Task deleted",
@@ -1047,6 +1065,10 @@ var strings3 = {
   "due-tomorrow": "Morgen f\xE4llig",
   "due-next-week": "In einer Woche",
   "clear-due": "F\xE4lligkeitsdatum entfernen",
+  "sync-live": "Echtzeit-Synchronisierung (SSE)",
+  "sync-polling": "Ersatzmodus \u2014 Polling",
+  "badge.recurring": "Wiederkehrend",
+  "badge.habit": "Gewohnheit",
   "priority": "Priorit\xE4t",
   "subtask-created": "Teilaufgabe erstellt",
   "task-deleted": "Aufgabe gel\xF6scht",
@@ -1182,6 +1204,10 @@ var strings4 = {
   "due-tomorrow": "Para ma\xF1ana",
   "due-next-week": "En una semana",
   "clear-due": "Quitar fecha",
+  "sync-live": "Sincronizaci\xF3n en tiempo real (SSE)",
+  "sync-polling": "Modo alternativo \u2014 polling",
+  "badge.recurring": "Recurrente",
+  "badge.habit": "H\xE1bito",
   "priority": "Prioridad",
   "subtask-created": "Subtarea creada",
   "task-deleted": "Tarea eliminada",
@@ -1317,6 +1343,10 @@ var strings5 = {
   "due-tomorrow": "Per domani",
   "due-next-week": "Tra una settimana",
   "clear-due": "Rimuovi data",
+  "sync-live": "Sincronizzazione in tempo reale (SSE)",
+  "sync-polling": "Modalit\xE0 alternativa \u2014 polling",
+  "badge.recurring": "Ricorrente",
+  "badge.habit": "Abitudine",
   "priority": "Priorit\xE0",
   "subtask-created": "Sottoattivit\xE0 creata",
   "task-deleted": "Attivit\xE0 eliminata",
@@ -1452,6 +1482,10 @@ var strings6 = {
   "due-tomorrow": "Morgen",
   "due-next-week": "Over een week",
   "clear-due": "Datum wissen",
+  "sync-live": "Realtime synchronisatie (SSE)",
+  "sync-polling": "Terugvalmodus \u2014 polling",
+  "badge.recurring": "Herhalend",
+  "badge.habit": "Gewoonte",
   "priority": "Prioriteit",
   "subtask-created": "Subtaak aangemaakt",
   "task-deleted": "Taak verwijderd",
@@ -1587,6 +1621,10 @@ var strings7 = {
   "due-tomorrow": "Na jutro",
   "due-next-week": "Za tydzie\u0144",
   "clear-due": "Usu\u0144 dat\u0119",
+  "sync-live": "Synchronizacja w czasie rzeczywistym (SSE)",
+  "sync-polling": "Tryb zapasowy \u2014 odpytywanie",
+  "badge.recurring": "Cykliczne",
+  "badge.habit": "Nawyk",
   "priority": "Priorytet",
   "subtask-created": "Podzadanie utworzone",
   "task-deleted": "Zadanie usuni\u0119te",
@@ -1722,6 +1760,10 @@ var strings8 = {
   "due-tomorrow": "Para amanh\xE3",
   "due-next-week": "Em uma semana",
   "clear-due": "Remover data",
+  "sync-live": "Sincroniza\xE7\xE3o em tempo real (SSE)",
+  "sync-polling": "Modo alternativo \u2014 polling",
+  "badge.recurring": "Recorrente",
+  "badge.habit": "H\xE1bito",
   "priority": "Prioridade",
   "subtask-created": "Subtarefa criada",
   "task-deleted": "Tarefa exclu\xEDda",
@@ -1857,6 +1899,10 @@ var strings9 = {
   "due-tomorrow": "Yar\u0131na",
   "due-next-week": "Bir hafta sonra",
   "clear-due": "Tarihi kald\u0131r",
+  "sync-live": "Ger\xE7ek zamanl\u0131 senkronizasyon (SSE)",
+  "sync-polling": "Yedek mod \u2014 yoklama",
+  "badge.recurring": "Yinelenen",
+  "badge.habit": "Al\u0131\u015Fkanl\u0131k",
   "priority": "\xD6ncelik",
   "subtask-created": "Alt g\xF6rev olu\u015Fturuldu",
   "task-deleted": "G\xF6rev silindi",
@@ -1992,6 +2038,10 @@ var strings10 = {
   "due-tomorrow": "\u041D\u0430 \u0437\u0430\u0432\u0442\u0440\u0430",
   "due-next-week": "\u0427\u0435\u0440\u0435\u0437 \u043D\u0435\u0434\u0435\u043B\u044E",
   "clear-due": "\u0423\u0431\u0440\u0430\u0442\u044C \u0434\u0430\u0442\u0443",
+  "sync-live": "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u0432 \u0440\u0435\u0430\u043B\u044C\u043D\u043E\u043C \u0432\u0440\u0435\u043C\u0435\u043D\u0438 (SSE)",
+  "sync-polling": "\u0420\u0435\u0437\u0435\u0440\u0432\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C \u2014 \u043E\u043F\u0440\u043E\u0441",
+  "badge.recurring": "\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0449\u0430\u044F\u0441\u044F",
+  "badge.habit": "\u041F\u0440\u0438\u0432\u044B\u0447\u043A\u0430",
   "priority": "\u041F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
   "subtask-created": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430",
   "task-deleted": "\u0417\u0430\u0434\u0430\u0447\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0430",
@@ -2136,6 +2186,10 @@ var strings11 = {
   "due-tomorrow": "Pentru m\xE2ine",
   "due-next-week": "\xCEntr-o s\u0103pt\u0103m\xE2n\u0103",
   "clear-due": "Elimin\u0103 data",
+  "sync-live": "Sincronizare \xEEn timp real (SSE)",
+  "sync-polling": "Mod alternativ \u2014 polling",
+  "badge.recurring": "Recurent",
+  "badge.habit": "Obicei",
   "priority": "Prioritate",
   "subtask-created": "Subsarcin\u0103 creat\u0103",
   "task-deleted": "Sarcin\u0103 \u0219tears\u0103",
@@ -2277,6 +2331,10 @@ var strings12 = {
   "due-tomorrow": "\u660E\u65E5\u306B",
   "due-next-week": "1\u9031\u9593\u5F8C",
   "clear-due": "\u65E5\u4ED8\u3092\u524A\u9664",
+  "sync-live": "\u30EA\u30A2\u30EB\u30BF\u30A4\u30E0\u540C\u671F\uFF08SSE\uFF09",
+  "sync-polling": "\u4E88\u5099\u30E2\u30FC\u30C9 \u2014 \u30DD\u30FC\u30EA\u30F3\u30B0",
+  "badge.recurring": "\u7E70\u308A\u8FD4\u3057",
+  "badge.habit": "\u7FD2\u6163",
   "priority": "\u512A\u5148\u5EA6",
   "subtask-created": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F",
   "task-deleted": "\u30BF\u30B9\u30AF\u3092\u524A\u9664\u3057\u307E\u3057\u305F",
@@ -2412,6 +2470,10 @@ var strings13 = {
   "due-tomorrow": "\u8A2D\u70BA\u660E\u5929",
   "due-next-week": "\u4E00\u9031\u5F8C",
   "clear-due": "\u79FB\u9664\u65E5\u671F",
+  "sync-live": "\u5373\u6642\u540C\u6B65\uFF08SSE\uFF09",
+  "sync-polling": "\u5099\u63F4\u6A21\u5F0F \u2014 \u8F2A\u8A62",
+  "badge.recurring": "\u91CD\u8907",
+  "badge.habit": "\u7FD2\u6163",
   "priority": "\u512A\u5148\u9806\u5E8F",
   "subtask-created": "\u5DF2\u5EFA\u7ACB\u5B50\u4EFB\u52D9",
   "task-deleted": "\u5DF2\u522A\u9664\u4EFB\u52D9",
@@ -2578,6 +2640,8 @@ var KEYWORDS = /* @__PURE__ */ new Set([
   "no start",
   "no project",
   "no labels",
+  "no estimate",
+  "no subtasks",
   "someday",
   "deferred",
   "evening",
@@ -2589,6 +2653,7 @@ var KEYWORDS = /* @__PURE__ */ new Set([
   "habit",
   "recurring",
   "subtask",
+  "has subtasks",
   "completed",
   "open",
   // French
@@ -2601,6 +2666,9 @@ var KEYWORDS = /* @__PURE__ */ new Set([
   "un jour",
   "sans projet",
   "sans \xE9tiquette",
+  "sans estimation",
+  "sans sous-t\xE2che",
+  "avec sous-t\xE2che",
   "un de ces jours",
   "report\xE9",
   "soir",
@@ -2626,6 +2694,9 @@ var KEYWORD_ALIASES = {
   "un jour": "someday",
   "sans projet": "project",
   "sans \xE9tiquette": "labels",
+  "sans estimation": "estimate",
+  "sans sous-t\xE2che": "subtasks",
+  "avec sous-t\xE2che": "has subtasks",
   "un de ces jours": "someday",
   "report\xE9": "deferred",
   "soir": "evening",
@@ -2864,6 +2935,34 @@ function parseAtom(s) {
     const name = s.readMultiWordName();
     return { type: "section", name };
   }
+  if (s.match("assignee:") || s.match("assign\xE9:")) {
+    const value = s.readName().toLowerCase();
+    if (value === "none" || value === "aucun" || value === "personne") {
+      return { type: "assignee", value: "none" };
+    }
+    if (value === "any" || value === "anyone" || value === "quelqu'un") {
+      return { type: "assignee", value: "any" };
+    }
+    return { type: "assignee", value };
+  }
+  const estimateStart = s.pos;
+  if (s.match("estimate:") || s.match("estimation:")) {
+    const minutes = readDurationMinutes(s);
+    if (minutes !== null) return { type: "estimate", op: "=", minutes };
+    s.pos = estimateStart;
+  }
+  for (const field of ["estimate", "estimation"]) {
+    const savedPos = s.pos;
+    if (s.matchWord(field)) {
+      s.skipWhitespace();
+      const op = tryReadOp(s);
+      if (op) {
+        const minutes = readDurationMinutes(s);
+        if (minutes !== null) return { type: "estimate", op, minutes };
+      }
+      s.pos = savedPos;
+    }
+  }
   if (s.match("##")) {
     const name = s.readName();
     return { type: "project", name, recursive: true };
@@ -2965,6 +3064,15 @@ function readDateValue(s) {
   }
   throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
 }
+function readDurationMinutes(s) {
+  s.skipWhitespace();
+  const match = s.remaining().match(/^(\d+)\s*(minutes?|mins?|m|heures?|hours?|hrs?|h)?(?=$|[\s&|!()=<>:])/i);
+  if (!match) return null;
+  s.pos += match[0].length;
+  const n = parseInt(match[1], 10);
+  const unit = (match[2] ?? "").toLowerCase();
+  return unit.startsWith("h") ? n * 60 : n;
+}
 function readNumber(s) {
   s.skipWhitespace();
   const match = s.remaining().match(/^(\d+)/);
@@ -2978,12 +3086,16 @@ function readNumber(s) {
 // src/filter/evaluator.ts
 function evaluateFilter(filter, tasks, engine, opts) {
   const includeCompleted = opts?.includeCompleted === true || filterMentionsCompleted(filter);
+  const parentIds = /* @__PURE__ */ new Set();
+  for (const task of tasks) {
+    if (task.parent_id && !task.deleted_at) parentIds.add(task.parent_id);
+  }
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
     if (!includeCompleted && task.completed_at) return false;
     const proj = engine.projects.get(task.project_id ?? "");
     if (proj?.archived) return false;
-    return evalNode(filter, task, engine);
+    return evalNode(filter, task, engine, parentIds);
   });
 }
 function filterMentionsCompleted(node) {
@@ -3001,14 +3113,14 @@ function filterMentionsCompleted(node) {
       return false;
   }
 }
-function evalNode(node, task, engine) {
+function evalNode(node, task, engine, parentIds) {
   switch (node.type) {
     case "and":
-      return evalNode(node.left, task, engine) && evalNode(node.right, task, engine);
+      return evalNode(node.left, task, engine, parentIds) && evalNode(node.right, task, engine, parentIds);
     case "or":
-      return evalNode(node.left, task, engine) || evalNode(node.right, task, engine);
+      return evalNode(node.left, task, engine, parentIds) || evalNode(node.right, task, engine, parentIds);
     case "not":
-      return !evalNode(node.child, task, engine);
+      return !evalNode(node.child, task, engine, parentIds);
     case "project": {
       if (!task.project_id) return false;
       if (node.recursive) {
@@ -3032,9 +3144,34 @@ function evalNode(node, task, engine) {
     case "comparison":
       return evalComparison(node.field, node.op, node.value, task);
     case "keyword":
-      return evalKeyword(node.name, task);
+      return evalKeyword(node.name, task, parentIds);
     case "noField":
-      return evalNoField(node.field, task);
+      return evalNoField(node.field, task, parentIds);
+    case "assignee": {
+      const assigned = !!task.assignee_id;
+      if (node.value === "none") return !assigned;
+      if (node.value === "any") return assigned;
+      return assigned && matchWildcard(node.value, task.assignee_id);
+    }
+    case "estimate": {
+      const minutes = task.estimate_minutes;
+      if (minutes === null || minutes === void 0) return false;
+      switch (node.op) {
+        case "<":
+        case "before":
+          return minutes < node.minutes;
+        case "<=":
+          return minutes <= node.minutes;
+        case "=":
+          return minutes === node.minutes;
+        case ">=":
+          return minutes >= node.minutes;
+        case ">":
+        case "after":
+          return minutes > node.minutes;
+      }
+      return false;
+    }
     case "search":
       return evalSearch(node.field, node.text, task);
     case "section": {
@@ -3203,7 +3340,7 @@ function compareDates(a, b) {
   if (a > b) return 1;
   return 0;
 }
-function evalKeyword(name, task) {
+function evalKeyword(name, task, parentIds) {
   const today = todayStr();
   switch (name) {
     case "overdue":
@@ -3233,6 +3370,8 @@ function evalKeyword(name, task) {
       return task.recurrence !== null && task.recurrence !== void 0;
     case "subtask":
       return task.parent_id !== null && task.parent_id !== void 0;
+    case "has subtasks":
+      return parentIds.has(task.id);
     case "completed":
       return task.completed_at !== null;
     case "open":
@@ -3240,7 +3379,7 @@ function evalKeyword(name, task) {
   }
   return false;
 }
-function evalNoField(field, task) {
+function evalNoField(field, task, parentIds) {
   switch (field) {
     case "date":
       return task.due === null;
@@ -3254,6 +3393,10 @@ function evalNoField(field, task) {
       return task.project_id === null;
     case "labels":
       return !task.labels || task.labels.length === 0;
+    case "estimate":
+      return task.estimate_minutes === null || task.estimate_minutes === void 0;
+    case "subtasks":
+      return !parentIds.has(task.id);
   }
   return false;
 }
@@ -3952,6 +4095,13 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       this.engine.refresh().catch(() => {
       }).finally(() => this.render());
     });
+    const live = this.engine.realtimeConnected;
+    const syncLabel = live ? t("sync-live") : t("sync-polling");
+    const syncDot = header.createSpan({
+      cls: live ? "ot-sync-dot" : "ot-sync-dot ot-sync-dot--offline"
+    });
+    syncDot.setAttribute("aria-label", syncLabel);
+    syncDot.setAttribute("title", syncLabel);
     if (!this.noinput) {
       this.renderNewTaskInput(el);
     }
@@ -4210,6 +4360,14 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
     titleEl.setAttribute("role", "button");
     titleEl.setAttribute("tabindex", "0");
+    const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
+    (0, import_obsidian5.setIcon)(addSubBtn, "plus");
+    addSubBtn.setAttribute("aria-label", t("add-subtask"));
+    addSubBtn.setAttribute("title", t("add-subtask"));
+    addSubBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.addSubtaskTo(task);
+    });
     const openBtn = titleRow.createEl("a", {
       cls: "ot-open-btn",
       href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`
@@ -4245,7 +4403,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       this.openTaskMenu(e, task);
     });
     const hasChildren = children && children.length > 0;
-    const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0 || hasChildren;
+    const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0 || hasChildren || task.recurrence || task.habit;
     if (hasMeta) {
       const meta = body.createDiv({ cls: "ot-meta" });
       if (task.due) {
@@ -4273,6 +4431,18 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
           (0, import_obsidian5.setIcon)(projIcon, "folder");
           projEl.createSpan({ text: projName });
         }
+      }
+      if (task.recurrence) {
+        const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
+        const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
+        (0, import_obsidian5.setIcon)(recIcon, "repeat");
+        recEl.createSpan({ text: t("badge.recurring") });
+      }
+      if (task.habit) {
+        const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
+        const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
+        (0, import_obsidian5.setIcon)(habitIcon, "flame");
+        habitEl.createSpan({ text: t("badge.habit") });
       }
       if (hasChildren) {
         const done = children.filter((c) => c.completed_at).length;
