@@ -7,3 +7,7 @@ skills/
 
 # Local-only reference (external API docs)
 docs/
+
+# Local design mockups and prototypes (not shipped)
+assets/promo-*.html
+assets/prototype-block-builder.html
