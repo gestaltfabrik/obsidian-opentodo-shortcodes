@@ -31,36 +31,7 @@ export class SyncEngine implements SyncStore {
   private cursor = 0;
   private generation: string | null = null;
   readonly deviceId: string;
-  private sseAbort: AbortController | null = null;
   private pollTimer: number | null = null;
-  private sseConnected = false;
-  private sseWarned = false;
-
-  /** True while the SSE stream is up (real-time updates; otherwise polling). */
-  get realtimeConnected(): boolean {
-    return this.sseConnected;
-  }
-
-  /** State change: re-render listeners so the sync indicator follows. */
-  private setSSEConnected(connected: boolean) {
-    if (this.sseConnected === connected) return;
-    this.sseConnected = connected;
-    this.notifyListeners();
-  }
-
-  /**
-   * Warn once: the stream is a cross-origin fetch (requestUrl buffers the
-   * whole response, so it cannot stream) and OpenTodo servers answer no CORS
-   * preflight — a permanent failure would otherwise be retried in silent
-   * exponential backoff.
-   */
-  private warnSSEUnavailable(reason: unknown) {
-    if (this.sseWarned) return;
-    this.sseWarned = true;
-    console.warn("[opentodo-shortcodes] SSE stream unavailable, polling instead:", reason);
-  }
-  private retryDelay = 1000;
-  private maxRetryDelay = 30_000;
 
   loaded = false;
   tasks: Map<string, Task> = new Map();
@@ -73,8 +44,6 @@ export class SyncEngine implements SyncStore {
   private pollIntervalMs: number;
   private startPromise: Promise<void> | null = null;
   private stopped = false;
-  private sseRetryTimer: number | null = null;
-  private syncDebounceTimer: number | null = null;
   private syncInFlight: Promise<void> | null = null;
   private onSyncStateChange: ((state: { cursor: number; generation: string | null }) => void) | null = null;
   private onCacheChange: (() => void) | null = null;
@@ -92,7 +61,7 @@ export class SyncEngine implements SyncStore {
   constructor(
     api: OpenTodoAPI,
     opts: {
-      /** Polling interval in milliseconds (SSE never connects — no CORS). */
+      /** Polling interval in milliseconds. */
       pollInterval: number;
       /** Persisted state for incremental resume. */
       initialCursor?: number;
@@ -178,7 +147,6 @@ export class SyncEngine implements SyncStore {
         return;
       }
       if (this.stopped) return;
-      this.connectSSE();
       this.schedulePoll();
     })();
     try {
@@ -190,19 +158,9 @@ export class SyncEngine implements SyncStore {
 
   stop() {
     this.stopped = true;
-    this.sseAbort?.abort();
-    this.sseAbort = null;
     if (this.pollTimer) {
       window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
-    }
-    if (this.sseRetryTimer) {
-      window.clearTimeout(this.sseRetryTimer);
-      this.sseRetryTimer = null;
-    }
-    if (this.syncDebounceTimer) {
-      window.clearTimeout(this.syncDebounceTimer);
-      this.syncDebounceTimer = null;
     }
   }
 
@@ -337,25 +295,13 @@ export class SyncEngine implements SyncStore {
           this.persistSyncState();
         }
       } catch (e: unknown) {
-        // Will retry on next poll or SSE event; log for diagnosis
+        // Will retry on the next poll; log for diagnosis
         console.warn("[opentodo-shortcodes] sync exchange failed:", e);
       } finally {
         this.syncInFlight = null;
       }
     })();
     return this.syncInFlight;
-  }
-
-  private connectSSE() {
-    if (!this.api.configured) return;
-
-    this.sseAbort?.abort();
-    const abort = new AbortController();
-    this.sseAbort = abort;
-
-    const url = this.api.sseUrl(this.deviceId);
-
-    void this.startSSE(url, abort.signal);
   }
 
   /** Force a sync exchange now (e.g. refresh button), coalescing calls. */
@@ -385,93 +331,7 @@ export class SyncEngine implements SyncStore {
       return;
     }
     if (this.stopped) return;
-    this.connectSSE();
     this.schedulePoll();
-  }
-
-  private async startSSE(url: string, signal: AbortSignal) {
-    if (this.stopped) return;
-    try {
-      // requestUrl() cannot be used here: it buffers the whole response,
-      // while Server-Sent Events require incremental streaming of resp.body.
-      const resp = await fetch(url, {
-        headers: {
-          Authorization: this.api.authHeader,
-          Accept: "text/event-stream",
-          "Cache-Control": "no-cache",
-        },
-        signal,
-      });
-
-      if (!resp.ok || !resp.body) {
-        this.warnSSEUnavailable(`HTTP ${resp.status}`);
-        this.setSSEConnected(false);
-        this.scheduleSSERetry();
-        return;
-      }
-
-      this.setSSEConnected(true);
-      this.retryDelay = 1000;
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done || signal.aborted) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          if (line.startsWith("event: ops") || line.startsWith("data: {")) {
-            this.scheduleSyncExchange();
-          }
-        }
-      }
-
-      if (!signal.aborted) {
-        this.setSSEConnected(false);
-        this.scheduleSSERetry();
-      }
-    } catch (e: unknown) {
-      if (signal.aborted) return;
-      this.warnSSEUnavailable(e);
-      this.setSSEConnected(false);
-      this.scheduleSSERetry();
-    }
-  }
-
-  private scheduleSSERetry() {
-    if (this.stopped) return;
-    if (this.sseRetryTimer) window.clearTimeout(this.sseRetryTimer);
-    const jitter = Math.random() * this.retryDelay * 0.5;
-    const delay = this.retryDelay + jitter;
-    this.retryDelay = Math.min(this.retryDelay * 2, this.maxRetryDelay);
-    this.sseRetryTimer = window.setTimeout(() => {
-      this.sseRetryTimer = null;
-      if (this.stopped) return;
-      if (!this.sseAbort) {
-        // Engine was fully stopped (SSE never connected) — reconnect cleanly
-        this.connectSSE();
-        return;
-      }
-      void this.startSSE(this.api.sseUrl(this.deviceId), this.sseAbort.signal);
-    }, delay);
-  }
-
-  /**
-   * Debounced sync exchange: the server may push several SSE events at once
-   * (one per op); without a debounce each triggers a full exchange.
-   */
-  private scheduleSyncExchange() {
-    if (this.syncDebounceTimer) return;
-    this.syncDebounceTimer = window.setTimeout(() => {
-      this.syncDebounceTimer = null;
-      void this.doSyncExchange();
-    }, 200);
   }
 
   private schedulePoll() {

@@ -14,17 +14,5 @@ export default defineConfig([
         },
       },
     },
-    rules: {
-      // SSE only: requestUrl() buffers the whole response, Server-Sent
-      // Events require incremental streaming of resp.body. Keep the other
-      // restricted globals by re-declaring the list without `fetch`.
-      "no-restricted-globals": [
-        "warn",
-        {
-          name: "ofetch",
-          message: "Use the built-in `requestUrl` function instead of `ofetch`.",
-        },
-      ],
-    },
   },
 ]);

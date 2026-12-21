@@ -154,7 +154,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       },
       onCacheChange: () => {
         // Snapshot the current data into settings. Persisted debounced —
-        // bursts of ops (initial load, SSE storms) coalesce into one write.
+        // bursts of ops (initial load) coalesce into one write.
         if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
           this.cacheSaveTimer = null;
           const snap = engine.snapshot();

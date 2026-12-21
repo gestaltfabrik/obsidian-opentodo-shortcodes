@@ -14,7 +14,6 @@ export const strings: typeof frStrings = {
   "due-tomorrow": "設為明天",
   "due-next-week": "一週後",
   "clear-due": "移除日期",
-  "sync-live": "即時同步（SSE）",
   "badge.recurring": "重複",
   "badge.habit": "習慣",
   "priority": "優先順序",

@@ -133,12 +133,6 @@ var OpenTodoAPI = class {
       body: JSON.stringify(req)
     });
   }
-  sseUrl(deviceId) {
-    return `${this.baseUrl()}/api/v1/sync/events?device=${encodeURIComponent(deviceId)}`;
-  }
-  get authHeader() {
-    return `Bearer ${this.token}`;
-  }
 };
 
 // src/sync.ts
@@ -146,33 +140,7 @@ var SyncEngine = class {
   cursor = 0;
   generation = null;
   deviceId;
-  sseAbort = null;
   pollTimer = null;
-  sseConnected = false;
-  sseWarned = false;
-  /** True while the SSE stream is up (real-time updates; otherwise polling). */
-  get realtimeConnected() {
-    return this.sseConnected;
-  }
-  /** State change: re-render listeners so the sync indicator follows. */
-  setSSEConnected(connected) {
-    if (this.sseConnected === connected) return;
-    this.sseConnected = connected;
-    this.notifyListeners();
-  }
-  /**
-   * Warn once: the stream is a cross-origin fetch (requestUrl buffers the
-   * whole response, so it cannot stream) and OpenTodo servers answer no CORS
-   * preflight — a permanent failure would otherwise be retried in silent
-   * exponential backoff.
-   */
-  warnSSEUnavailable(reason) {
-    if (this.sseWarned) return;
-    this.sseWarned = true;
-    console.warn("[opentodo-shortcodes] SSE stream unavailable, polling instead:", reason);
-  }
-  retryDelay = 1e3;
-  maxRetryDelay = 3e4;
   loaded = false;
   tasks = /* @__PURE__ */ new Map();
   projects = /* @__PURE__ */ new Map();
@@ -183,8 +151,6 @@ var SyncEngine = class {
   pollIntervalMs;
   startPromise = null;
   stopped = false;
-  sseRetryTimer = null;
-  syncDebounceTimer = null;
   syncInFlight = null;
   onSyncStateChange = null;
   onCacheChange = null;
@@ -259,7 +225,6 @@ var SyncEngine = class {
         return;
       }
       if (this.stopped) return;
-      this.connectSSE();
       this.schedulePoll();
     })();
     try {
@@ -270,19 +235,9 @@ var SyncEngine = class {
   }
   stop() {
     this.stopped = true;
-    this.sseAbort?.abort();
-    this.sseAbort = null;
     if (this.pollTimer) {
       window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
-    }
-    if (this.sseRetryTimer) {
-      window.clearTimeout(this.sseRetryTimer);
-      this.sseRetryTimer = null;
-    }
-    if (this.syncDebounceTimer) {
-      window.clearTimeout(this.syncDebounceTimer);
-      this.syncDebounceTimer = null;
     }
   }
   async initialLoad() {
@@ -411,14 +366,6 @@ var SyncEngine = class {
     })();
     return this.syncInFlight;
   }
-  connectSSE() {
-    if (!this.api.configured) return;
-    this.sseAbort?.abort();
-    const abort = new AbortController();
-    this.sseAbort = abort;
-    const url = this.api.sseUrl(this.deviceId);
-    void this.startSSE(url, abort.signal);
-  }
   /** Force a sync exchange now (e.g. refresh button), coalescing calls. */
   async refresh() {
     if (this.syncInFlight) {
@@ -441,80 +388,7 @@ var SyncEngine = class {
       return;
     }
     if (this.stopped) return;
-    this.connectSSE();
     this.schedulePoll();
-  }
-  async startSSE(url, signal) {
-    if (this.stopped) return;
-    try {
-      const resp = await fetch(url, {
-        headers: {
-          Authorization: this.api.authHeader,
-          Accept: "text/event-stream",
-          "Cache-Control": "no-cache"
-        },
-        signal
-      });
-      if (!resp.ok || !resp.body) {
-        this.warnSSEUnavailable(`HTTP ${resp.status}`);
-        this.setSSEConnected(false);
-        this.scheduleSSERetry();
-        return;
-      }
-      this.setSSEConnected(true);
-      this.retryDelay = 1e3;
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done || signal.aborted) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (line.startsWith("event: ops") || line.startsWith("data: {")) {
-            this.scheduleSyncExchange();
-          }
-        }
-      }
-      if (!signal.aborted) {
-        this.setSSEConnected(false);
-        this.scheduleSSERetry();
-      }
-    } catch (e) {
-      if (signal.aborted) return;
-      this.warnSSEUnavailable(e);
-      this.setSSEConnected(false);
-      this.scheduleSSERetry();
-    }
-  }
-  scheduleSSERetry() {
-    if (this.stopped) return;
-    if (this.sseRetryTimer) window.clearTimeout(this.sseRetryTimer);
-    const jitter = Math.random() * this.retryDelay * 0.5;
-    const delay = this.retryDelay + jitter;
-    this.retryDelay = Math.min(this.retryDelay * 2, this.maxRetryDelay);
-    this.sseRetryTimer = window.setTimeout(() => {
-      this.sseRetryTimer = null;
-      if (this.stopped) return;
-      if (!this.sseAbort) {
-        this.connectSSE();
-        return;
-      }
-      void this.startSSE(this.api.sseUrl(this.deviceId), this.sseAbort.signal);
-    }, delay);
-  }
-  /**
-   * Debounced sync exchange: the server may push several SSE events at once
-   * (one per op); without a debounce each triggers a full exchange.
-   */
-  scheduleSyncExchange() {
-    if (this.syncDebounceTimer) return;
-    this.syncDebounceTimer = window.setTimeout(() => {
-      this.syncDebounceTimer = null;
-      void this.doSyncExchange();
-    }, 200);
   }
   schedulePoll() {
     if (this.stopped) return;
@@ -815,7 +689,6 @@ var strings = {
   "due-tomorrow": "Pour demain",
   "due-next-week": "Dans une semaine",
   "clear-due": "Retirer la date",
-  "sync-live": "Synchronisation en temps r\xE9el (SSE)",
   "badge.recurring": "R\xE9current",
   "badge.habit": "Habitude",
   "priority": "Priorit\xE9",
@@ -963,7 +836,6 @@ var strings2 = {
   "due-tomorrow": "Due tomorrow",
   "due-next-week": "In one week",
   "clear-due": "Clear due date",
-  "sync-live": "Real-time sync (SSE)",
   "badge.recurring": "Recurring",
   "badge.habit": "Habit",
   "priority": "Priority",
@@ -1110,7 +982,6 @@ var strings3 = {
   "due-tomorrow": "Morgen f\xE4llig",
   "due-next-week": "In einer Woche",
   "clear-due": "F\xE4lligkeitsdatum entfernen",
-  "sync-live": "Echtzeit-Synchronisierung (SSE)",
   "badge.recurring": "Wiederkehrend",
   "badge.habit": "Gewohnheit",
   "priority": "Priorit\xE4t",
@@ -1257,7 +1128,6 @@ var strings4 = {
   "due-tomorrow": "Para ma\xF1ana",
   "due-next-week": "En una semana",
   "clear-due": "Quitar fecha",
-  "sync-live": "Sincronizaci\xF3n en tiempo real (SSE)",
   "badge.recurring": "Recurrente",
   "badge.habit": "H\xE1bito",
   "priority": "Prioridad",
@@ -1404,7 +1274,6 @@ var strings5 = {
   "due-tomorrow": "Per domani",
   "due-next-week": "Tra una settimana",
   "clear-due": "Rimuovi data",
-  "sync-live": "Sincronizzazione in tempo reale (SSE)",
   "badge.recurring": "Ricorrente",
   "badge.habit": "Abitudine",
   "priority": "Priorit\xE0",
@@ -1551,7 +1420,6 @@ var strings6 = {
   "due-tomorrow": "Morgen",
   "due-next-week": "Over een week",
   "clear-due": "Datum wissen",
-  "sync-live": "Realtime synchronisatie (SSE)",
   "badge.recurring": "Herhalend",
   "badge.habit": "Gewoonte",
   "priority": "Prioriteit",
@@ -1698,7 +1566,6 @@ var strings7 = {
   "due-tomorrow": "Na jutro",
   "due-next-week": "Za tydzie\u0144",
   "clear-due": "Usu\u0144 dat\u0119",
-  "sync-live": "Synchronizacja w czasie rzeczywistym (SSE)",
   "badge.recurring": "Cykliczne",
   "badge.habit": "Nawyk",
   "priority": "Priorytet",
@@ -1845,7 +1712,6 @@ var strings8 = {
   "due-tomorrow": "Para amanh\xE3",
   "due-next-week": "Em uma semana",
   "clear-due": "Remover data",
-  "sync-live": "Sincroniza\xE7\xE3o em tempo real (SSE)",
   "badge.recurring": "Recorrente",
   "badge.habit": "H\xE1bito",
   "priority": "Prioridade",
@@ -1992,7 +1858,6 @@ var strings9 = {
   "due-tomorrow": "Yar\u0131na",
   "due-next-week": "Bir hafta sonra",
   "clear-due": "Tarihi kald\u0131r",
-  "sync-live": "Ger\xE7ek zamanl\u0131 senkronizasyon (SSE)",
   "badge.recurring": "Yinelenen",
   "badge.habit": "Al\u0131\u015Fkanl\u0131k",
   "priority": "\xD6ncelik",
@@ -2139,7 +2004,6 @@ var strings10 = {
   "due-tomorrow": "\u041D\u0430 \u0437\u0430\u0432\u0442\u0440\u0430",
   "due-next-week": "\u0427\u0435\u0440\u0435\u0437 \u043D\u0435\u0434\u0435\u043B\u044E",
   "clear-due": "\u0423\u0431\u0440\u0430\u0442\u044C \u0434\u0430\u0442\u0443",
-  "sync-live": "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u0432 \u0440\u0435\u0430\u043B\u044C\u043D\u043E\u043C \u0432\u0440\u0435\u043C\u0435\u043D\u0438 (SSE)",
   "badge.recurring": "\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0449\u0430\u044F\u0441\u044F",
   "badge.habit": "\u041F\u0440\u0438\u0432\u044B\u0447\u043A\u0430",
   "priority": "\u041F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
@@ -2295,7 +2159,6 @@ var strings11 = {
   "due-tomorrow": "Pentru m\xE2ine",
   "due-next-week": "\xCEntr-o s\u0103pt\u0103m\xE2n\u0103",
   "clear-due": "Elimin\u0103 data",
-  "sync-live": "Sincronizare \xEEn timp real (SSE)",
   "badge.recurring": "Recurent",
   "badge.habit": "Obicei",
   "priority": "Prioritate",
@@ -2448,7 +2311,6 @@ var strings12 = {
   "due-tomorrow": "\u660E\u65E5\u306B",
   "due-next-week": "1\u9031\u9593\u5F8C",
   "clear-due": "\u65E5\u4ED8\u3092\u524A\u9664",
-  "sync-live": "\u30EA\u30A2\u30EB\u30BF\u30A4\u30E0\u540C\u671F\uFF08SSE\uFF09",
   "badge.recurring": "\u7E70\u308A\u8FD4\u3057",
   "badge.habit": "\u7FD2\u6163",
   "priority": "\u512A\u5148\u5EA6",
@@ -2595,7 +2457,6 @@ var strings13 = {
   "due-tomorrow": "\u8A2D\u70BA\u660E\u5929",
   "due-next-week": "\u4E00\u9031\u5F8C",
   "clear-due": "\u79FB\u9664\u65E5\u671F",
-  "sync-live": "\u5373\u6642\u540C\u6B65\uFF08SSE\uFF09",
   "badge.recurring": "\u91CD\u8907",
   "badge.habit": "\u7FD2\u6163",
   "priority": "\u512A\u5148\u9806\u5E8F",
@@ -4245,12 +4106,6 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       this.engine.refresh().catch(() => {
       }).finally(() => this.render());
     });
-    if (this.engine.realtimeConnected) {
-      const syncLabel = t("sync-live");
-      const syncDot = header.createSpan({ cls: "ot-sync-dot" });
-      syncDot.setAttribute("aria-label", syncLabel);
-      syncDot.setAttribute("title", syncLabel);
-    }
     if (!this.noinput && this.display().allowCreate) {
       this.renderNewTaskInput(el);
     }

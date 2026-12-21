@@ -94,8 +94,7 @@ export interface SyncResponse {
 export interface PluginSettings {
   serverUrl: string;
   apiToken: string;
-  /** Polling interval in seconds (the server answers no CORS preflight, so
-   *  the SSE stream never connects and this is the actual sync rate). */
+  /** Polling interval in seconds — the plugin's sync rate. */
   pollInterval: number;
   /** Edit existing tasks from the blocks (inline title, checkbox, menu,
    *  subtask button). Off = read-only blocks; clicking a title opens the

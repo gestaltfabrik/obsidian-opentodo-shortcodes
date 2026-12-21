@@ -94,18 +94,6 @@ body.theme-dark {
   font-variant-numeric: tabular-nums;
 }
 
-/* Sync indicator: shown only while the real-time (SSE) stream is up
-   (the badge green from the palette above) */
-
-.ot-sync-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-left: auto;
-  flex-shrink: 0;
-  background: var(--ot-recurrence);
-}
-
 /* Buttons: specificity above Obsidian's native button styles
    (.clickable-icon, input[type=button]…) without !important */
 

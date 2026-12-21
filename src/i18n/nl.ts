@@ -14,7 +14,6 @@ export const strings: typeof frStrings = {
   "due-tomorrow": "Morgen",
   "due-next-week": "Over een week",
   "clear-due": "Datum wissen",
-  "sync-live": "Realtime synchronisatie (SSE)",
   "badge.recurring": "Herhalend",
   "badge.habit": "Gewoonte",
   "priority": "Prioriteit",

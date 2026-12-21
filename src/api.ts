@@ -107,11 +107,4 @@ export class OpenTodoAPI {
     });
   }
 
-  sseUrl(deviceId: string): string {
-    return `${this.baseUrl()}/api/v1/sync/events?device=${encodeURIComponent(deviceId)}`;
-  }
-
-  get authHeader(): string {
-    return `Bearer ${this.token}`;
-  }
 }
