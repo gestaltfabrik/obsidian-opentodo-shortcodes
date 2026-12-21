@@ -12,6 +12,9 @@ import { noticeForError } from "./notices";
 import { resolveApiToken } from "./secrets";
 import { normalizeOutbox } from "./outbox";
 
+/** Repository URL, used by the credits links. */
+const REPO_URL = "https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes";
+
 export default class OpenTodoShortcodesPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
   api!: OpenTodoAPI;
@@ -544,18 +547,20 @@ class OpenTodoSettingsTab extends PluginSettingTab {
     // Links are applied directly on the sentence text, not next to it.
     // Line 1: "OpenTodo Shortcodes [repo] <made-by> Andrei Bocan [author]"
     const line1 = info.createDiv({ cls: "opentodo-credits-line" });
-    line1.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes", "OpenTodo Shortcodes"));
+    line1.appendChild(link(REPO_URL, "OpenTodo Shortcodes"));
     line1.appendText(tf("credits.made-by")());
-    line1.appendChild(link("https://github.com/gestaltfabrik", "Andrei Bocan"));
+    line1.appendChild(link("https://bocan.work/", "Andrei Bocan"));
 
+    // `?template=` opens the GitHub issue form directly (the file name of the
+    // form in .github/ISSUE_TEMPLATE, extension included).
     const line2 = info.createDiv({ cls: "opentodo-credits-line" });
     const bug = tf("credits.report-bug")();
     line2.appendText(bug.before);
-    line2.appendChild(link("https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/issues", bug.linkText));
+    line2.appendChild(link(`${REPO_URL}/issues/new?template=bug_report.yml`, bug.linkText));
     line2.appendText(bug.after);
     const feat = tf("credits.request-feature")();
     line2.appendText(feat.before);
-    line2.appendChild(link("mailto:code@bocan.work", feat.linkText, false));
+    line2.appendChild(link(`${REPO_URL}/issues/new?template=feature_request.yml`, feat.linkText));
     line2.appendText(feat.after);
 
     // A plain yellow button-shaped link: no remote badge image, so the
