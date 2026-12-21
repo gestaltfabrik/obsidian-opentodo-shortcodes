@@ -491,6 +491,28 @@ body.theme-dark {
   color: var(--ot-recurrence);
 }
 
+/* Queued creation (offline outbox): a discreet pill next to the title */
+.ot-pending-badge {
+  flex: none;
+  align-self: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: calc(var(--font-ui-smaller) - 1px);
+  line-height: 1.5;
+  color: var(--text-muted);
+  background: var(--background-modifier-hover);
+  border: 1px dashed var(--background-modifier-border);
+}
+
+/* A queued task cannot be edited or opened yet */
+.ot-task--pending .ot-title {
+  cursor: default;
+}
+
+.ot-task--pending .ot-title:hover {
+  color: var(--text-normal);
+}
+
 .ot-habit {
   color: var(--ot-habit);
 }

@@ -1,5 +1,8 @@
+import { ApiError } from "./api";
 import type { OpenTodoAPI } from "./api";
-import type { Task, Project, Label, Section, SyncOp, DueDate, SyncCache } from "./types";
+import type { Task, Project, Label, Section, SyncOp, DueDate, SyncCache, OutboxItem } from "./types";
+import { normalizeOutbox, pendingTaskFromItem, pendingTaskId } from "./outbox";
+import { isNetworkError } from "./neterror";
 
 type Entity = Task | Project | Label | Section;
 
@@ -48,6 +51,13 @@ export class SyncEngine implements SyncStore {
   private onSyncStateChange: ((state: { cursor: number; generation: string | null }) => void) | null = null;
   private onCacheChange: (() => void) | null = null;
 
+  /** Creations waiting for the connection (persisted in data.json). */
+  private outbox: OutboxItem[] = [];
+  private flushInFlight: Promise<void> | null = null;
+  private onOutboxChange: ((items: OutboxItem[]) => void) | null = null;
+  private onOutboxError: ((item: OutboxItem, message: string) => void) | null = null;
+  private onOutboxSent: ((count: number) => void) | null = null;
+
   /** Non-null when the initial load failed (server unreachable). */
   loadError: string | null = null;
   /**
@@ -73,6 +83,14 @@ export class SyncEngine implements SyncStore {
       initialCache?: SyncCache | null;
       /** Called whenever the data snapshot should be persisted (debounced by the caller). */
       onCacheChange?: () => void;
+      /** Persisted creations still waiting for the connection. */
+      initialOutbox?: OutboxItem[] | null;
+      /** Called whenever the outbox content changes (for persistence). */
+      onOutboxChange?: (items: OutboxItem[]) => void;
+      /** A queued creation was refused by the server (4xx) and dropped. */
+      onOutboxError?: (item: OutboxItem, message: string) => void;
+      /** N queued creations went through once the connection came back. */
+      onOutboxSent?: (count: number) => void;
     },
   ) {
     this.api = api;
@@ -82,7 +100,23 @@ export class SyncEngine implements SyncStore {
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.onCacheChange = opts.onCacheChange ?? null;
     this.pollIntervalMs = Math.max(1000, opts.pollInterval);
+    this.outbox = normalizeOutbox(opts.initialOutbox ?? []);
+    this.onOutboxChange = opts.onOutboxChange ?? null;
+    this.onOutboxError = opts.onOutboxError ?? null;
+    this.onOutboxSent = opts.onOutboxSent ?? null;
     if (opts.initialCache) this.hydrateCache(opts.initialCache);
+    this.materializeOutbox();
+  }
+
+  /**
+   * Put the queued creations back into the task map as pending placeholders,
+   * so blocks show them before (or without) the network.
+   */
+  private materializeOutbox() {
+    for (const item of this.outbox) {
+      const pending = pendingTaskFromItem(item);
+      this.tasks.set(pending.id, pending);
+    }
   }
 
   /**
@@ -109,7 +143,8 @@ export class SyncEngine implements SyncStore {
   snapshot(): SyncCache {
     return {
       savedAt: Date.now(),
-      tasks: [...this.tasks.values()],
+      // Pending rows are local only and come back from the outbox itself.
+      tasks: [...this.tasks.values()].filter((t) => !t.pending),
       projects: [...this.projects.values()],
       labels: [...this.labels.values()],
       sections: [...this.sections.values()],
@@ -179,6 +214,7 @@ export class SyncEngine implements SyncStore {
     for (const l of labels) this.labels.set(l.id, l);
     this.sections.clear();
     for (const s of sections) this.sections.set(s.id, s);
+    this.materializeOutbox();
     this.notifyCacheChange();
 
     // Do an initial sync exchange (from the persisted cursor if any) to
@@ -214,6 +250,7 @@ export class SyncEngine implements SyncStore {
     }
     this.loaded = true;
     this.notifyListeners();
+    await this.flushOutbox();
   }
 
   private persistSyncState() {
@@ -294,6 +331,9 @@ export class SyncEngine implements SyncStore {
           this.cursor = resp.cursor;
           this.persistSyncState();
         }
+        // The server answered: the connection is back, replay whatever was
+        // created while it was down (no-op when the outbox is empty).
+        await this.flushOutbox();
       } catch (e: unknown) {
         // Will retry on the next poll; log for diagnosis
         console.warn("[opentodo-shortcodes] sync exchange failed:", e);
@@ -357,12 +397,87 @@ export class SyncEngine implements SyncStore {
 
   // --- Write operations ---
 
-  async pushCreateTask(task: Partial<Task> & { title: string }): Promise<Task> {
-    const created = await this.api.createTask(task);
-    this.tasks.set(created.id, created);
-    this.notifyCacheChange();
+  /**
+   * Create a task, or queue it when the server is unreachable. Every POST
+   * carries an Idempotency-Key: the server derives the new task id from it,
+   * so replaying a queued creation (or retrying after a lost response)
+   * cannot create a duplicate. A non-network failure (401, 400…) is a real
+   * refusal and is thrown as before.
+   */
+  private async createOrQueue(payload: Partial<Task> & { title: string }): Promise<Task> {
+    const key = crypto.randomUUID();
+    try {
+      const created = await this.api.createTask(payload, key);
+      this.tasks.set(created.id, created);
+      this.notifyCacheChange();
+      this.notifyListeners();
+      return created;
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!isNetworkError(msg)) throw e;
+      return this.queueCreate(payload, key);
+    }
+  }
+
+  /** Keep a failed creation in the outbox and show a placeholder right away. */
+  private queueCreate(payload: Partial<Task> & { title: string }, key: string): Task {
+    const item: OutboxItem = { id: key, payload, createdAt: Date.now() };
+    this.outbox.push(item);
+    const pending = pendingTaskFromItem(item);
+    this.tasks.set(pending.id, pending);
+    this.onOutboxChange?.([...this.outbox]);
     this.notifyListeners();
-    return created;
+    return pending;
+  }
+
+  /**
+   * Replay the queued creations now that the server answers again. Stops at
+   * the first network error (still offline) and keeps the rest for the next
+   * poll; a 4xx is a permanent refusal, so the item is dropped and reported.
+   */
+  private async flushOutbox(): Promise<void> {
+    if (this.outbox.length === 0) return;
+    if (this.flushInFlight) return this.flushInFlight;
+    this.flushInFlight = (async () => {
+      let sent = 0;
+      let dropped = false;
+      while (this.outbox.length > 0) {
+        const item = this.outbox[0];
+        try {
+          const created = await this.api.createTask(item.payload, item.id);
+          this.outbox.shift();
+          this.tasks.delete(pendingTaskId(item));
+          this.tasks.set(created.id, created);
+          sent++;
+        } catch (e: unknown) {
+          const msg = e instanceof Error ? e.message : String(e);
+          // Still offline: keep the queue for the next poll.
+          if (isNetworkError(msg)) break;
+          // Credentials refused (bad or revoked token): the whole queue would
+          // fail the same way, so keep it and leave the user to fix the token.
+          if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
+          // Permanent refusal of this item (400, 409, 422…): drop it, report it.
+          this.outbox.shift();
+          this.tasks.delete(pendingTaskId(item));
+          dropped = true;
+          this.onOutboxError?.(item, msg);
+        }
+      }
+      if (sent === 0 && !dropped) return;
+      this.onOutboxChange?.([...this.outbox]);
+      this.notifyCacheChange();
+      this.notifyListeners();
+      if (sent > 0) this.onOutboxSent?.(sent);
+    })();
+    try {
+      await this.flushInFlight;
+    } finally {
+      this.flushInFlight = null;
+    }
+  }
+
+  async pushCreateTask(task: Partial<Task> & { title: string }): Promise<Task> {
+    return this.createOrQueue(task);
   }
 
   async pushCompleteTask(id: string): Promise<void> {
@@ -407,11 +522,7 @@ export class SyncEngine implements SyncStore {
     payload.parent_id = parentId;
     if (defaults.projectId) payload.project_id = defaults.projectId;
     if (defaults.due) payload.due = defaults.due;
-    const created = await this.api.createTask(payload);
-    this.tasks.set(created.id, created);
-    this.notifyCacheChange();
-    this.notifyListeners();
-    return created;
+    return this.createOrQueue(payload);
   }
 
   // Helpers for filter evaluation

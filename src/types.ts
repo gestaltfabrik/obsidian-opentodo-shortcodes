@@ -36,6 +36,12 @@ export interface Task {
   deleted_at: number | null; // unix ms
   created_at: number; // unix ms
   position?: number;
+  /**
+   * Local-only flag: the task is still in the outbox (creation queued while
+   * offline) and has no server id yet. Never sent, never persisted in the
+   * disk cache.
+   */
+  pending?: boolean;
 }
 
 export interface Project {
@@ -91,6 +97,16 @@ export interface SyncResponse {
   rejected?: Array<{ op: string; reason: string }>;
 }
 
+/** A task creation waiting for the connection to come back (outbox). */
+export interface OutboxItem {
+  /** Idempotency-Key sent with the POST — also the id of the pending row. */
+  id: string;
+  /** Body of the POST /api/v1/tasks that could not be sent. */
+  payload: Partial<Task> & { title: string };
+  /** When the creation was queued (unix ms). */
+  createdAt: number;
+}
+
 export interface PluginSettings {
   serverUrl: string;
   apiToken: string;
@@ -116,6 +132,11 @@ export interface PluginSettings {
    * rendering (before the network fetch completes) and offline reading.
    */
   cache?: SyncCache | null;
+  /**
+   * Creations made while the server was unreachable — replayed by the next
+   * successful sync exchange (see src/outbox.ts).
+   */
+  outbox?: OutboxItem[];
 }
 
 export interface SyncCache {
@@ -140,4 +161,5 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   syncGeneration: null,
   deviceId: null,
   cache: null,
+  outbox: [],
 };

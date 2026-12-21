@@ -15,3 +15,8 @@ export class Modal {
 export class Notice {
   constructor(public message: string) {}
 }
+
+/** Network call used by src/api.ts (never reached in unit tests). */
+export const requestUrl = async (): Promise<never> => {
+  throw new Error("requestUrl is not available in tests");
+};

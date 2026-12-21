@@ -37,11 +37,19 @@ var DEFAULT_SETTINGS = {
   syncCursor: 0,
   syncGeneration: null,
   deviceId: null,
-  cache: null
+  cache: null,
+  outbox: []
 };
 
 // src/api.ts
 var import_obsidian = require("obsidian");
+var ApiError = class extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+    this.name = "ApiError";
+  }
+};
 var OpenTodoAPI = class {
   constructor(serverUrl, token) {
     this.serverUrl = serverUrl;
@@ -77,7 +85,7 @@ var OpenTodoAPI = class {
     if (resp.status >= 400) {
       const body = resp.json;
       const msg = body?.error?.message ?? resp.text ?? `HTTP ${resp.status}`;
-      throw new Error(`OpenTodo API ${resp.status}: ${msg}`);
+      throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`);
     }
     return resp.json;
   }
@@ -110,10 +118,17 @@ var OpenTodoAPI = class {
     const resp = await this.request("/api/v1/sections");
     return resp.sections;
   }
-  async createTask(task) {
+  /**
+   * `idempotencyKey` is sent as Idempotency-Key: the server derives the new
+   * task id from it, so retrying the same creation (offline outbox replay,
+   * lost response) cannot create a duplicate. Same key with a different body
+   * answers 409 idempotency_conflict.
+   */
+  async createTask(task, idempotencyKey) {
     return this.request("/api/v1/tasks", {
       method: "POST",
-      body: JSON.stringify(task)
+      body: JSON.stringify(task),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : void 0
     });
   }
   async updateTask(id, patch) {
@@ -135,6 +150,71 @@ var OpenTodoAPI = class {
   }
 };
 
+// src/outbox.ts
+var PENDING_ID_PREFIX = "pending:";
+function pendingTaskId(item) {
+  return PENDING_ID_PREFIX + item.id;
+}
+function pendingTaskFromItem(item) {
+  const p = item.payload;
+  return {
+    id: pendingTaskId(item),
+    title: p.title,
+    description: p.description,
+    project_id: p.project_id ?? null,
+    parent_id: p.parent_id ?? null,
+    section_id: p.section_id ?? null,
+    priority: p.priority ?? 4,
+    due: p.due ?? null,
+    labels: p.labels ?? [],
+    completed_at: null,
+    deleted_at: null,
+    created_at: item.createdAt,
+    pending: true
+  };
+}
+function normalizeOutbox(raw) {
+  if (!Array.isArray(raw)) return [];
+  const items = [];
+  for (const entry of raw) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const e = entry;
+    if (typeof e.id !== "string" || e.id.length === 0) continue;
+    const payload = e.payload;
+    if (typeof payload !== "object" || payload === null) continue;
+    if (typeof payload.title !== "string" || payload.title.length === 0) continue;
+    items.push({
+      id: e.id,
+      payload,
+      createdAt: typeof e.createdAt === "number" ? e.createdAt : Date.now()
+    });
+  }
+  return items;
+}
+
+// src/neterror.ts
+var NETWORK_ERROR = new RegExp(
+  [
+    "ERR_INTERNET_DISCONNECTED",
+    "ERR_NETWORK_CHANGED",
+    "ERR_NAME_NOT_RESOLVED",
+    "ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET|CLOSED)",
+    "net::ERR",
+    "ENOTFOUND",
+    "ETIMEDOUT",
+    "ECONNREFUSED",
+    "EHOSTUNREACH",
+    "socket hang up",
+    "NetworkError",
+    "Failed to fetch",
+    "Load failed"
+  ].join("|"),
+  "i"
+);
+function isNetworkError(msg) {
+  return NETWORK_ERROR.test(msg);
+}
+
 // src/sync.ts
 var SyncEngine = class {
   cursor = 0;
@@ -154,6 +234,12 @@ var SyncEngine = class {
   syncInFlight = null;
   onSyncStateChange = null;
   onCacheChange = null;
+  /** Creations waiting for the connection (persisted in data.json). */
+  outbox = [];
+  flushInFlight = null;
+  onOutboxChange = null;
+  onOutboxError = null;
+  onOutboxSent = null;
   /** Non-null when the initial load failed (server unreachable). */
   loadError = null;
   /**
@@ -171,7 +257,22 @@ var SyncEngine = class {
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.onCacheChange = opts.onCacheChange ?? null;
     this.pollIntervalMs = Math.max(1e3, opts.pollInterval);
+    this.outbox = normalizeOutbox(opts.initialOutbox ?? []);
+    this.onOutboxChange = opts.onOutboxChange ?? null;
+    this.onOutboxError = opts.onOutboxError ?? null;
+    this.onOutboxSent = opts.onOutboxSent ?? null;
     if (opts.initialCache) this.hydrateCache(opts.initialCache);
+    this.materializeOutbox();
+  }
+  /**
+   * Put the queued creations back into the task map as pending placeholders,
+   * so blocks show them before (or without) the network.
+   */
+  materializeOutbox() {
+    for (const item of this.outbox) {
+      const pending = pendingTaskFromItem(item);
+      this.tasks.set(pending.id, pending);
+    }
   }
   /**
    * Restore the maps from the persisted snapshot so blocks render instantly
@@ -192,7 +293,8 @@ var SyncEngine = class {
   snapshot() {
     return {
       savedAt: Date.now(),
-      tasks: [...this.tasks.values()],
+      // Pending rows are local only and come back from the outbox itself.
+      tasks: [...this.tasks.values()].filter((t2) => !t2.pending),
       projects: [...this.projects.values()],
       labels: [...this.labels.values()],
       sections: [...this.sections.values()]
@@ -255,6 +357,7 @@ var SyncEngine = class {
     for (const l of labels) this.labels.set(l.id, l);
     this.sections.clear();
     for (const s of sections) this.sections.set(s.id, s);
+    this.materializeOutbox();
     this.notifyCacheChange();
     try {
       const resp = await this.api.sync({
@@ -284,6 +387,7 @@ var SyncEngine = class {
     }
     this.loaded = true;
     this.notifyListeners();
+    await this.flushOutbox();
   }
   persistSyncState() {
     this.onSyncStateChange?.({ cursor: this.cursor, generation: this.generation });
@@ -358,6 +462,7 @@ var SyncEngine = class {
           this.cursor = resp.cursor;
           this.persistSyncState();
         }
+        await this.flushOutbox();
       } catch (e) {
         console.warn("[opentodo-shortcodes] sync exchange failed:", e);
       } finally {
@@ -407,12 +512,80 @@ var SyncEngine = class {
     this.notifyListeners();
   }
   // --- Write operations ---
-  async pushCreateTask(task) {
-    const created = await this.api.createTask(task);
-    this.tasks.set(created.id, created);
-    this.notifyCacheChange();
+  /**
+   * Create a task, or queue it when the server is unreachable. Every POST
+   * carries an Idempotency-Key: the server derives the new task id from it,
+   * so replaying a queued creation (or retrying after a lost response)
+   * cannot create a duplicate. A non-network failure (401, 400…) is a real
+   * refusal and is thrown as before.
+   */
+  async createOrQueue(payload) {
+    const key = crypto.randomUUID();
+    try {
+      const created = await this.api.createTask(payload, key);
+      this.tasks.set(created.id, created);
+      this.notifyCacheChange();
+      this.notifyListeners();
+      return created;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!isNetworkError(msg)) throw e;
+      return this.queueCreate(payload, key);
+    }
+  }
+  /** Keep a failed creation in the outbox and show a placeholder right away. */
+  queueCreate(payload, key) {
+    const item = { id: key, payload, createdAt: Date.now() };
+    this.outbox.push(item);
+    const pending = pendingTaskFromItem(item);
+    this.tasks.set(pending.id, pending);
+    this.onOutboxChange?.([...this.outbox]);
     this.notifyListeners();
-    return created;
+    return pending;
+  }
+  /**
+   * Replay the queued creations now that the server answers again. Stops at
+   * the first network error (still offline) and keeps the rest for the next
+   * poll; a 4xx is a permanent refusal, so the item is dropped and reported.
+   */
+  async flushOutbox() {
+    if (this.outbox.length === 0) return;
+    if (this.flushInFlight) return this.flushInFlight;
+    this.flushInFlight = (async () => {
+      let sent = 0;
+      let dropped = false;
+      while (this.outbox.length > 0) {
+        const item = this.outbox[0];
+        try {
+          const created = await this.api.createTask(item.payload, item.id);
+          this.outbox.shift();
+          this.tasks.delete(pendingTaskId(item));
+          this.tasks.set(created.id, created);
+          sent++;
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (isNetworkError(msg)) break;
+          if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
+          this.outbox.shift();
+          this.tasks.delete(pendingTaskId(item));
+          dropped = true;
+          this.onOutboxError?.(item, msg);
+        }
+      }
+      if (sent === 0 && !dropped) return;
+      this.onOutboxChange?.([...this.outbox]);
+      this.notifyCacheChange();
+      this.notifyListeners();
+      if (sent > 0) this.onOutboxSent?.(sent);
+    })();
+    try {
+      await this.flushInFlight;
+    } finally {
+      this.flushInFlight = null;
+    }
+  }
+  async pushCreateTask(task) {
+    return this.createOrQueue(task);
   }
   async pushCompleteTask(id) {
     const task = this.tasks.get(id);
@@ -448,11 +621,7 @@ var SyncEngine = class {
     payload.parent_id = parentId;
     if (defaults.projectId) payload.project_id = defaults.projectId;
     if (defaults.due) payload.due = defaults.due;
-    const created = await this.api.createTask(payload);
-    this.tasks.set(created.id, created);
-    this.notifyCacheChange();
-    this.notifyListeners();
-    return created;
+    return this.createOrQueue(payload);
   }
   // Helpers for filter evaluation
   getProjectName(id) {
@@ -691,6 +860,7 @@ var strings = {
   "clear-due": "Retirer la date",
   "badge.recurring": "R\xE9current",
   "badge.habit": "Habitude",
+  "badge.pending": "En attente",
   "priority": "Priorit\xE9",
   "subtask-created": "Sous-t\xE2che cr\xE9\xE9e : {title}",
   "task-deleted": "T\xE2che supprim\xE9e",
@@ -799,6 +969,9 @@ var templates = {
   "render-error": (msg) => `Erreur de rendu : ${msg}`,
   "filter-error": (msg) => `Erreur de filtre : ${msg}`,
   "task-created": (title) => `T\xE2che cr\xE9\xE9e : ${title}`,
+  "task-queued": (title) => `Hors ligne : \xAB ${title} \xBB est en attente, elle sera cr\xE9\xE9e au retour de la connexion`,
+  "outbox-flushed": (n) => `${n} t\xE2che${n !== 1 ? "s" : ""} en attente cr\xE9\xE9e${n !== 1 ? "s" : ""}`,
+  "outbox-dropped": (title, msg) => `T\xE2che en attente abandonn\xE9e : ${title} (${msg})`,
   "create-failed": (msg) => `\xC9chec de cr\xE9ation : ${msg}`,
   "update-failed": (msg) => `\xC9chec de mise \xE0 jour : ${msg}`,
   "delete-confirm": (title) => `Supprimer \xAB ${title} \xBB ?`,
@@ -838,6 +1011,7 @@ var strings2 = {
   "clear-due": "Clear due date",
   "badge.recurring": "Recurring",
   "badge.habit": "Habit",
+  "badge.pending": "Queued",
   "priority": "Priority",
   "subtask-created": "Subtask created",
   "task-deleted": "Task deleted",
@@ -946,6 +1120,9 @@ var templates2 = {
   "render-error": (msg) => `Render error: ${msg}`,
   "filter-error": (msg) => `Filter error: ${msg}`,
   "task-created": (title) => `Task created: ${title}`,
+  "task-queued": (title) => `Offline: "${title}" is queued, it will be created when the connection is back`,
+  "outbox-flushed": (n) => `${n} queued task${n !== 1 ? "s" : ""} created`,
+  "outbox-dropped": (title, msg) => `Queued task dropped: ${title} (${msg})`,
   "create-failed": (msg) => `Creation failed: ${msg}`,
   "update-failed": (msg) => `Update failed: ${msg}`,
   "delete-confirm": (title) => `Delete "${title}"?`,
@@ -984,6 +1161,7 @@ var strings3 = {
   "clear-due": "F\xE4lligkeitsdatum entfernen",
   "badge.recurring": "Wiederkehrend",
   "badge.habit": "Gewohnheit",
+  "badge.pending": "Ausstehend",
   "priority": "Priorit\xE4t",
   "subtask-created": "Teilaufgabe erstellt",
   "task-deleted": "Aufgabe gel\xF6scht",
@@ -1092,6 +1270,9 @@ var templates3 = {
   "render-error": (msg) => `Darstellungsfehler: ${msg}`,
   "filter-error": (msg) => `Filterfehler: ${msg}`,
   "task-created": (title) => `Aufgabe erstellt: ${title}`,
+  "task-queued": (title) => `Offline: \u201E${title}\u201C wartet und wird erstellt, sobald die Verbindung wieder da ist`,
+  "outbox-flushed": (n) => `${n} ausstehende Aufgabe${n !== 1 ? "n" : ""} erstellt`,
+  "outbox-dropped": (title, msg) => `Ausstehende Aufgabe verworfen: ${title} (${msg})`,
   "create-failed": (msg) => `Erstellung fehlgeschlagen: ${msg}`,
   "update-failed": (msg) => `Aktualisierung fehlgeschlagen: ${msg}`,
   "delete-confirm": (title) => `"${title}" l\xF6schen?`,
@@ -1130,6 +1311,7 @@ var strings4 = {
   "clear-due": "Quitar fecha",
   "badge.recurring": "Recurrente",
   "badge.habit": "H\xE1bito",
+  "badge.pending": "En cola",
   "priority": "Prioridad",
   "subtask-created": "Subtarea creada",
   "task-deleted": "Tarea eliminada",
@@ -1238,6 +1420,9 @@ var templates4 = {
   "render-error": (msg) => `Error de renderizado: ${msg}`,
   "filter-error": (msg) => `Error de filtro: ${msg}`,
   "task-created": (title) => `Tarea creada: ${title}`,
+  "task-queued": (title) => `Sin conexi\xF3n: "${title}" est\xE1 en cola, se crear\xE1 cuando vuelva la conexi\xF3n`,
+  "outbox-flushed": (n) => `${n} tarea${n !== 1 ? "s" : ""} en cola creada${n !== 1 ? "s" : ""}`,
+  "outbox-dropped": (title, msg) => `Tarea en cola descartada: ${title} (${msg})`,
   "create-failed": (msg) => `Error al crear: ${msg}`,
   "update-failed": (msg) => `Error al actualizar: ${msg}`,
   "delete-confirm": (title) => `\xBFEliminar "${title}"?`,
@@ -1276,6 +1461,7 @@ var strings5 = {
   "clear-due": "Rimuovi data",
   "badge.recurring": "Ricorrente",
   "badge.habit": "Abitudine",
+  "badge.pending": "In coda",
   "priority": "Priorit\xE0",
   "subtask-created": "Sottoattivit\xE0 creata",
   "task-deleted": "Attivit\xE0 eliminata",
@@ -1384,6 +1570,9 @@ var templates5 = {
   "render-error": (msg) => `Errore di rendering: ${msg}`,
   "filter-error": (msg) => `Errore di filtro: ${msg}`,
   "task-created": (title) => `Attivit\xE0 creata: ${title}`,
+  "task-queued": (title) => `Offline: "${title}" \xE8 in coda, verr\xE0 creata quando torna la connessione`,
+  "outbox-flushed": (n) => `${n} attivit\xE0 in coda creat${n !== 1 ? "e" : ""}`,
+  "outbox-dropped": (title, msg) => `Attivit\xE0 in coda scartata: ${title} (${msg})`,
   "create-failed": (msg) => `Creazione fallita: ${msg}`,
   "update-failed": (msg) => `Aggiornamento non riuscito: ${msg}`,
   "delete-confirm": (title) => `Eliminare "${title}"?`,
@@ -1422,6 +1611,7 @@ var strings6 = {
   "clear-due": "Datum wissen",
   "badge.recurring": "Herhalend",
   "badge.habit": "Gewoonte",
+  "badge.pending": "In wachtrij",
   "priority": "Prioriteit",
   "subtask-created": "Subtaak aangemaakt",
   "task-deleted": "Taak verwijderd",
@@ -1530,6 +1720,9 @@ var templates6 = {
   "render-error": (msg) => `Weergavefout: ${msg}`,
   "filter-error": (msg) => `Filterfout: ${msg}`,
   "task-created": (title) => `Taak aangemaakt: ${title}`,
+  "task-queued": (title) => `Offline: "${title}" staat in de wachtrij en wordt aangemaakt zodra de verbinding terug is`,
+  "outbox-flushed": (n) => `${n} taak${n !== 1 ? "en" : ""} uit de wachtrij aangemaakt`,
+  "outbox-dropped": (title, msg) => `Taak uit de wachtrij verwijderd: ${title} (${msg})`,
   "create-failed": (msg) => `Aanmaken mislukt: ${msg}`,
   "update-failed": (msg) => `Bijwerken mislukt: ${msg}`,
   "delete-confirm": (title) => `"${title}" verwijderen?`,
@@ -1568,6 +1761,7 @@ var strings7 = {
   "clear-due": "Usu\u0144 dat\u0119",
   "badge.recurring": "Cykliczne",
   "badge.habit": "Nawyk",
+  "badge.pending": "W kolejce",
   "priority": "Priorytet",
   "subtask-created": "Podzadanie utworzone",
   "task-deleted": "Zadanie usuni\u0119te",
@@ -1676,6 +1870,9 @@ var templates7 = {
   "render-error": (msg) => `B\u0142\u0105d renderowania: ${msg}`,
   "filter-error": (msg) => `B\u0142\u0105d filtra: ${msg}`,
   "task-created": (title) => `Zadanie utworzone: ${title}`,
+  "task-queued": (title) => `Offline: \u201E${title}\u201D czeka w kolejce i zostanie utworzone po powrocie po\u0142\u0105czenia`,
+  "outbox-flushed": (n) => `Z kolejki utworzono: ${n}`,
+  "outbox-dropped": (title, msg) => `Odrzucono zadanie z kolejki: ${title} (${msg})`,
   "create-failed": (msg) => `Tworzenie nie powiod\u0142o si\u0119: ${msg}`,
   "update-failed": (msg) => `Aktualizacja nie powiod\u0142a si\u0119: ${msg}`,
   "delete-confirm": (title) => `Usun\u0105\u0107 "${title}"?`,
@@ -1714,6 +1911,7 @@ var strings8 = {
   "clear-due": "Remover data",
   "badge.recurring": "Recorrente",
   "badge.habit": "H\xE1bito",
+  "badge.pending": "Na fila",
   "priority": "Prioridade",
   "subtask-created": "Subtarefa criada",
   "task-deleted": "Tarefa exclu\xEDda",
@@ -1822,6 +2020,9 @@ var templates8 = {
   "render-error": (msg) => `Erro de renderiza\xE7\xE3o: ${msg}`,
   "filter-error": (msg) => `Erro de filtro: ${msg}`,
   "task-created": (title) => `Tarefa criada: ${title}`,
+  "task-queued": (title) => `Offline: "${title}" est\xE1 na fila, ser\xE1 criada quando a conex\xE3o voltar`,
+  "outbox-flushed": (n) => `${n} tarefa${n !== 1 ? "s" : ""} da fila criada${n !== 1 ? "s" : ""}`,
+  "outbox-dropped": (title, msg) => `Tarefa da fila descartada: ${title} (${msg})`,
   "create-failed": (msg) => `Falha ao criar: ${msg}`,
   "update-failed": (msg) => `Falha ao atualizar: ${msg}`,
   "delete-confirm": (title) => `Excluir "${title}"?`,
@@ -1860,6 +2061,7 @@ var strings9 = {
   "clear-due": "Tarihi kald\u0131r",
   "badge.recurring": "Yinelenen",
   "badge.habit": "Al\u0131\u015Fkanl\u0131k",
+  "badge.pending": "Kuyrukta",
   "priority": "\xD6ncelik",
   "subtask-created": "Alt g\xF6rev olu\u015Fturuldu",
   "task-deleted": "G\xF6rev silindi",
@@ -1968,6 +2170,9 @@ var templates9 = {
   "render-error": (msg) => `G\xF6r\xFCnt\xFCleme hatas\u0131: ${msg}`,
   "filter-error": (msg) => `Filtre hatas\u0131: ${msg}`,
   "task-created": (title) => `G\xF6rev olu\u015Fturuldu: ${title}`,
+  "task-queued": (title) => `\xC7evrimd\u0131\u015F\u0131: "${title}" kuyrukta, ba\u011Flant\u0131 geri geldi\u011Finde olu\u015Fturulacak`,
+  "outbox-flushed": (n) => `Kuyruktan ${n} g\xF6rev olu\u015Fturuldu`,
+  "outbox-dropped": (title, msg) => `Kuyruktaki g\xF6rev at\u0131ld\u0131: ${title} (${msg})`,
   "create-failed": (msg) => `Olu\u015Fturma ba\u015Far\u0131s\u0131z: ${msg}`,
   "update-failed": (msg) => `G\xFCncelleme ba\u015Far\u0131s\u0131z: ${msg}`,
   "delete-confirm": (title) => `"${title}" silinsin mi?`,
@@ -2006,6 +2211,7 @@ var strings10 = {
   "clear-due": "\u0423\u0431\u0440\u0430\u0442\u044C \u0434\u0430\u0442\u0443",
   "badge.recurring": "\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0449\u0430\u044F\u0441\u044F",
   "badge.habit": "\u041F\u0440\u0438\u0432\u044B\u0447\u043A\u0430",
+  "badge.pending": "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
   "priority": "\u041F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
   "subtask-created": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430",
   "task-deleted": "\u0417\u0430\u0434\u0430\u0447\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0430",
@@ -2123,6 +2329,9 @@ var templates10 = {
   "render-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F: ${msg}`,
   "filter-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u0444\u0438\u043B\u044C\u0442\u0440\u0430: ${msg}`,
   "task-created": (title) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430: ${title}`,
+  "task-queued": (title) => `\u041D\u0435\u0442 \u0441\u0435\u0442\u0438: \xAB${title}\xBB \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438, \u0437\u0430\u0434\u0430\u0447\u0430 \u0431\u0443\u0434\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u0430, \u043A\u043E\u0433\u0434\u0430 \u0441\u0432\u044F\u0437\u044C \u0432\u0435\u0440\u043D\u0451\u0442\u0441\u044F`,
+  "outbox-flushed": (n) => `\u0421\u043E\u0437\u0434\u0430\u043D\u043E \u0437\u0430\u0434\u0430\u0447 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438: ${n}`,
+  "outbox-dropped": (title, msg) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043E\u0442\u0431\u0440\u043E\u0448\u0435\u043D\u0430: ${title} (${msg})`,
   "create-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C: ${msg}`,
   "update-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C: ${msg}`,
   "delete-confirm": (title) => `\u0423\u0434\u0430\u043B\u0438\u0442\u044C \xAB${title}\xBB?`,
@@ -2161,6 +2370,7 @@ var strings11 = {
   "clear-due": "Elimin\u0103 data",
   "badge.recurring": "Recurent",
   "badge.habit": "Obicei",
+  "badge.pending": "\xCEn coad\u0103",
   "priority": "Prioritate",
   "subtask-created": "Subsarcin\u0103 creat\u0103",
   "task-deleted": "Sarcin\u0103 \u0219tears\u0103",
@@ -2275,6 +2485,9 @@ var templates11 = {
   "render-error": (msg) => `Eroare de afi\u0219are: ${msg}`,
   "filter-error": (msg) => `Eroare de filtru: ${msg}`,
   "task-created": (title) => `Sarcin\u0103 creat\u0103: ${title}`,
+  "task-queued": (title) => `Offline: \u201E${title}\u201D este \xEEn coad\u0103 \u0219i va fi creat\u0103 c\xE2nd revine conexiunea`,
+  "outbox-flushed": (n) => `${n} sarcini din coad\u0103 create`,
+  "outbox-dropped": (title, msg) => `Sarcin\u0103 din coad\u0103 abandonat\u0103: ${title} (${msg})`,
   "create-failed": (msg) => `Creare e\u0219uat\u0103: ${msg}`,
   "update-failed": (msg) => `Actualizare e\u0219uat\u0103: ${msg}`,
   "delete-confirm": (title) => `\u0218tergi "${title}"?`,
@@ -2313,6 +2526,7 @@ var strings12 = {
   "clear-due": "\u65E5\u4ED8\u3092\u524A\u9664",
   "badge.recurring": "\u7E70\u308A\u8FD4\u3057",
   "badge.habit": "\u7FD2\u6163",
+  "badge.pending": "\u30AD\u30E5\u30FC\u5F85\u3061",
   "priority": "\u512A\u5148\u5EA6",
   "subtask-created": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F",
   "task-deleted": "\u30BF\u30B9\u30AF\u3092\u524A\u9664\u3057\u307E\u3057\u305F",
@@ -2421,6 +2635,9 @@ var templates12 = {
   "render-error": (msg) => `\u8868\u793A\u30A8\u30E9\u30FC\uFF1A${msg}`,
   "filter-error": (msg) => `\u30D5\u30A3\u30EB\u30BF\u30FC\u30A8\u30E9\u30FC\uFF1A${msg}`,
   "task-created": (title) => `\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${title}`,
+  "task-queued": (title) => `\u30AA\u30D5\u30E9\u30A4\u30F3\uFF1A${title} \u306F\u30AD\u30E5\u30FC\u306B\u5165\u308A\u307E\u3057\u305F\u3002\u63A5\u7D9A\u304C\u623B\u308B\u3068\u4F5C\u6210\u3055\u308C\u307E\u3059`,
+  "outbox-flushed": (n) => `\u30AD\u30E5\u30FC\u306E ${n} \u4EF6\u306E\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F`,
+  "outbox-dropped": (title, msg) => `\u30AD\u30E5\u30FC\u306E\u30BF\u30B9\u30AF\u3092\u7834\u68C4\u3057\u307E\u3057\u305F\uFF1A${title} (${msg})`,
   "create-failed": (msg) => `\u4F5C\u6210\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "update-failed": (msg) => `\u66F4\u65B0\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "delete-confirm": (title) => `\u300C${title}\u300D\u3092\u524A\u9664\u3057\u307E\u3059\u304B\uFF1F`,
@@ -2459,6 +2676,7 @@ var strings13 = {
   "clear-due": "\u79FB\u9664\u65E5\u671F",
   "badge.recurring": "\u91CD\u8907",
   "badge.habit": "\u7FD2\u6163",
+  "badge.pending": "\u4F47\u5217\u4E2D",
   "priority": "\u512A\u5148\u9806\u5E8F",
   "subtask-created": "\u5DF2\u5EFA\u7ACB\u5B50\u4EFB\u52D9",
   "task-deleted": "\u5DF2\u522A\u9664\u4EFB\u52D9",
@@ -2567,6 +2785,9 @@ var templates13 = {
   "render-error": (msg) => `\u986F\u793A\u932F\u8AA4\uFF1A${msg}`,
   "filter-error": (msg) => `\u7BE9\u9078\u932F\u8AA4\uFF1A${msg}`,
   "task-created": (title) => `\u5DF2\u5EFA\u7ACB\u4EFB\u52D9\uFF1A${title}`,
+  "task-queued": (title) => `\u96E2\u7DDA\uFF1A\u5DF2\u5C07 ${title} \u52A0\u5165\u4F47\u5217\uFF0C\u9023\u7DDA\u6062\u5FA9\u5F8C\u6703\u5EFA\u7ACB`,
+  "outbox-flushed": (n) => `\u5DF2\u5EFA\u7ACB\u4F47\u5217\u4E2D\u7684 ${n} \u500B\u4EFB\u52D9`,
+  "outbox-dropped": (title, msg) => `\u5DF2\u6368\u68C4\u4F47\u5217\u4E2D\u7684\u4EFB\u52D9\uFF1A${title} (${msg})`,
   "create-failed": (msg) => `\u5EFA\u7ACB\u5931\u6557\uFF1A${msg}`,
   "update-failed": (msg) => `\u66F4\u65B0\u5931\u6557\uFF1A${msg}`,
   "delete-confirm": (title) => `\u522A\u9664\u300C${title}\u300D\uFF1F`,
@@ -3740,7 +3961,7 @@ var import_obsidian4 = require("obsidian");
 // src/notices.ts
 var import_obsidian3 = require("obsidian");
 function noticeForError(msg, fallback) {
-  if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET)|NetworkError|Failed to fetch|Load failed/i.test(msg)) {
+  if (isNetworkError(msg)) {
     new import_obsidian3.Notice(t("offline-create"));
   } else {
     new import_obsidian3.Notice(fallback);
@@ -4333,6 +4554,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       row.addClass("ot-task--has-subtasks");
     }
     if (task.completed_at) row.addClass("ot-task--done");
+    if (task.pending) row.addClass("ot-task--pending");
     if (task.due && !task.completed_at) {
       const today = todayStr();
       if (task.due.date < today) {
@@ -4343,7 +4565,8 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     }
     const prio = task.priority ?? 4;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
-    const canEdit = this.display().allowEdit;
+    const pending = task.pending === true;
+    const canEdit = this.display().allowEdit && !pending;
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
     const markCls = "ot-check" + (task.completed_at ? " ot-check--done" : "");
     if (canEdit) {
@@ -4367,9 +4590,15 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     const body = row.createDiv({ cls: "ot-task-body" });
     const titleRow = body.createDiv({ cls: "ot-title-row" });
     const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
-    titleEl.setAttribute("role", "button");
-    titleEl.setAttribute("tabindex", "0");
-    if (!canEdit) titleEl.addClass("ot-title--open");
+    if (!pending) {
+      titleEl.setAttribute("role", "button");
+      titleEl.setAttribute("tabindex", "0");
+    }
+    if (!canEdit && !pending) titleEl.addClass("ot-title--open");
+    if (pending) {
+      const badge = titleRow.createSpan({ cls: "ot-pending-badge", text: t("badge.pending") });
+      badge.setAttribute("title", t("badge.pending"));
+    }
     if (canEdit) {
       const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
       (0, import_obsidian5.setIcon)(addSubBtn, "plus");
@@ -4398,6 +4627,10 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       );
     };
     titleEl.addEventListener("click", (e) => {
+      if (pending) {
+        e.preventDefault();
+        return;
+      }
       if (!canEdit || e.ctrlKey || e.metaKey) {
         e.preventDefault();
         openTaskInApp();
@@ -4409,6 +4642,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     titleEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
+        if (pending) return;
         if (canEdit) this.editTaskTitle(task);
         else openTaskInApp();
       }
@@ -4654,13 +4888,13 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       if (!qa.title) return close();
       okBtn.setAttribute("disabled", "true");
       try {
-        await this.engine.pushCreateSubtask(parent.id, qa.title, {
+        const created = await this.engine.pushCreateSubtask(parent.id, qa.title, {
           projectId: qa.projectId ?? parent.project_id,
           // Inherit the parent's due date so the subtask stays visible in
           // date-filtered blocks (e.g. "due = today")
           due: qa.due ?? parent.due
         });
-        new import_obsidian5.Notice(tf("task-created")(qa.title));
+        new import_obsidian5.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         close();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -5366,6 +5600,18 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
       initialGeneration: this.settings.syncGeneration,
       deviceId: this.settings.deviceId,
       initialCache: this.settings.cache ?? null,
+      initialOutbox: this.settings.outbox ?? [],
+      onOutboxChange: (items) => {
+        if (!this.api.configured) return;
+        this.settings.outbox = items;
+        this.saveSettingsDebounced();
+      },
+      onOutboxError: (item, msg) => {
+        new import_obsidian8.Notice(tf("outbox-dropped")(item.payload.title, msg));
+      },
+      onOutboxSent: (count) => {
+        new import_obsidian8.Notice(tf("outbox-flushed")(count));
+      },
       onSyncStateChange: (state) => {
         this.settings.syncCursor = state.cursor;
         this.settings.syncGeneration = state.generation;
@@ -5412,6 +5658,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
     this.settings.syncGeneration = null;
     this.settings.deviceId = null;
     this.settings.cache = null;
+    this.settings.outbox = [];
     await this.saveSettings();
   }
   /**
@@ -5445,7 +5692,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new import_obsidian8.Notice(tf("task-created")(task.title));
+      new import_obsidian8.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
       return task;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -5460,6 +5707,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
       delete saved.pollIntervalDisconnected;
     }
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    this.settings.outbox = normalizeOutbox(this.settings.outbox);
   }
   /**
    * Debounced save for text inputs: onChange fires on every keystroke, and

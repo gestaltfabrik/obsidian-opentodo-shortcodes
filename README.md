@@ -328,6 +328,12 @@ The plugin uses the same sync protocol as the OpenTodo application, and every re
 
 Tasks created from Obsidian carry an `obsidian` origin with an `obsidian://` link that lets you find the source note from OpenTodo.
 
+### Offline: creations are queued
+
+When the server is unreachable, a task you create (block input, quick-add, subtask) is not lost: it is **queued** and shown in the blocks with a *Queued* badge. The queue is replayed by the next successful sync exchange (one poll interval after the connection comes back, or right away with **Refresh**). Every creation carries an `Idempotency-Key`, so a retry can never create a duplicate.
+
+A queued task stays read-only (no editing, completion or OpenTodo link) until it has been sent. A creation the server refuses for good is dropped with a notice; when the token itself is refused (401), the whole queue is kept until the token is fixed.
+
 ### Known limitation: no real-time updates
 
 Changes made in the OpenTodo app (or on another device) are **not pushed** to Obsidian: they appear at the next poll, i.e. up to *Refresh interval* seconds later. Changes made **inside** Obsidian are applied at once (the block redraws immediately); only the other direction waits for the next poll.
@@ -343,7 +349,7 @@ The plugin talks to **your OpenTodo server only** (plus one static badge image) 
 | `GET /healthz`, `GET /api/v1/me` | **Connect** (settings): test the credentials, show the server version |
 | `GET /api/v1/tasks`, `/api/v1/projects`, `/api/v1/labels`, `/api/v1/sections` | startup (initial load) |
 | `POST /api/v1/sync` | incremental sync: at startup, at every poll, and when you press Refresh |
-| `POST /api/v1/tasks` | creating a task or a subtask |
+| `POST /api/v1/tasks` | creating a task or a subtask, and replaying a queued creation (with an `Idempotency-Key` header) |
 | `PATCH /api/v1/tasks/{id}` | editing a task: inline title, editor modal, completion, reopen, context-menu edits |
 | `DELETE /api/v1/tasks/{id}` | deleting a task |
 | `https://img.shields.io/…` | the "Buy Me a Coffee" badge image on the settings page (static image, third party) |

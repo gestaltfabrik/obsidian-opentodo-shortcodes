@@ -10,6 +10,7 @@ import { QuickAddModal } from "./quickaddmodal";
 import { t, tf, setLocale } from "./i18n";
 import { noticeForError } from "./notices";
 import { resolveApiToken } from "./secrets";
+import { normalizeOutbox } from "./outbox";
 
 export default class OpenTodoShortcodesPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
@@ -146,6 +147,20 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       initialGeneration: this.settings.syncGeneration,
       deviceId: this.settings.deviceId,
       initialCache: this.settings.cache ?? null,
+      initialOutbox: this.settings.outbox ?? [],
+      onOutboxChange: (items) => {
+        // Same guard as the cache: a disconnected plugin must not write
+        // back an outbox captured before the credentials were cleared.
+        if (!this.api.configured) return;
+        this.settings.outbox = items;
+        this.saveSettingsDebounced();
+      },
+      onOutboxError: (item, msg) => {
+        new Notice(tf("outbox-dropped")(item.payload.title, msg));
+      },
+      onOutboxSent: (count) => {
+        new Notice(tf("outbox-flushed")(count));
+      },
       onSyncStateChange: (state) => {
         this.settings.syncCursor = state.cursor;
         this.settings.syncGeneration = state.generation;
@@ -205,6 +220,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     this.settings.syncGeneration = null;
     this.settings.deviceId = null;
     this.settings.cache = null;
+    this.settings.outbox = [];
     await this.saveSettings();
   }
 
@@ -246,7 +262,9 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new Notice(tf("task-created")(task.title));
+      // A queued task (offline) has no server id yet: say so instead of
+      // claiming it was created.
+      new Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
       return task;
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -266,6 +284,9 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       delete saved.pollIntervalDisconnected;
     }
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    // A corrupted outbox in data.json must not break startup: keep only the
+    // entries a replay can use (the engine normalizes again on its side).
+    this.settings.outbox = normalizeOutbox(this.settings.outbox);
   }
 
   /**

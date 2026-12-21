@@ -492,6 +492,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       row.addClass("ot-task--has-subtasks");
     }
     if (task.completed_at) row.addClass("ot-task--done");
+    if (task.pending) row.addClass("ot-task--pending");
 
     if (task.due && !task.completed_at) {
       const today = todayStr();
@@ -504,7 +505,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     const prio = task.priority ?? 4;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
-    const canEdit = this.display().allowEdit;
+    // A queued creation has no server id yet: no editing, completion, subtask
+    // or OpenTodo link until the outbox has sent it.
+    const pending = task.pending === true;
+    const canEdit = this.display().allowEdit && !pending;
 
     // Checkbox (round, colored by priority) — a static marker in read-only mode
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
@@ -538,11 +542,19 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // plus Ctrl/Cmd+click on the title still opens it.
     const titleRow = body.createDiv({ cls: "ot-title-row" });
     const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
-    titleEl.setAttribute("role", "button");
-    titleEl.setAttribute("tabindex", "0");
+    if (!pending) {
+      titleEl.setAttribute("role", "button");
+      titleEl.setAttribute("tabindex", "0");
+    }
     // Read-only mode: the title itself is the link to OpenTodo (there is no
-    // inline edit left to preserve on click).
-    if (!canEdit) titleEl.addClass("ot-title--open");
+    // inline edit left to preserve on click). A pending task has no link yet.
+    if (!canEdit && !pending) titleEl.addClass("ot-title--open");
+
+    // Queued creation: say it is waiting, whatever the display settings.
+    if (pending) {
+      const badge = titleRow.createSpan({ cls: "ot-pending-badge", text: t("badge.pending") });
+      badge.setAttribute("title", t("badge.pending"));
+    }
 
     // Subtask "+" shown on hover (same action as the context menu entry)
     if (canEdit) {
@@ -576,6 +588,11 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     };
 
     titleEl.addEventListener("click", (e) => {
+      if (pending) {
+        // Nothing to edit, and no server task to open yet.
+        e.preventDefault();
+        return;
+      }
       if (!canEdit || e.ctrlKey || e.metaKey) {
         // Ctrl/Cmd+click, or read-only mode: open in OpenTodo
         e.preventDefault();
@@ -588,6 +605,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     titleEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
+        if (pending) return;
         if (canEdit) this.editTaskTitle(task);
         else openTaskInApp();
       }
@@ -892,13 +910,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       if (!qa.title) return close();
       okBtn.setAttribute("disabled", "true");
       try {
-        await this.engine.pushCreateSubtask(parent.id, qa.title, {
+        const created = await this.engine.pushCreateSubtask(parent.id, qa.title, {
           projectId: qa.projectId ?? parent.project_id,
           // Inherit the parent's due date so the subtask stays visible in
           // date-filtered blocks (e.g. "due = today")
           due: qa.due ?? parent.due,
         });
-        new Notice(tf("task-created")(qa.title));
+        new Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         close();
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);

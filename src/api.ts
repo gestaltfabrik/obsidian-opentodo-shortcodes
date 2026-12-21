@@ -1,6 +1,17 @@
 import { requestUrl, RequestUrlParam } from "obsidian";
 import type { Task, Project, Label, Section, SyncRequest, SyncResponse } from "./types";
 
+/** A server answer with an HTTP error status (message kept for the notices). */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 export class OpenTodoAPI {
   constructor(
     private serverUrl: string,
@@ -40,7 +51,7 @@ export class OpenTodoAPI {
     if (resp.status >= 400) {
       const body = resp.json as { error?: { message?: string } } | null;
       const msg = body?.error?.message ?? resp.text ?? `HTTP ${resp.status}`;
-      throw new Error(`OpenTodo API ${resp.status}: ${msg}`);
+      throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`);
     }
     return resp.json as T;
   }
@@ -80,10 +91,17 @@ export class OpenTodoAPI {
     return resp.sections;
   }
 
-  async createTask(task: Partial<Task> & { title: string }): Promise<Task> {
+  /**
+   * `idempotencyKey` is sent as Idempotency-Key: the server derives the new
+   * task id from it, so retrying the same creation (offline outbox replay,
+   * lost response) cannot create a duplicate. Same key with a different body
+   * answers 409 idempotency_conflict.
+   */
+  async createTask(task: Partial<Task> & { title: string }, idempotencyKey?: string): Promise<Task> {
     return this.request<Task>("/api/v1/tasks", {
       method: "POST",
       body: JSON.stringify(task),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
   }
 
