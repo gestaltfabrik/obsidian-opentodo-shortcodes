@@ -16,6 +16,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   api!: OpenTodoAPI;
   sync!: SyncEngine;
   private started = false;
+  private renderers = new Set<ShortcodeRenderer>();
 
   async onload() {
     await this.loadSettings();
@@ -41,6 +42,9 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         }),
       );
       ctx.addChild(renderer);
+      // Track live blocks so a rebuilt SyncEngine can be handed to them.
+      this.renderers.add(renderer);
+      renderer.register(() => this.renderers.delete(renderer));
     });
 
     this.addSettingTab(new OpenTodoSettingsTab(this.app, this));
@@ -174,6 +178,9 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     this.started = false;
     this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
     this.sync = this.createSyncEngine();
+    // Blocks rendered before the rebuild are still subscribed to the old
+    // engine: hand them the new one (they re-render).
+    for (const renderer of this.renderers) renderer.setEngine(this.sync);
     if (this.api.configured) {
       await this.startSync();
     }
@@ -182,6 +189,14 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   async disconnect() {
     this.sync.stop();
     this.started = false;
+    // Credentials first: saveSettings() flushes a pending cache snapshot and
+    // skips it only once the API is no longer configured — otherwise the
+    // cache we are about to delete would be written back.
+    this.api.updateCredentials("", "");
+    if (this.cacheSaveTimer) {
+      window.clearTimeout(this.cacheSaveTimer);
+      this.cacheSaveTimer = null;
+    }
     this.settings.serverUrl = "";
     this.settings.apiToken = "";
     this.settings.connectedUser = null;
@@ -191,7 +206,6 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     this.settings.deviceId = null;
     this.settings.cache = null;
     await this.saveSettings();
-    this.api.updateCredentials("", "");
   }
 
   /**

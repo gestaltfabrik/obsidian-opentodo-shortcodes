@@ -148,7 +148,9 @@ export class TaskEditorModal extends Modal {
       });
       prioBtns.push(btn);
     }
-    prioBtns[priority - 1].addClass("is-on");
+    // Out-of-range priority (server-side change): no button to highlight,
+    // and the value is left untouched in the draft (no spurious PATCH).
+    prioBtns[priority - 1]?.addClass("is-on");
 
     // ── Project (archived ones stay selectable: the task may live in one) ──
     const projSelect = this.field(el, "editor.project").createEl("select", {

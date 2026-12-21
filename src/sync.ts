@@ -475,15 +475,19 @@ export class SyncEngine implements SyncStore {
   }
 
   private schedulePoll() {
+    // stop() clears the timer, but an in-flight exchange still calls back
+    // here — without this guard a disconnected engine would keep polling.
+    if (this.stopped) return;
     if (this.pollTimer) window.clearTimeout(this.pollTimer);
     this.pollTimer = window.setTimeout(() => {
       void this.doSyncExchange().then(() => this.schedulePoll());
     }, this.pollIntervalMs);
   }
 
-  /** Polling rate changed in the settings — the next scheduled poll uses it. */
+  /** Polling rate changed in the settings — reschedule the pending poll. */
   setPollInterval(ms: number) {
     this.pollIntervalMs = Math.max(1000, ms);
+    if (!this.stopped && this.pollTimer) this.schedulePoll();
   }
 
   /** Display settings changed: redraw the blocks without syncing. */

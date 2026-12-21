@@ -118,10 +118,26 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   }
 
   onload() {
+    this.subscribe();
     this.render();
+  }
+
+  private subscribe() {
     const cb = () => this.render();
     this.engine.addListener(cb);
     this.unsubscribe = () => this.engine.removeListener(cb);
+  }
+
+  /**
+   * The plugin rebuilds its SyncEngine on connect/disconnect — follow the
+   * new instance so the block keeps receiving updates and redraws.
+   */
+  setEngine(engine: SyncEngine) {
+    if (engine === this.engine) return;
+    this.unsubscribe?.();
+    this.engine = engine;
+    this.subscribe();
+    this.render();
   }
 
   onunload() {

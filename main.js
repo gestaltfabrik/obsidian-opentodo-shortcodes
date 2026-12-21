@@ -517,14 +517,16 @@ var SyncEngine = class {
     }, 200);
   }
   schedulePoll() {
+    if (this.stopped) return;
     if (this.pollTimer) window.clearTimeout(this.pollTimer);
     this.pollTimer = window.setTimeout(() => {
       void this.doSyncExchange().then(() => this.schedulePoll());
     }, this.pollIntervalMs);
   }
-  /** Polling rate changed in the settings — the next scheduled poll uses it. */
+  /** Polling rate changed in the settings — reschedule the pending poll. */
   setPollInterval(ms) {
     this.pollIntervalMs = Math.max(1e3, ms);
+    if (!this.stopped && this.pollTimer) this.schedulePoll();
   }
   /** Display settings changed: redraw the blocks without syncing. */
   refreshViews() {
@@ -3970,7 +3972,7 @@ var TaskEditorModal = class extends import_obsidian4.Modal {
       });
       prioBtns.push(btn);
     }
-    prioBtns[priority - 1].addClass("is-on");
+    prioBtns[priority - 1]?.addClass("is-on");
     const projSelect = this.field(el, "editor.project").createEl("select", {
       cls: "opentodo-editor-select"
     });
@@ -4160,10 +4162,24 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
    * and before each full re-render via `cleanupTransient()`. */
   onunloadCleanup = [];
   onload() {
+    this.subscribe();
     this.render();
+  }
+  subscribe() {
     const cb = () => this.render();
     this.engine.addListener(cb);
     this.unsubscribe = () => this.engine.removeListener(cb);
+  }
+  /**
+   * The plugin rebuilds its SyncEngine on connect/disconnect — follow the
+   * new instance so the block keeps receiving updates and redraws.
+   */
+  setEngine(engine) {
+    if (engine === this.engine) return;
+    this.unsubscribe?.();
+    this.engine = engine;
+    this.subscribe();
+    this.render();
   }
   onunload() {
     this.unsubscribe?.();
@@ -5384,6 +5400,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
   api;
   sync;
   started = false;
+  renderers = /* @__PURE__ */ new Set();
   async onload() {
     await this.loadSettings();
     setLocale();
@@ -5406,6 +5423,8 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
         })
       );
       ctx.addChild(renderer);
+      this.renderers.add(renderer);
+      renderer.register(() => this.renderers.delete(renderer));
     });
     this.addSettingTab(new OpenTodoSettingsTab(this.app, this));
     this.addCommand({
@@ -5517,6 +5536,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
     this.started = false;
     this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
     this.sync = this.createSyncEngine();
+    for (const renderer of this.renderers) renderer.setEngine(this.sync);
     if (this.api.configured) {
       await this.startSync();
     }
@@ -5524,6 +5544,11 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
   async disconnect() {
     this.sync.stop();
     this.started = false;
+    this.api.updateCredentials("", "");
+    if (this.cacheSaveTimer) {
+      window.clearTimeout(this.cacheSaveTimer);
+      this.cacheSaveTimer = null;
+    }
     this.settings.serverUrl = "";
     this.settings.apiToken = "";
     this.settings.connectedUser = null;
@@ -5533,7 +5558,6 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
     this.settings.deviceId = null;
     this.settings.cache = null;
     await this.saveSettings();
-    this.api.updateCredentials("", "");
   }
   /**
    * API token value. The setting holds a keychain secret *name* (Obsidian's
