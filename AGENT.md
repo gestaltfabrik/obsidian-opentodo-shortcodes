@@ -7,15 +7,6 @@ Plugin Obsidian **OpenTodo Shortcodes** (TypeScript, build esbuild → `main.js`
 - **Toute modification du code source (`src/`) doit être suivie d'un rebuild** (`npm run build` ou script équivalent) pour que `main.js` soit à jour et testable dans Obsidian.
 - Lancer les tests (`vitest`) quand cela s'applique avant de considérer le travail terminé.
 
-## Guidelines Karpathy — `skills/karpathy-guidelines/`
-
-Le dossier `skills/` est **gitignoré**. Le texte intégral est dans `skills/karpathy-guidelines/SKILL.md` (source : `multica-ai/andrej-karpathy-skills` sur GitHub) ; ces règles s'appliquent **pour tout ce qu'on fait** dans ce projet. Synthèse :
-
-1. **Réfléchir avant de coder** — ne pas supposer ; expliciter ses hypothèses, demander en cas de doute ; si plusieurs interprétations existent, les présenter au lieu d'en choisir une en silence ; signaler s'il existe une approche plus simple.
-2. **Simplicité d'abord** — le minimum de code qui résout le problème ; rien de spéculatif (pas de fonctionnalités au-delà de la demande, pas d'abstractions à usage unique, pas de configurabilité non demandée).
-3. **Changements chirurgicaux** — ne toucher que ce qui est nécessaire ; ne pas « améliorer » le code adjacent ; suivre le style existant ; ne nettoyer que ses propres orphelins.
-4. **Exécution pilotée par objectif** — définir des critères de succès vérifiables (tests qui reproduisent le bug, etc.) et boucler jusqu'à vérification.
-
 ## Journal des modifications — `logs/`
 
 Le dossier `logs/` est **gitignoré** (non versionné). Il contient la mémoire de travail de la session.
