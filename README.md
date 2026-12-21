@@ -358,7 +358,7 @@ The plugin talks to **your OpenTodo server only** and sends nothing anywhere els
 | `PATCH /api/v1/tasks/{id}` | editing a task: inline title, editor modal, completion, reopen, context-menu edits |
 | `DELETE /api/v1/tasks/{id}` | deleting a task |
 
-Every request to your server carries your API token in an `Authorization: Bearer …` header and goes to the server address you configured. No telemetry, no analytics, no other endpoint, no third-party image: the settings page's "Buy Me a Coffee" button is a plain link.
+Every request to your server carries your API token in an `Authorization: Bearer …` header and goes to the server address you configured. No telemetry, no analytics, no other endpoint, no third-party images or other assets.
 
 ## Troubleshooting
 
