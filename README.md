@@ -28,6 +28,7 @@ Typical use cases:
 - [Template integration](#template-integration)
 - [Synchronization](#synchronization)
 - [Network requests](#network-requests)
+- [Troubleshooting](#troubleshooting)
 - [Contributing](#contributing)
 - [Support the project](#support-the-project)
 - [License](#license)
@@ -103,7 +104,7 @@ The block displays:
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit. **Click a task title to edit it inline** (Enter saves, Escape cancels); the `+` that appears on hover adds a subtask; the small link icon (or Ctrl/Cmd+click) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
+Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it was created offline (*Queued*). **Click a task title to edit it inline** (Enter saves, Escape cancels); the `+` that appears on hover adds a subtask; the small link icon (or Ctrl/Cmd+click) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
@@ -330,7 +331,11 @@ Tasks created from Obsidian carry an `obsidian` origin with an `obsidian://` lin
 
 ### Offline: creations are queued
 
-When the server is unreachable, a task you create (block input, quick-add, subtask) is not lost: it is **queued** and shown in the blocks with a *Queued* badge. The queue is replayed by the next successful sync exchange (one poll interval after the connection comes back, or right away with **Refresh**). Every creation carries an `Idempotency-Key`, so a retry can never create a duplicate.
+When the server is unreachable, a task you create (block input, quick-add, subtask) is not lost: it is **queued** and shown in the blocks with a *Queued* badge. The queue is replayed by the next successful sync exchange (one poll interval after the connection comes back, or right away with **Refresh**). If Obsidian started while offline, polling has not started yet: the queue is replayed at the next note switch or with **Refresh**. Every creation carries an `Idempotency-Key`, so a retry can never create a duplicate.
+
+The queue is stored in the plugin data, so it survives a restart of Obsidian. It is cleared when you disconnect from the server.
+
+Only creations are queued: while offline, edits, completion, rescheduling and deletion still fail with an "offline" notice, so nothing is silently lost.
 
 A queued task stays read-only (no editing, completion or OpenTodo link) until it has been sent. A creation the server refuses for good is dropped with a notice; when the token itself is refused (401), the whole queue is kept until the token is fixed.
 
@@ -355,6 +360,13 @@ The plugin talks to **your OpenTodo server only** (plus one static badge image) 
 | `https://img.shields.io/…` | the "Buy Me a Coffee" badge image on the settings page (static image, third party) |
 
 Every request to your server carries your API token in an `Authorization: Bearer …` header and goes to the server address you configured. No telemetry, no analytics, no other endpoint.
+
+## Troubleshooting
+
+- **"OpenTodo API 401" / invalid token**: check the token in OpenTodo (Settings → Integrations → API tokens) and paste it again in the plugin settings; it is stored in Obsidian's secret storage, not in the vault.
+- **A block shows "No tasks match this filter"**: check the filter syntax (a parse error is shown in the block), then press **Refresh**.
+- **A task stays on *Queued***: the server has not answered yet. Switch notes or press **Refresh** (see [Offline: creations are queued](#offline-creations-are-queued)); if the token is refused, the queue waits until it is fixed.
+- **Changes made in the OpenTodo app do not appear**: that is the polling, up to *Refresh interval* seconds (see [Known limitation](#known-limitation-no-real-time-updates)).
 
 ## Contributing
 
