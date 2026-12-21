@@ -1,0 +1,93 @@
+name: Bug report
+description: Something in the plugin does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        **Please do not paste your API token** (nor the address of a private server) in this report.
+
+        Note: changes made in the OpenTodo app appear in Obsidian at the next poll (30 seconds by default) — that is expected, not a bug. See the *Synchronization* section of the [README](https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes#synchronization).
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you expected, and what you got instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add a block with `due = today`
+        2. Click on...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: block
+    attributes:
+      label: The block (or command) involved
+      description: The full `opentodo` code block content, options included.
+      render: markdown
+      placeholder: |
+        ```opentodo
+        due = today
+        sort: due
+        ```
+    validations:
+      required: false
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Settings → Community plugins → OpenTodo Shortcodes (also shown in the settings page).
+      placeholder: "0.6.2"
+    validations:
+      required: true
+
+  - type: input
+    id: obsidian-version
+    attributes:
+      label: Obsidian version
+      placeholder: "1.13.2"
+    validations:
+      required: true
+
+  - type: input
+    id: server-version
+    attributes:
+      label: OpenTodo server version
+      description: Shown in the plugin settings page once connected.
+      placeholder: "1.25.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Desktop (Windows)
+        - Desktop (macOS)
+        - Desktop (Linux)
+        - Mobile (iOS)
+        - Mobile (Android)
+    validations:
+      required: true
+
+  - type: textarea
+    id: console
+    attributes:
+      label: Console output
+      description: Open the developer console (Ctrl/Cmd+Shift+I) and paste any `[opentodo-shortcodes]` line.
+      render: text
+    validations:
+      required: false

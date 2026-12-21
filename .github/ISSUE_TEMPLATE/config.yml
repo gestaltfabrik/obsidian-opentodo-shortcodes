@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: OpenTodo itself (server, mobile app, API)
+    url: https://github.com/OpenTodoApp/OpenTodo/issues
+    about: A sync, API, notification or mobile app problem is on the OpenTodo side, not in the plugin.
+  - name: Support the project
+    url: https://buymeacoffee.com/gstltfbrk
+    about: The plugin is free and MIT-licensed — a coffee is the only tip jar.

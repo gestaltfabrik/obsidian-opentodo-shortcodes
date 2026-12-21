@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest an idea or an improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before opening a request, a quick look at the [README](https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes#readme) (filter syntax, block options, French syntax) and at the existing issues may answer it already.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The need, or the frustration, behind the request — knowing the use case helps a lot.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like the plugin to do?
+      description: Rough sketch of the syntax, the option or the button you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered
+    validations:
+      required: false
+
+  - type: input
+    id: server-version
+    attributes:
+      label: OpenTodo server version (optional)
+      description: Some ideas depend on the server supporting them.
+      placeholder: "1.25.1"
+    validations:
+      required: false
