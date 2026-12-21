@@ -34,6 +34,7 @@ export class SyncEngine implements SyncStore {
   private sseAbort: AbortController | null = null;
   private pollTimer: number | null = null;
   private sseConnected = false;
+  private sseWarned = false;
 
   /** True while the SSE stream is up (real-time updates; otherwise polling). */
   get realtimeConnected(): boolean {
@@ -45,6 +46,18 @@ export class SyncEngine implements SyncStore {
     if (this.sseConnected === connected) return;
     this.sseConnected = connected;
     this.notifyListeners();
+  }
+
+  /**
+   * Warn once: the stream is a cross-origin fetch (requestUrl buffers the
+   * whole response, so it cannot stream) and OpenTodo servers answer no CORS
+   * preflight — a permanent failure would otherwise be retried in silent
+   * exponential backoff.
+   */
+  private warnSSEUnavailable(reason: unknown) {
+    if (this.sseWarned) return;
+    this.sseWarned = true;
+    console.warn("[opentodo-shortcodes] SSE stream unavailable, polling instead:", reason);
   }
   private retryDelay = 1000;
   private maxRetryDelay = 30_000;
@@ -393,6 +406,7 @@ export class SyncEngine implements SyncStore {
       });
 
       if (!resp.ok || !resp.body) {
+        this.warnSSEUnavailable(`HTTP ${resp.status}`);
         this.setSSEConnected(false);
         this.scheduleSSERetry();
         return;
@@ -424,8 +438,9 @@ export class SyncEngine implements SyncStore {
         this.setSSEConnected(false);
         this.scheduleSSERetry();
       }
-    } catch {
+    } catch (e: unknown) {
       if (signal.aborted) return;
+      this.warnSSEUnavailable(e);
       this.setSSEConnected(false);
       this.scheduleSSERetry();
     }

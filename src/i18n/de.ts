@@ -15,7 +15,6 @@ export const strings: typeof frStrings = {
   "due-next-week": "In einer Woche",
   "clear-due": "Fälligkeitsdatum entfernen",
   "sync-live": "Echtzeit-Synchronisierung (SSE)",
-  "sync-polling": "Ersatzmodus — Polling",
   "badge.recurring": "Wiederkehrend",
   "badge.habit": "Gewohnheit",
   "priority": "Priorität",

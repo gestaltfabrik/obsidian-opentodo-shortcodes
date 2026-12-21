@@ -75,7 +75,7 @@ While typing a `#project` or `@label` token in the task input fields (block inpu
 
 The block displays:
 
-- a task counter (open / done) and a sync indicator — green when the real-time stream (SSE) is up, orange when the plugin fell back to polling;
+- a task counter (open / done), and a green dot when the real-time stream (SSE) is connected (see [Synchronization](#synchronization));
 - an input field to create a task;
 - the list of tasks matching the filter.
 
@@ -286,7 +286,9 @@ The plugin uses the same sync protocol as the OpenTodo application:
 
 - **SSE (Server-Sent Events)** for real-time updates;
 - **Incremental sync exchange** by cursor to catch up on missed changes;
-- **Fallback polling**: every 30 seconds if SSE is disconnected, every 5 minutes otherwise.
+- **Polling**: every 30 seconds, or every 5 minutes while the SSE stream is up.
+
+The SSE stream is a cross-origin `fetch` (Obsidian's `requestUrl` buffers the whole response and cannot stream), and OpenTodo servers answer no CORS preflight, so the stream usually stays down and the plugin falls back to polling — everything keeps working, only instant push updates are missing. The green dot in the block header appears when the stream is up.
 
 Tasks created from Obsidian carry an `obsidian` origin with an `obsidian://` link that lets you find the source note from OpenTodo.
 

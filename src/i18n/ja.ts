@@ -15,7 +15,6 @@ export const strings: typeof frStrings = {
   "due-next-week": "1週間後",
   "clear-due": "日付を削除",
   "sync-live": "リアルタイム同期（SSE）",
-  "sync-polling": "予備モード — ポーリング",
   "badge.recurring": "繰り返し",
   "badge.habit": "習慣",
   "priority": "優先度",

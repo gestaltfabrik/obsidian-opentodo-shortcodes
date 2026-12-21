@@ -75,7 +75,7 @@ Pendant la saisie d'un token `#projet` ou `@étiquette` dans les champs de saisi
 
 Le bloc affiche :
 
-- un compteur de tâches (ouvertes / terminées) et une pastille d'état de synchronisation — verte quand le flux temps réel (SSE) est actif, orange quand le plugin est retombé sur le polling ;
+- un compteur de tâches (ouvertes / terminées) et, quand le flux temps réel (SSE) est connecté, un point vert (voir [Synchronisation](#synchronisation)) ;
 - un champ de saisie pour créer une tâche ;
 - la liste des tâches correspondant au filtre.
 
@@ -287,7 +287,9 @@ Le plugin utilise le même protocole de synchronisation que l'application OpenTo
 
 - **SSE (Server-Sent Events)** pour les mises à jour en temps réel ;
 - **Sync exchange** incrémental par curseur pour rattraper les changements manqués ;
-- **Polling** de secours : toutes les 30 secondes si le SSE est déconnecté, toutes les 5 minutes sinon.
+- **Polling** : toutes les 30 secondes, ou toutes les 5 minutes tant que le flux SSE est actif.
+
+Le flux SSE est un `fetch` cross-origin (`requestUrl` d'Obsidian bufferise toute la réponse et ne sait pas streamer) et les serveurs OpenTodo ne répondent pas au préflight CORS : le flux reste donc généralement inactif et le plugin retombe sur le polling — tout continue de fonctionner, seules les mises à jour poussées instantanément manquent. Le point vert dans l'en-tête du bloc apparaît quand le flux est actif.
 
 Les tâches créées depuis Obsidian portent une origine `obsidian` avec un lien `obsidian://` qui permet de retrouver la note source depuis OpenTodo.
 

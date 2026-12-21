@@ -15,7 +15,6 @@ export const strings: typeof frStrings = {
   "due-next-week": "Bir hafta sonra",
   "clear-due": "Tarihi kaldır",
   "sync-live": "Gerçek zamanlı senkronizasyon (SSE)",
-  "sync-polling": "Yedek mod — yoklama",
   "badge.recurring": "Yinelenen",
   "badge.habit": "Alışkanlık",
   "priority": "Öncelik",

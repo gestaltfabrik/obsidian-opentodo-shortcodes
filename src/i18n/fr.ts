@@ -13,7 +13,6 @@ export const strings = {
   "due-next-week": "Dans une semaine",
   "clear-due": "Retirer la date",
   "sync-live": "Synchronisation en temps réel (SSE)",
-  "sync-polling": "Mode secours — actualisation par polling",
   "badge.recurring": "Récurrent",
   "badge.habit": "Habitude",
   "priority": "Priorité",

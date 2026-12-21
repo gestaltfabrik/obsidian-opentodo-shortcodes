@@ -197,15 +197,17 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         .finally(() => this.render());
     });
 
-    // Sync indicator: real-time (SSE) or fallback polling. The engine
-    // notifies listeners when the state flips, which re-renders this block.
-    const live = this.engine.realtimeConnected;
-    const syncLabel = live ? t("sync-live") : t("sync-polling");
-    const syncDot = header.createSpan({
-      cls: live ? "ot-sync-dot" : "ot-sync-dot ot-sync-dot--offline",
-    });
-    syncDot.setAttribute("aria-label", syncLabel);
-    syncDot.setAttribute("title", syncLabel);
+    // Sync indicator: shown only while the real-time (SSE) stream is up. The
+    // stream needs fetch() (requestUrl buffers the whole response) and is
+    // therefore subject to CORS, which OpenTodo servers do not answer — so
+    // polling is the usual mode and gets no indicator. The engine notifies
+    // listeners when the state flips, which re-renders this block.
+    if (this.engine.realtimeConnected) {
+      const syncLabel = t("sync-live");
+      const syncDot = header.createSpan({ cls: "ot-sync-dot" });
+      syncDot.setAttribute("aria-label", syncLabel);
+      syncDot.setAttribute("title", syncLabel);
+    }
 
     // New task input (hidden by the `noinput` option)
     if (!this.noinput) {

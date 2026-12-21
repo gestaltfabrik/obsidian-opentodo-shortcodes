@@ -147,6 +147,7 @@ var SyncEngine = class {
   sseAbort = null;
   pollTimer = null;
   sseConnected = false;
+  sseWarned = false;
   /** True while the SSE stream is up (real-time updates; otherwise polling). */
   get realtimeConnected() {
     return this.sseConnected;
@@ -156,6 +157,17 @@ var SyncEngine = class {
     if (this.sseConnected === connected) return;
     this.sseConnected = connected;
     this.notifyListeners();
+  }
+  /**
+   * Warn once: the stream is a cross-origin fetch (requestUrl buffers the
+   * whole response, so it cannot stream) and OpenTodo servers answer no CORS
+   * preflight — a permanent failure would otherwise be retried in silent
+   * exponential backoff.
+   */
+  warnSSEUnavailable(reason) {
+    if (this.sseWarned) return;
+    this.sseWarned = true;
+    console.warn("[opentodo-shortcodes] SSE stream unavailable, polling instead:", reason);
   }
   retryDelay = 1e3;
   maxRetryDelay = 3e4;
@@ -444,6 +456,7 @@ var SyncEngine = class {
         signal
       });
       if (!resp.ok || !resp.body) {
+        this.warnSSEUnavailable(`HTTP ${resp.status}`);
         this.setSSEConnected(false);
         this.scheduleSSERetry();
         return;
@@ -469,8 +482,9 @@ var SyncEngine = class {
         this.setSSEConnected(false);
         this.scheduleSSERetry();
       }
-    } catch {
+    } catch (e) {
       if (signal.aborted) return;
+      this.warnSSEUnavailable(e);
       this.setSSEConnected(false);
       this.scheduleSSERetry();
     }
@@ -787,7 +801,6 @@ var strings = {
   "due-next-week": "Dans une semaine",
   "clear-due": "Retirer la date",
   "sync-live": "Synchronisation en temps r\xE9el (SSE)",
-  "sync-polling": "Mode secours \u2014 actualisation par polling",
   "badge.recurring": "R\xE9current",
   "badge.habit": "Habitude",
   "priority": "Priorit\xE9",
@@ -927,7 +940,6 @@ var strings2 = {
   "due-next-week": "In one week",
   "clear-due": "Clear due date",
   "sync-live": "Real-time sync (SSE)",
-  "sync-polling": "Fallback mode \u2014 polling",
   "badge.recurring": "Recurring",
   "badge.habit": "Habit",
   "priority": "Priority",
@@ -1066,7 +1078,6 @@ var strings3 = {
   "due-next-week": "In einer Woche",
   "clear-due": "F\xE4lligkeitsdatum entfernen",
   "sync-live": "Echtzeit-Synchronisierung (SSE)",
-  "sync-polling": "Ersatzmodus \u2014 Polling",
   "badge.recurring": "Wiederkehrend",
   "badge.habit": "Gewohnheit",
   "priority": "Priorit\xE4t",
@@ -1205,7 +1216,6 @@ var strings4 = {
   "due-next-week": "En una semana",
   "clear-due": "Quitar fecha",
   "sync-live": "Sincronizaci\xF3n en tiempo real (SSE)",
-  "sync-polling": "Modo alternativo \u2014 polling",
   "badge.recurring": "Recurrente",
   "badge.habit": "H\xE1bito",
   "priority": "Prioridad",
@@ -1344,7 +1354,6 @@ var strings5 = {
   "due-next-week": "Tra una settimana",
   "clear-due": "Rimuovi data",
   "sync-live": "Sincronizzazione in tempo reale (SSE)",
-  "sync-polling": "Modalit\xE0 alternativa \u2014 polling",
   "badge.recurring": "Ricorrente",
   "badge.habit": "Abitudine",
   "priority": "Priorit\xE0",
@@ -1483,7 +1492,6 @@ var strings6 = {
   "due-next-week": "Over een week",
   "clear-due": "Datum wissen",
   "sync-live": "Realtime synchronisatie (SSE)",
-  "sync-polling": "Terugvalmodus \u2014 polling",
   "badge.recurring": "Herhalend",
   "badge.habit": "Gewoonte",
   "priority": "Prioriteit",
@@ -1622,7 +1630,6 @@ var strings7 = {
   "due-next-week": "Za tydzie\u0144",
   "clear-due": "Usu\u0144 dat\u0119",
   "sync-live": "Synchronizacja w czasie rzeczywistym (SSE)",
-  "sync-polling": "Tryb zapasowy \u2014 odpytywanie",
   "badge.recurring": "Cykliczne",
   "badge.habit": "Nawyk",
   "priority": "Priorytet",
@@ -1761,7 +1768,6 @@ var strings8 = {
   "due-next-week": "Em uma semana",
   "clear-due": "Remover data",
   "sync-live": "Sincroniza\xE7\xE3o em tempo real (SSE)",
-  "sync-polling": "Modo alternativo \u2014 polling",
   "badge.recurring": "Recorrente",
   "badge.habit": "H\xE1bito",
   "priority": "Prioridade",
@@ -1900,7 +1906,6 @@ var strings9 = {
   "due-next-week": "Bir hafta sonra",
   "clear-due": "Tarihi kald\u0131r",
   "sync-live": "Ger\xE7ek zamanl\u0131 senkronizasyon (SSE)",
-  "sync-polling": "Yedek mod \u2014 yoklama",
   "badge.recurring": "Yinelenen",
   "badge.habit": "Al\u0131\u015Fkanl\u0131k",
   "priority": "\xD6ncelik",
@@ -2039,7 +2044,6 @@ var strings10 = {
   "due-next-week": "\u0427\u0435\u0440\u0435\u0437 \u043D\u0435\u0434\u0435\u043B\u044E",
   "clear-due": "\u0423\u0431\u0440\u0430\u0442\u044C \u0434\u0430\u0442\u0443",
   "sync-live": "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u0432 \u0440\u0435\u0430\u043B\u044C\u043D\u043E\u043C \u0432\u0440\u0435\u043C\u0435\u043D\u0438 (SSE)",
-  "sync-polling": "\u0420\u0435\u0437\u0435\u0440\u0432\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C \u2014 \u043E\u043F\u0440\u043E\u0441",
   "badge.recurring": "\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0449\u0430\u044F\u0441\u044F",
   "badge.habit": "\u041F\u0440\u0438\u0432\u044B\u0447\u043A\u0430",
   "priority": "\u041F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
@@ -2187,7 +2191,6 @@ var strings11 = {
   "due-next-week": "\xCEntr-o s\u0103pt\u0103m\xE2n\u0103",
   "clear-due": "Elimin\u0103 data",
   "sync-live": "Sincronizare \xEEn timp real (SSE)",
-  "sync-polling": "Mod alternativ \u2014 polling",
   "badge.recurring": "Recurent",
   "badge.habit": "Obicei",
   "priority": "Prioritate",
@@ -2332,7 +2335,6 @@ var strings12 = {
   "due-next-week": "1\u9031\u9593\u5F8C",
   "clear-due": "\u65E5\u4ED8\u3092\u524A\u9664",
   "sync-live": "\u30EA\u30A2\u30EB\u30BF\u30A4\u30E0\u540C\u671F\uFF08SSE\uFF09",
-  "sync-polling": "\u4E88\u5099\u30E2\u30FC\u30C9 \u2014 \u30DD\u30FC\u30EA\u30F3\u30B0",
   "badge.recurring": "\u7E70\u308A\u8FD4\u3057",
   "badge.habit": "\u7FD2\u6163",
   "priority": "\u512A\u5148\u5EA6",
@@ -2471,7 +2473,6 @@ var strings13 = {
   "due-next-week": "\u4E00\u9031\u5F8C",
   "clear-due": "\u79FB\u9664\u65E5\u671F",
   "sync-live": "\u5373\u6642\u540C\u6B65\uFF08SSE\uFF09",
-  "sync-polling": "\u5099\u63F4\u6A21\u5F0F \u2014 \u8F2A\u8A62",
   "badge.recurring": "\u91CD\u8907",
   "badge.habit": "\u7FD2\u6163",
   "priority": "\u512A\u5148\u9806\u5E8F",
@@ -4095,13 +4096,12 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       this.engine.refresh().catch(() => {
       }).finally(() => this.render());
     });
-    const live = this.engine.realtimeConnected;
-    const syncLabel = live ? t("sync-live") : t("sync-polling");
-    const syncDot = header.createSpan({
-      cls: live ? "ot-sync-dot" : "ot-sync-dot ot-sync-dot--offline"
-    });
-    syncDot.setAttribute("aria-label", syncLabel);
-    syncDot.setAttribute("title", syncLabel);
+    if (this.engine.realtimeConnected) {
+      const syncLabel = t("sync-live");
+      const syncDot = header.createSpan({ cls: "ot-sync-dot" });
+      syncDot.setAttribute("aria-label", syncLabel);
+      syncDot.setAttribute("title", syncLabel);
+    }
     if (!this.noinput) {
       this.renderNewTaskInput(el);
     }
