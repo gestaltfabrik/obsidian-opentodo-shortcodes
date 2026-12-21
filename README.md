@@ -292,15 +292,38 @@ The `{{date:DD/MM/YYYY}}` variable is replaced with the current date (e.g. `05/1
 
 ## Synchronization
 
-The plugin uses the same sync protocol as the OpenTodo application:
+The plugin uses the same sync protocol as the OpenTodo application, and every request goes through Obsidian's `requestUrl` (see [Network requests](#network-requests)):
 
-- **SSE (Server-Sent Events)** for real-time updates;
-- **Incremental sync exchange** by cursor to catch up on missed changes;
-- **Polling**: every 30 seconds by default (the **Refresh interval** setting changes it).
+- **Initial load**: tasks, projects, labels and sections are fetched at startup — a local cache shows the last known state instantly meanwhile;
+- **Incremental sync exchange** by cursor to catch up on changes made elsewhere;
+- **Polling**: every **30 seconds** by default. Change it with the **Refresh interval (seconds)** setting (minimum 10).
 
-The SSE stream is a cross-origin `fetch` (Obsidian's `requestUrl` buffers the whole response and cannot stream), and OpenTodo servers answer no CORS preflight, so the stream usually stays down and the plugin falls back to polling — everything keeps working, only instant push updates are missing. The green dot in the block header appears when the stream is up.
+### Known limitation: no real-time updates
+
+Changes made in the OpenTodo app (or on another device) are **not pushed** to Obsidian: they appear at the next poll, i.e. up to *Refresh interval* seconds later. Changes made **inside** Obsidian are applied at once (the block redraws immediately) — only the other direction waits for the next poll.
+
+A real-time path exists in the code (Server-Sent Events on `GET /api/v1/sync/events`) and would make updates instant. It requires `fetch()` rather than `requestUrl` — `requestUrl` buffers the whole response and cannot stream — and `fetch` is subject to CORS: the request comes from Obsidian's `app://obsidian.md` origin. Stock OpenTodo servers don't answer that preflight (`OPTIONS` → `405`, no `Access-Control-Allow-Origin`), so the stream stays down and the plugin polls. A green dot appears in the block header whenever the stream is up.
+
+**Self-hosted servers**: the stream can be enabled from the server side, by answering the CORS preflight on `/api/v1/sync/events` with `Access-Control-Allow-Origin: app://obsidian.md` and `Access-Control-Allow-Headers: authorization, accept, cache-control` (a reverse-proxy rule in front of the API works too). This is a per-installation setup, not something every user can do — and it is why the plugin falls back to polling rather than requiring it. If OpenTodo ever sends those headers by default, real-time updates would work out of the box.
 
 Tasks created from Obsidian carry an `obsidian` origin with an `obsidian://` link that lets you find the source note from OpenTodo.
+
+## Network requests
+
+The plugin talks to **your OpenTodo server only** — plus one static badge image — and sends nothing anywhere else. Everything goes through Obsidian's `requestUrl` (so it follows Obsidian's proxy settings), except the optional real-time stream:
+
+| Request | When |
+|---|---|
+| `GET /healthz`, `GET /api/v1/me` | **Connect** (settings): test the credentials, show the server version |
+| `GET /api/v1/tasks`, `/api/v1/projects`, `/api/v1/labels`, `/api/v1/sections` | startup (initial load) |
+| `POST /api/v1/sync` | incremental sync: at startup, at every poll, and when you press Refresh |
+| `POST /api/v1/tasks` | creating a task or a subtask |
+| `PATCH /api/v1/tasks/{id}` | editing a task: inline title, editor modal, completion, reopen, context-menu edits |
+| `DELETE /api/v1/tasks/{id}` | deleting a task |
+| `GET /api/v1/sync/events` | real-time stream, via `fetch` — see *Known limitation* above (fails silently when the server sends no CORS headers) |
+| `https://img.shields.io/…` | the "Buy Me a Coffee" badge image on the settings page (static image, third party) |
+
+Every request to your server carries your API token in an `Authorization: Bearer …` header and goes to the server address you configured. No telemetry, no analytics, no other endpoint.
 
 ## Support the project
 

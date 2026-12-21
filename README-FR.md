@@ -293,15 +293,38 @@ La variable `{{date:DD/MM/YYYY}}` est remplacée par la date du jour (ex. : `05/
 
 ## Synchronisation
 
-Le plugin utilise le même protocole de synchronisation que l'application OpenTodo :
+Le plugin utilise le même protocole de synchronisation que l'application OpenTodo, et toutes ses requêtes passent par le `requestUrl` d'Obsidian (voir [Requêtes réseau](#requêtes-réseau)) :
 
-- **SSE (Server-Sent Events)** pour les mises à jour en temps réel ;
-- **Sync exchange** incrémental par curseur pour rattraper les changements manqués ;
-- **Polling** : toutes les 30 secondes par défaut (le réglage **Intervalle d'actualisation** le modifie).
+- **Chargement initial** : tâches, projets, étiquettes et sections sont récupérés au démarrage — un cache local affiche instantanément le dernier état connu en attendant ;
+- **Sync exchange** incrémental par curseur pour rattraper les changements faits ailleurs ;
+- **Polling** : toutes les **30 secondes** par défaut. Modifiable via le réglage **Intervalle d'actualisation (secondes)** (minimum 10).
 
-Le flux SSE est un `fetch` cross-origin (`requestUrl` d'Obsidian bufferise toute la réponse et ne sait pas streamer) et les serveurs OpenTodo ne répondent pas au préflight CORS : le flux reste donc généralement inactif et le plugin retombe sur le polling — tout continue de fonctionner, seules les mises à jour poussées instantanément manquent. Le point vert dans l'en-tête du bloc apparaît quand le flux est actif.
+### Limite connue : pas de temps réel
+
+Les changements faits dans l'application OpenTodo (ou sur un autre appareil) ne sont **pas poussés** vers Obsidian : ils apparaissent au polling suivant, soit jusqu'à *Intervalle d'actualisation* secondes plus tard. Les changements faits **dans** Obsidian sont appliqués immédiatement (le bloc se redessine tout de suite) — seul le sens « serveur → Obsidian » attend le polling.
+
+Un chemin temps réel existe dans le code (Server-Sent Events sur `GET /api/v1/sync/events`) et rendrait les mises à jour instantanées. Il exige `fetch()` et non `requestUrl` — `requestUrl` bufferise toute la réponse et ne sait pas streamer — et `fetch` est soumis au CORS : la requête part de l'origine `app://obsidian.md` d'Obsidian. Les serveurs OpenTodo standards ne répondent pas à ce préflight (`OPTIONS` → `405`, aucun `Access-Control-Allow-Origin`), donc le flux reste inactif et le plugin interroge le serveur. Un point vert apparaît dans l'en-tête du bloc quand le flux est actif.
+
+**Serveurs auto-hébergés** : on peut activer le flux côté serveur en répondant au préflight CORS sur `/api/v1/sync/events` avec `Access-Control-Allow-Origin: app://obsidian.md` et `Access-Control-Allow-Headers: authorization, accept, cache-control` (une règle de reverse-proxy devant l'API fait aussi l'affaire). C'est une configuration propre à chaque installation, que tout le monde ne peut pas (ou ne sait pas) faire — c'est pourquoi le plugin retombe sur le polling au lieu de l'exiger. Si OpenTodo envoie un jour ces en-têtes par défaut, le temps réel fonctionnerait sans rien changer.
 
 Les tâches créées depuis Obsidian portent une origine `obsidian` avec un lien `obsidian://` qui permet de retrouver la note source depuis OpenTodo.
+
+## Requêtes réseau
+
+Le plugin ne parle qu'**à votre serveur OpenTodo** — plus une image de badge statique — et n'envoie rien ailleurs. Tout passe par le `requestUrl` d'Obsidian (donc suit ses réglages de proxy), sauf le flux temps réel optionnel :
+
+| Requête | Quand |
+|---|---|
+| `GET /healthz`, `GET /api/v1/me` | **Connecter** (réglages) : tester les identifiants, afficher la version du serveur |
+| `GET /api/v1/tasks`, `/api/v1/projects`, `/api/v1/labels`, `/api/v1/sections` | au démarrage (chargement initial) |
+| `POST /api/v1/sync` | synchronisation incrémentale : au démarrage, à chaque polling, et au clic sur Rafraîchir |
+| `POST /api/v1/tasks` | création d'une tâche ou d'une sous-tâche |
+| `PATCH /api/v1/tasks/{id}` | modification d'une tâche : titre inline, éditeur, complétion, réouverture, menu contextuel |
+| `DELETE /api/v1/tasks/{id}` | suppression d'une tâche |
+| `GET /api/v1/sync/events` | flux temps réel, via `fetch` — voir *Limite connue* ci-dessus (échoue silencieusement sans en-têtes CORS côté serveur) |
+| `https://img.shields.io/…` | l'image du badge « Buy Me a Coffee » sur la page de réglages (image statique, tierce) |
+
+Chaque requête vers votre serveur porte votre jeton API dans un en-tête `Authorization: Bearer …` et part vers l'adresse que vous avez configurée. Aucune télémétrie, aucune analytique, aucun autre endpoint.
 
 ## Soutenir le projet
 
