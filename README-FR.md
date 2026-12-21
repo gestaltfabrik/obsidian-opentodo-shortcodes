@@ -53,7 +53,16 @@ Copier `main.js`, `manifest.json` et `styles.css` dans le dossier du plugin.
 3. Renseigner le **jeton API** (depuis OpenTodo : Réglages → Intégrations → Jetons API)
 4. Cliquer sur **Connecter**
 
-Une fois connecté, l'écran affiche le nom d'utilisateur et la version du serveur.
+Une fois connecté, l'écran affiche le nom d'utilisateur, la version du serveur et les réglages d'affichage :
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| **Modifier les tâches** | activé | Édition du titre, case à cocher, menu contextuel et bouton de sous-tâche dans les blocs. Désactivé : les blocs sont en lecture seule et un clic sur le titre ouvre la tâche dans OpenTodo. |
+| **Ajouter des tâches** | activé | Champ de saisie en haut des blocs (la commande « Ajouter une tâche » reste disponible dans tous les cas). |
+| **Métadonnées des tâches** | activé | Ligne sous le titre : date, priorité, projet, étiquettes, badges. L'option de bloc `nometa` est prioritaire. |
+| **Intervalle d'actualisation (secondes)** | 30 | Fréquence d'interrogation du serveur (minimum 10). |
+
+L'option de bloc `noinput` est prioritaire sur **Ajouter des tâches** ; `nometa` sur **Métadonnées des tâches**.
 
 ## Utilisation
 
@@ -198,6 +207,7 @@ more: 10
 | `sections` | Groupe les tâches par section avec en-têtes | `sort`, `limit`, `more`, `subtasks` |
 | `show: completed` | Inclut les tâches terminées (barrées en fin de liste) | toutes |
 | `noinput` | Masque le champ de création (dashboards lecture seule, vues projetées) | toutes |
+| `nometa` | Masque la ligne de métadonnées (date, priorité, projet, étiquettes, badges) — rendu titre seul | toutes |
 
 > **Note :** `limit` et `more` sont mutuellement exclusifs. Si les deux sont présents, `limit` a priorité.
 >
@@ -287,7 +297,7 @@ Le plugin utilise le même protocole de synchronisation que l'application OpenTo
 
 - **SSE (Server-Sent Events)** pour les mises à jour en temps réel ;
 - **Sync exchange** incrémental par curseur pour rattraper les changements manqués ;
-- **Polling** : toutes les 30 secondes, ou toutes les 5 minutes tant que le flux SSE est actif.
+- **Polling** : toutes les 30 secondes par défaut (le réglage **Intervalle d'actualisation** le modifie).
 
 Le flux SSE est un `fetch` cross-origin (`requestUrl` d'Obsidian bufferise toute la réponse et ne sait pas streamer) et les serveurs OpenTodo ne répondent pas au préflight CORS : le flux reste donc généralement inactif et le plugin retombe sur le polling — tout continue de fonctionner, seules les mises à jour poussées instantanément manquent. Le point vert dans l'en-tête du bloc apparaît quand le flux est actif.
 

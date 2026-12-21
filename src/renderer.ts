@@ -61,6 +61,13 @@ function formatDueLabel(dateStr: string): string {
   return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
 }
 
+/** Global display settings, read at render time (see plugin settings). */
+export interface DisplayOptions {
+  allowEdit: boolean;
+  allowCreate: boolean;
+  showMeta: boolean;
+}
+
 export class ShortcodeRenderer extends MarkdownRenderChild {
   private filter: FilterNode | null = null;
   private parseError: string | null = null;
@@ -73,6 +80,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   private showSections = false;
   private showCompleted = false;
   private noinput = false;
+  private noMeta = false;
   private visibleCount = 0;
   private sectionVisibleCounts: Map<string, number> = new Map();
   /** Per-render cleanables (autocomplete popups) — flushed onunload
@@ -88,6 +96,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     private sourcePath: string,
     private vaultName: string,
     private app: App,
+    private display: () => DisplayOptions,
   ) {
     super(containerEl);
     try {
@@ -100,6 +109,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.showSections = opts.sections;
       this.showCompleted = opts.showCompleted;
       this.noinput = opts.noinput;
+      this.noMeta = opts.nometa;
       this.visibleCount = this.more ?? 0;
       this.filter = parseFilter(opts.filterSource);
     } catch (e: unknown) {
@@ -209,8 +219,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       syncDot.setAttribute("title", syncLabel);
     }
 
-    // New task input (hidden by the `noinput` option)
-    if (!this.noinput) {
+    // New task input (hidden by the `noinput` block option or the global
+    // "Add tasks" setting)
+    if (!this.noinput && this.display().allowCreate) {
       this.renderNewTaskInput(el);
     }
 
@@ -489,27 +500,32 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     const prio = task.priority ?? 4;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
+    const canEdit = this.display().allowEdit;
 
-    // Checkbox (round, colored by priority)
+    // Checkbox (round, colored by priority) — a static marker in read-only mode
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
-    const checkBtn = checkWrap.createEl("button", { cls: "ot-check" });
-    checkBtn.style.setProperty("--ot-prio-color", color);
-    if (task.completed_at) {
-      checkBtn.addClass("ot-check--done");
-      setIcon(checkBtn, "check");
-    }
-    checkBtn.addEventListener("click", () => {
-      checkBtn.setAttribute("disabled", "true");
-      const toggle = task.completed_at
-        ? this.engine.pushReopenTask(task.id)
-        : this.engine.pushCompleteTask(task.id);
-      toggle.catch((e: unknown) => {
-        const msg = e instanceof Error ? e.message : String(e);
-        noticeForError(msg, tf("update-failed")(msg));
-        // Re-enable so the user can retry without waiting for a re-render
-        checkBtn.removeAttribute("disabled");
+    const markCls = "ot-check" + (task.completed_at ? " ot-check--done" : "");
+    if (canEdit) {
+      const checkBtn = checkWrap.createEl("button", { cls: markCls });
+      checkBtn.style.setProperty("--ot-prio-color", color);
+      if (task.completed_at) setIcon(checkBtn, "check");
+      checkBtn.addEventListener("click", () => {
+        checkBtn.setAttribute("disabled", "true");
+        const toggle = task.completed_at
+          ? this.engine.pushReopenTask(task.id)
+          : this.engine.pushCompleteTask(task.id);
+        toggle.catch((e: unknown) => {
+          const msg = e instanceof Error ? e.message : String(e);
+          noticeForError(msg, tf("update-failed")(msg));
+          // Re-enable so the user can retry without waiting for a re-render
+          checkBtn.removeAttribute("disabled");
+        });
       });
-    });
+    } else {
+      const checkMark = checkWrap.createDiv({ cls: markCls + " ot-check--static" });
+      checkMark.style.setProperty("--ot-prio-color", color);
+      if (task.completed_at) setIcon(checkMark, "check");
+    }
 
     const body = row.createDiv({ cls: "ot-task-body" });
 
@@ -520,25 +536,32 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
     titleEl.setAttribute("role", "button");
     titleEl.setAttribute("tabindex", "0");
+    // Read-only mode: the title itself is the link to OpenTodo (there is no
+    // inline edit left to preserve on click).
+    if (!canEdit) titleEl.addClass("ot-title--open");
 
     // Subtask "+" shown on hover (same action as the context menu entry)
-    const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
-    setIcon(addSubBtn, "plus");
-    addSubBtn.setAttribute("aria-label", t("add-subtask"));
-    addSubBtn.setAttribute("title", t("add-subtask"));
-    addSubBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.addSubtaskTo(task);
-    });
+    if (canEdit) {
+      const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
+      setIcon(addSubBtn, "plus");
+      addSubBtn.setAttribute("aria-label", t("add-subtask"));
+      addSubBtn.setAttribute("title", t("add-subtask"));
+      addSubBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.addSubtaskTo(task);
+      });
+    }
 
-    const openBtn = titleRow.createEl("a", {
-      cls: "ot-open-btn",
-      href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
-    });
-    setIcon(openBtn, "external-link");
-    openBtn.setAttribute("target", "_blank");
-    openBtn.setAttribute("rel", "noopener");
-    openBtn.setAttribute("aria-label", t("open-in-opentodo"));
+    if (canEdit) {
+      const openBtn = titleRow.createEl("a", {
+        cls: "ot-open-btn",
+        href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
+      });
+      setIcon(openBtn, "external-link");
+      openBtn.setAttribute("target", "_blank");
+      openBtn.setAttribute("rel", "noopener");
+      openBtn.setAttribute("aria-label", t("open-in-opentodo"));
+    }
 
     const openTaskInApp = () => {
       window.open(
@@ -549,8 +572,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     };
 
     titleEl.addEventListener("click", (e) => {
-      if (e.ctrlKey || e.metaKey) {
-        // Ctrl/Cmd+click: open in OpenTodo (old behavior)
+      if (!canEdit || e.ctrlKey || e.metaKey) {
+        // Ctrl/Cmd+click, or read-only mode: open in OpenTodo
         e.preventDefault();
         openTaskInApp();
         return;
@@ -561,21 +584,25 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     titleEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        this.editTaskTitle(task);
+        if (canEdit) this.editTaskTitle(task);
+        else openTaskInApp();
       }
     });
 
     // Context menu (right-click on the row)
-    row.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      this.openTaskMenu(e, task);
-    });
+    if (canEdit) {
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.openTaskMenu(e, task);
+      });
+    }
 
     // Line 2: metadata
     const hasChildren = children && children.length > 0;
     const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0
       || hasChildren || task.recurrence || task.habit;
-    if (hasMeta) {
+    // The `nometa` block option overrides the global "Task metadata" setting.
+    if (hasMeta && !this.noMeta && this.display().showMeta) {
       const meta = body.createDiv({ cls: "ot-meta" });
 
       // Due date

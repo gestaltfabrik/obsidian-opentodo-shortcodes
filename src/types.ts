@@ -94,8 +94,17 @@ export interface SyncResponse {
 export interface PluginSettings {
   serverUrl: string;
   apiToken: string;
-  pollIntervalConnected: number;
-  pollIntervalDisconnected: number;
+  /** Polling interval in seconds (the server answers no CORS preflight, so
+   *  the SSE stream never connects and this is the actual sync rate). */
+  pollInterval: number;
+  /** Edit existing tasks from the blocks (inline title, checkbox, menu,
+   *  subtask button). Off = read-only blocks; clicking a title opens the
+   *  task in OpenTodo instead. */
+  allowEdit: boolean;
+  /** Quick-add input at the top of the blocks. */
+  allowCreate: boolean;
+  /** Metadata line under the title (due, priority, project, labels, badges). */
+  showMeta: boolean;
   connectedUser: string | null;
   connectedVersion: string | null;
   /** Persisted sync cursor — enables incremental resume on startup. */
@@ -122,8 +131,10 @@ export interface SyncCache {
 export const DEFAULT_SETTINGS: PluginSettings = {
   serverUrl: "",
   apiToken: "",
-  pollIntervalConnected: 300_000,
-  pollIntervalDisconnected: 30_000,
+  pollInterval: 30,
+  allowEdit: true,
+  allowCreate: true,
+  showMeta: true,
   connectedUser: null,
   connectedVersion: null,
   syncCursor: 0,

@@ -33,6 +33,11 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         ctx.sourcePath,
         this.app.vault.getName(),
         this.app,
+        () => ({
+          allowEdit: this.settings.allowEdit,
+          allowCreate: this.settings.allowCreate,
+          showMeta: this.settings.showMeta,
+        }),
       );
       ctx.addChild(renderer);
     });
@@ -131,8 +136,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
    */
   private createSyncEngine(): SyncEngine {
     const engine = new SyncEngine(this.api, {
-      pollIntervalConnected: this.settings.pollIntervalConnected,
-      pollIntervalDisconnected: this.settings.pollIntervalDisconnected,
+      pollInterval: this.settings.pollInterval * 1000,
       initialCursor: this.settings.syncCursor,
       initialGeneration: this.settings.syncGeneration,
       deviceId: this.settings.deviceId,
@@ -228,7 +232,15 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   }
 
   async loadSettings() {
-    const saved = (await this.loadData()) as Partial<PluginSettings>;
+    const saved = (await this.loadData()) as
+      | (Partial<PluginSettings> & Record<string, unknown>)
+      | null;
+    if (saved) {
+      // Before the "Refresh interval" setting, polling had two internal keys
+      // (connected/disconnected). Drop them so data.json stays clean.
+      delete saved.pollIntervalConnected;
+      delete saved.pollIntervalDisconnected;
+    }
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
   }
 
@@ -337,6 +349,34 @@ class OpenTodoSettingsTab extends PluginSettingTab {
           this.scheduleCredits();
         },
       });
+
+      definitions.push(
+        {
+          name: t("settings.allow-edit"),
+          desc: t("settings.allow-edit-desc"),
+          control: { type: "toggle", key: "allowEdit", defaultValue: true },
+        },
+        {
+          name: t("settings.allow-create"),
+          desc: t("settings.allow-create-desc"),
+          control: { type: "toggle", key: "allowCreate", defaultValue: true },
+        },
+        {
+          name: t("settings.show-meta"),
+          desc: t("settings.show-meta-desc"),
+          control: { type: "toggle", key: "showMeta", defaultValue: true },
+        },
+        {
+          name: t("settings.poll-interval"),
+          desc: t("settings.poll-interval-desc"),
+          control: {
+            type: "number",
+            key: "pollInterval",
+            min: 10,
+            defaultValue: DEFAULT_SETTINGS.pollInterval,
+          },
+        },
+      );
     } else {
       definitions.push({
         name: t("settings.connect"),
@@ -388,7 +428,17 @@ class OpenTodoSettingsTab extends PluginSettingTab {
   }
 
   override setControlValue(key: string, value: unknown): void {
-    (this.plugin.settings as unknown as Record<string, unknown>)[key] = value;
+    if (key === "pollInterval") {
+      const seconds = Math.max(10, Number(value) || DEFAULT_SETTINGS.pollInterval);
+      this.plugin.settings.pollInterval = seconds;
+      this.plugin.sync.setPollInterval(seconds * 1000);
+    } else {
+      (this.plugin.settings as unknown as Record<string, unknown>)[key] = value;
+      if (key === "allowEdit" || key === "allowCreate" || key === "showMeta") {
+        // Redraw the open blocks so the change is visible right away.
+        this.plugin.sync.refreshViews();
+      }
+    }
     this.plugin.saveSettingsDebounced();
   }
 

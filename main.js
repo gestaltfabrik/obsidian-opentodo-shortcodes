@@ -28,8 +28,10 @@ var import_obsidian8 = require("obsidian");
 var DEFAULT_SETTINGS = {
   serverUrl: "",
   apiToken: "",
-  pollIntervalConnected: 3e5,
-  pollIntervalDisconnected: 3e4,
+  pollInterval: 30,
+  allowEdit: true,
+  allowCreate: true,
+  showMeta: true,
   connectedUser: null,
   connectedVersion: null,
   syncCursor: 0,
@@ -178,8 +180,7 @@ var SyncEngine = class {
   sections = /* @__PURE__ */ new Map();
   listeners = /* @__PURE__ */ new Set();
   api;
-  pollIntervalConnected;
-  pollIntervalDisconnected;
+  pollIntervalMs;
   startPromise = null;
   stopped = false;
   sseRetryTimer = null;
@@ -203,8 +204,7 @@ var SyncEngine = class {
     this.generation = opts.initialGeneration ?? null;
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.onCacheChange = opts.onCacheChange ?? null;
-    this.pollIntervalConnected = opts.pollIntervalConnected;
-    this.pollIntervalDisconnected = opts.pollIntervalDisconnected;
+    this.pollIntervalMs = Math.max(1e3, opts.pollInterval);
     if (opts.initialCache) this.hydrateCache(opts.initialCache);
   }
   /**
@@ -518,10 +518,17 @@ var SyncEngine = class {
   }
   schedulePoll() {
     if (this.pollTimer) window.clearTimeout(this.pollTimer);
-    const interval = this.sseConnected ? this.pollIntervalConnected : this.pollIntervalDisconnected;
     this.pollTimer = window.setTimeout(() => {
       void this.doSyncExchange().then(() => this.schedulePoll());
-    }, interval);
+    }, this.pollIntervalMs);
+  }
+  /** Polling rate changed in the settings — the next scheduled poll uses it. */
+  setPollInterval(ms) {
+    this.pollIntervalMs = Math.max(1e3, ms);
+  }
+  /** Display settings changed: redraw the blocks without syncing. */
+  refreshViews() {
+    this.notifyListeners();
   }
   // --- Write operations ---
   async pushCreateTask(task) {
@@ -620,6 +627,7 @@ function parseBlockOptions(source) {
   let sections = false;
   let showCompleted = false;
   let noinput = false;
+  let nometa = false;
   const filterLines = [];
   for (const line of lines) {
     const trimmed = line.trim().toLowerCase();
@@ -633,6 +641,10 @@ function parseBlockOptions(source) {
     }
     if (trimmed === "noinput") {
       noinput = true;
+      continue;
+    }
+    if (trimmed === "nometa") {
+      nometa = true;
       continue;
     }
     const showMatch = line.trim().match(/^show:\s*(.+)$/i);
@@ -672,7 +684,8 @@ function parseBlockOptions(source) {
     subtasks,
     sections,
     showCompleted,
-    noinput
+    noinput,
+    nometa
   };
 }
 
@@ -819,6 +832,14 @@ var strings = {
   "settings.connect": "Connexion",
   "settings.connect-desc": "Tester la connexion et lancer la synchronisation",
   "settings.connect-btn": "Connecter",
+  "settings.allow-edit": "Modifier les t\xE2ches",
+  "settings.allow-edit-desc": "\xC9dition du titre, case \xE0 cocher, menu contextuel et ajout de sous-t\xE2che dans les blocs. D\xE9sactiv\xE9 : un clic sur le titre ouvre la t\xE2che dans OpenTodo.",
+  "settings.allow-create": "Ajouter des t\xE2ches",
+  "settings.allow-create-desc": "Champ de saisie en haut des blocs (la commande \xAB Ajouter une t\xE2che \xBB reste disponible).",
+  "settings.show-meta": "M\xE9tadonn\xE9es des t\xE2ches",
+  "settings.show-meta-desc": "Ligne date, priorit\xE9, projet, \xE9tiquettes et badges sous le titre.",
+  "settings.poll-interval": "Intervalle d'actualisation (secondes)",
+  "settings.poll-interval-desc": "Fr\xE9quence d'interrogation du serveur. 30 par d\xE9faut, 10 minimum.",
   "offline-create": "Hors ligne \u2014 impossible de cr\xE9er la t\xE2che. Reconnectez-vous et r\xE9essayez.",
   "cancel": "Annuler",
   "create": "Cr\xE9er",
@@ -873,6 +894,7 @@ var strings = {
   "builder.opt.sections": "Sections",
   "builder.opt.show-completed": "Termin\xE9es",
   "builder.opt.noinput": "Sans saisie",
+  "builder.opt.nometa": "Sans m\xE9tadonn\xE9es",
   "builder.opt.sort": "Tri",
   "builder.opt.sort-default": "d\xE9faut",
   "builder.opt.sort-priority": "priorit\xE9",
@@ -958,6 +980,14 @@ var strings2 = {
   "settings.connect": "Connection",
   "settings.connect-desc": "Test the connection and start syncing",
   "settings.connect-btn": "Connect",
+  "settings.allow-edit": "Edit tasks",
+  "settings.allow-edit-desc": "Inline title editing, checkbox, context menu and subtask button in blocks. When off, clicking a title opens the task in OpenTodo.",
+  "settings.allow-create": "Add tasks",
+  "settings.allow-create-desc": "Input field at the top of blocks (the \u201CAdd a task\u201D command stays available).",
+  "settings.show-meta": "Task metadata",
+  "settings.show-meta-desc": "Due date, priority, project, labels and badges line under the title.",
+  "settings.poll-interval": "Refresh interval (seconds)",
+  "settings.poll-interval-desc": "How often the server is polled. 30 by default, 10 minimum.",
   "offline-create": "Offline \u2014 the task cannot be created. Reconnect and try again.",
   "cancel": "Cancel",
   "create": "Create",
@@ -1012,6 +1042,7 @@ var strings2 = {
   "builder.opt.sections": "Sections",
   "builder.opt.show-completed": "Completed",
   "builder.opt.noinput": "No input",
+  "builder.opt.nometa": "No metadata",
   "builder.opt.sort": "Sort",
   "builder.opt.sort-default": "default",
   "builder.opt.sort-priority": "priority",
@@ -1096,6 +1127,14 @@ var strings3 = {
   "settings.connect": "Verbindung",
   "settings.connect-desc": "Verbindung testen und Synchronisierung starten",
   "settings.connect-btn": "Verbinden",
+  "settings.allow-edit": "Aufgaben bearbeiten",
+  "settings.allow-edit-desc": "Titel bearbeiten, Kontrollk\xE4stchen, Kontextmen\xFC und Unteraufgaben-Schaltfl\xE4che in Bl\xF6cken. Deaktiviert: Ein Klick auf den Titel \xF6ffnet die Aufgabe in OpenTodo.",
+  "settings.allow-create": "Aufgaben hinzuf\xFCgen",
+  "settings.allow-create-desc": "Eingabefeld oben in den Bl\xF6cken (der Befehl \u201EAufgabe hinzuf\xFCgen\u201C bleibt verf\xFCgbar).",
+  "settings.show-meta": "Aufgaben-Metadaten",
+  "settings.show-meta-desc": "Zeile mit F\xE4lligkeitsdatum, Priorit\xE4t, Projekt, Labels und Abzeichen unter dem Titel.",
+  "settings.poll-interval": "Aktualisierungsintervall (Sekunden)",
+  "settings.poll-interval-desc": "Wie oft der Server abgefragt wird. Standard 30, Minimum 10.",
   "offline-create": "Offline \u2014 die Aufgabe kann nicht erstellt werden. Verbindung wiederherstellen und erneut versuchen.",
   "cancel": "Abbrechen",
   "create": "Erstellen",
@@ -1150,6 +1189,7 @@ var strings3 = {
   "builder.opt.sections": "Abschnitte",
   "builder.opt.show-completed": "Erledigte",
   "builder.opt.noinput": "Ohne Eingabe",
+  "builder.opt.nometa": "Ohne Metadaten",
   "builder.opt.sort": "Sortierung",
   "builder.opt.sort-default": "Standard",
   "builder.opt.sort-priority": "Priorit\xE4t",
@@ -1234,6 +1274,14 @@ var strings4 = {
   "settings.connect": "Conexi\xF3n",
   "settings.connect-desc": "Probar la conexi\xF3n e iniciar la sincronizaci\xF3n",
   "settings.connect-btn": "Conectar",
+  "settings.allow-edit": "Editar tareas",
+  "settings.allow-edit-desc": "Edici\xF3n del t\xEDtulo, casilla, men\xFA contextual y bot\xF3n de subtarea en los bloques. Desactivado: hacer clic en el t\xEDtulo abre la tarea en OpenTodo.",
+  "settings.allow-create": "A\xF1adir tareas",
+  "settings.allow-create-desc": "Campo de entrada en la parte superior de los bloques (el comando \xABA\xF1adir una tarea\xBB sigue disponible).",
+  "settings.show-meta": "Metadatos de las tareas",
+  "settings.show-meta-desc": "L\xEDnea con fecha, prioridad, proyecto, etiquetas e insignias bajo el t\xEDtulo.",
+  "settings.poll-interval": "Intervalo de actualizaci\xF3n (segundos)",
+  "settings.poll-interval-desc": "Frecuencia de consulta al servidor. 30 por defecto, 10 m\xEDnimo.",
   "offline-create": "Sin conexi\xF3n \u2014 no se puede crear la tarea. Reconecta e int\xE9ntalo de nuevo.",
   "cancel": "Cancelar",
   "create": "Crear",
@@ -1288,6 +1336,7 @@ var strings4 = {
   "builder.opt.sections": "Secciones",
   "builder.opt.show-completed": "Completadas",
   "builder.opt.noinput": "Sin entrada",
+  "builder.opt.nometa": "Sin metadatos",
   "builder.opt.sort": "Orden",
   "builder.opt.sort-default": "predeterminado",
   "builder.opt.sort-priority": "prioridad",
@@ -1372,6 +1421,14 @@ var strings5 = {
   "settings.connect": "Connessione",
   "settings.connect-desc": "Testare la connessione e avviare la sincronizzazione",
   "settings.connect-btn": "Connetti",
+  "settings.allow-edit": "Modifica attivit\xE0",
+  "settings.allow-edit-desc": "Modifica del titolo, casella, menu contestuale e pulsante sottoattivit\xE0 nei blocchi. Disattivato: un clic sul titolo apre l'attivit\xE0 in OpenTodo.",
+  "settings.allow-create": "Aggiungi attivit\xE0",
+  "settings.allow-create-desc": "Campo di inserimento in cima ai blocchi (il comando \xABAggiungi un'attivit\xE0\xBB resta disponibile).",
+  "settings.show-meta": "Metadati delle attivit\xE0",
+  "settings.show-meta-desc": "Riga con data, priorit\xE0, progetto, etichette e badge sotto il titolo.",
+  "settings.poll-interval": "Intervallo di aggiornamento (secondi)",
+  "settings.poll-interval-desc": "Ogni quanto viene interrogato il server. 30 di default, 10 minimo.",
   "offline-create": "Offline \u2014 impossibile creare l'attivit\xE0. Riconnettiti e riprova.",
   "cancel": "Annulla",
   "create": "Crea",
@@ -1426,6 +1483,7 @@ var strings5 = {
   "builder.opt.sections": "Sezioni",
   "builder.opt.show-completed": "Completate",
   "builder.opt.noinput": "Senza input",
+  "builder.opt.nometa": "Senza metadati",
   "builder.opt.sort": "Ordina",
   "builder.opt.sort-default": "predefinito",
   "builder.opt.sort-priority": "priorit\xE0",
@@ -1510,6 +1568,14 @@ var strings6 = {
   "settings.connect": "Verbinding",
   "settings.connect-desc": "Verbinding testen en synchronisatie starten",
   "settings.connect-btn": "Verbinden",
+  "settings.allow-edit": "Taken bewerken",
+  "settings.allow-edit-desc": "Titel bewerken, selectievakje, contextmenu en subtaakknop in blokken. Uit: klikken op de titel opent de taak in OpenTodo.",
+  "settings.allow-create": "Taken toevoegen",
+  "settings.allow-create-desc": "Invoerveld boven aan de blokken (het commando 'Taak toevoegen' blijft beschikbaar).",
+  "settings.show-meta": "Taakmetagegevens",
+  "settings.show-meta-desc": "Regel met datum, prioriteit, project, labels en badges onder de titel.",
+  "settings.poll-interval": "Vernieuwingsinterval (seconden)",
+  "settings.poll-interval-desc": "Hoe vaak de server wordt bevraagd. 30 standaard, 10 minimum.",
   "offline-create": "Offline \u2014 de taak kan niet worden aangemaakt. Maak opnieuw verbinding en probeer het opnieuw.",
   "cancel": "Annuleren",
   "create": "Aanmaken",
@@ -1564,6 +1630,7 @@ var strings6 = {
   "builder.opt.sections": "Secties",
   "builder.opt.show-completed": "Voltooid",
   "builder.opt.noinput": "Zonder invoer",
+  "builder.opt.nometa": "Zonder metagegevens",
   "builder.opt.sort": "Sorteren",
   "builder.opt.sort-default": "standaard",
   "builder.opt.sort-priority": "prioriteit",
@@ -1648,6 +1715,14 @@ var strings7 = {
   "settings.connect": "Po\u0142\u0105czenie",
   "settings.connect-desc": "Przetestuj po\u0142\u0105czenie i rozpocznij synchronizacj\u0119",
   "settings.connect-btn": "Po\u0142\u0105cz",
+  "settings.allow-edit": "Edytuj zadania",
+  "settings.allow-edit-desc": "Edycja tytu\u0142u, pole wyboru, menu kontekstowe i przycisk podzadania w blokach. Wy\u0142\u0105czone: klikni\u0119cie tytu\u0142u otwiera zadanie w OpenTodo.",
+  "settings.allow-create": "Dodawaj zadania",
+  "settings.allow-create-desc": "Pole wpisywania na g\xF3rze blok\xF3w (polecenie \u201EDodaj zadanie\u201D pozostaje dost\u0119pne).",
+  "settings.show-meta": "Metadane zada\u0144",
+  "settings.show-meta-desc": "Wiersz z dat\u0105, priorytetem, projektem, etykietami i plakietkami pod tytu\u0142em.",
+  "settings.poll-interval": "Interwa\u0142 od\u015Bwie\u017Cania (sekundy)",
+  "settings.poll-interval-desc": "Jak cz\u0119sto odpytywany jest serwer. Domy\u015Blnie 30, minimum 10.",
   "offline-create": "Offline \u2014 nie mo\u017Cna utworzy\u0107 zadania. Po\u0142\u0105cz si\u0119 ponownie i spr\xF3buj jeszcze raz.",
   "cancel": "Anuluj",
   "create": "Utw\xF3rz",
@@ -1702,6 +1777,7 @@ var strings7 = {
   "builder.opt.sections": "Sekcje",
   "builder.opt.show-completed": "Uko\u0144czone",
   "builder.opt.noinput": "Bez pola wpisywania",
+  "builder.opt.nometa": "Bez metadanych",
   "builder.opt.sort": "Sortuj",
   "builder.opt.sort-default": "domy\u015Blnie",
   "builder.opt.sort-priority": "priorytet",
@@ -1786,6 +1862,14 @@ var strings8 = {
   "settings.connect": "Conex\xE3o",
   "settings.connect-desc": "Testar a conex\xE3o e iniciar a sincroniza\xE7\xE3o",
   "settings.connect-btn": "Conectar",
+  "settings.allow-edit": "Editar tarefas",
+  "settings.allow-edit-desc": "Edi\xE7\xE3o do t\xEDtulo, caixa de sele\xE7\xE3o, menu de contexto e bot\xE3o de subtarefa nos blocos. Desativado: clicar no t\xEDtulo abre a tarefa no OpenTodo.",
+  "settings.allow-create": "Adicionar tarefas",
+  "settings.allow-create-desc": "Campo de entrada no topo dos blocos (o comando \xABAdicionar uma tarefa\xBB continua dispon\xEDvel).",
+  "settings.show-meta": "Metadados das tarefas",
+  "settings.show-meta-desc": "Linha com data, prioridade, projeto, etiquetas e emblemas abaixo do t\xEDtulo.",
+  "settings.poll-interval": "Intervalo de atualiza\xE7\xE3o (segundos)",
+  "settings.poll-interval-desc": "Frequ\xEAncia de consulta ao servidor. 30 por padr\xE3o, 10 m\xEDnimo.",
   "offline-create": "Sem conex\xE3o \u2014 n\xE3o \xE9 poss\xEDvel criar a tarefa. Reconecte e tente novamente.",
   "cancel": "Cancelar",
   "create": "Criar",
@@ -1840,6 +1924,7 @@ var strings8 = {
   "builder.opt.sections": "Sec\xE7\xF5es",
   "builder.opt.show-completed": "Conclu\xEDdas",
   "builder.opt.noinput": "Sem campo",
+  "builder.opt.nometa": "Sem metadados",
   "builder.opt.sort": "Ordenar",
   "builder.opt.sort-default": "padr\xE3o",
   "builder.opt.sort-priority": "prioridade",
@@ -1924,6 +2009,14 @@ var strings9 = {
   "settings.connect": "Ba\u011Flant\u0131",
   "settings.connect-desc": "Ba\u011Flant\u0131y\u0131 test et ve senkronizasyonu ba\u015Flat",
   "settings.connect-btn": "Ba\u011Flan",
+  "settings.allow-edit": "G\xF6revleri d\xFCzenle",
+  "settings.allow-edit-desc": "Bloklarda ba\u015Fl\u0131k d\xFCzenleme, onay kutusu, ba\u011Flam men\xFCs\xFC ve alt g\xF6rev d\xFC\u011Fmesi. Kapal\u0131yken ba\u015Fl\u0131\u011Fa t\u0131klamak g\xF6revi OpenTodo'da a\xE7ar.",
+  "settings.allow-create": "G\xF6rev ekle",
+  "settings.allow-create-desc": "Bloklar\u0131n \xFCst\xFCndeki giri\u015F alan\u0131 (\xABG\xF6rev ekle\xBB komutu kullan\u0131labilir kal\u0131r).",
+  "settings.show-meta": "G\xF6rev \xFCst verileri",
+  "settings.show-meta-desc": "Ba\u015Fl\u0131\u011F\u0131n alt\u0131nda tarih, \xF6ncelik, proje, etiketler ve rozetler sat\u0131r\u0131.",
+  "settings.poll-interval": "Yenileme aral\u0131\u011F\u0131 (saniye)",
+  "settings.poll-interval-desc": "Sunucunun ne s\u0131kl\u0131kla sorgulanaca\u011F\u0131. Varsay\u0131lan 30, en az 10.",
   "offline-create": "\xC7evrimd\u0131\u015F\u0131 \u2014 g\xF6rev olu\u015Fturulam\u0131yor. Yeniden ba\u011Flan\u0131n ve tekrar deneyin.",
   "cancel": "\u0130ptal",
   "create": "Olu\u015Ftur",
@@ -1978,6 +2071,7 @@ var strings9 = {
   "builder.opt.sections": "B\xF6l\xFCmler",
   "builder.opt.show-completed": "Tamamlananlar",
   "builder.opt.noinput": "Giri\u015F yok",
+  "builder.opt.nometa": "\xDCst veri yok",
   "builder.opt.sort": "S\u0131rala",
   "builder.opt.sort-default": "varsay\u0131lan",
   "builder.opt.sort-priority": "\xF6ncelik",
@@ -2062,6 +2156,14 @@ var strings10 = {
   "settings.connect": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435",
   "settings.connect-desc": "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044E",
   "settings.connect-btn": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
+  "settings.allow-edit": "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u0437\u0430\u0434\u0430\u0447",
+  "settings.allow-edit-desc": "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044F, \u0444\u043B\u0430\u0436\u043E\u043A, \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u043D\u043E\u0435 \u043C\u0435\u043D\u044E \u0438 \u043A\u043D\u043E\u043F\u043A\u0430 \u043F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0438 \u0432 \u0431\u043B\u043E\u043A\u0430\u0445. \u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u043A\u043B\u0438\u043A \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 OpenTodo.",
+  "settings.allow-create": "\u0414\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0437\u0430\u0434\u0430\u0447",
+  "settings.allow-create-desc": "\u041F\u043E\u043B\u0435 \u0432\u0432\u043E\u0434\u0430 \u0432\u0432\u0435\u0440\u0445\u0443 \u0431\u043B\u043E\u043A\u043E\u0432 (\u043A\u043E\u043C\u0430\u043D\u0434\u0430 \xAB\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\xBB \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E\u0439).",
+  "settings.show-meta": "\u041C\u0435\u0442\u0430\u0434\u0430\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447",
+  "settings.show-meta-desc": "\u0421\u0442\u0440\u043E\u043A\u0430 \u0441 \u0434\u0430\u0442\u043E\u0439, \u043F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442\u043E\u043C, \u043F\u0440\u043E\u0435\u043A\u0442\u043E\u043C, \u043C\u0435\u0442\u043A\u0430\u043C\u0438 \u0438 \u0437\u043D\u0430\u0447\u043A\u0430\u043C\u0438 \u043F\u043E\u0434 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u043C.",
+  "settings.poll-interval": "\u0418\u043D\u0442\u0435\u0440\u0432\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F (\u0441\u0435\u043A\u0443\u043D\u0434\u044B)",
+  "settings.poll-interval-desc": "\u041A\u0430\u043A \u0447\u0430\u0441\u0442\u043E \u043E\u043F\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u0441\u0435\u0440\u0432\u0435\u0440. \u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E 30, \u043C\u0438\u043D\u0438\u043C\u0443\u043C 10.",
   "offline-create": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 \u2014 \u0437\u0430\u0434\u0430\u0447\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u0431\u044B\u0442\u044C \u0441\u043E\u0437\u0434\u0430\u043D\u0430. \u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
   "cancel": "\u041E\u0442\u043C\u0435\u043D\u0430",
   "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
@@ -2116,6 +2218,7 @@ var strings10 = {
   "builder.opt.sections": "\u0421\u0435\u043A\u0446\u0438\u0438",
   "builder.opt.show-completed": "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D\u043D\u044B\u0435",
   "builder.opt.noinput": "\u0411\u0435\u0437 \u043F\u043E\u043B\u044F \u0432\u0432\u043E\u0434\u0430",
+  "builder.opt.nometa": "\u0411\u0435\u0437 \u043C\u0435\u0442\u0430\u0434\u0430\u043D\u043D\u044B\u0445",
   "builder.opt.sort": "\u0421\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u043A\u0430",
   "builder.opt.sort-default": "\u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E",
   "builder.opt.sort-priority": "\u043F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
@@ -2209,6 +2312,14 @@ var strings11 = {
   "settings.connect": "Conectare",
   "settings.connect-desc": "Testeaz\u0103 conexiunea \u0219i porne\u0219te sincronizarea",
   "settings.connect-btn": "Conecteaz\u0103",
+  "settings.allow-edit": "Modific\u0103 sarcinile",
+  "settings.allow-edit-desc": "Editarea titlului, caseta de bifare, meniul contextual \u0219i butonul de subsarcin\u0103 \xEEn blocuri. Dezactivat: clicul pe titlu deschide sarcina \xEEn OpenTodo.",
+  "settings.allow-create": "Adaug\u0103 sarcini",
+  "settings.allow-create-desc": "C\xE2mp de introducere \xEEn partea de sus a blocurilor (comanda \u201EAdaug\u0103 o sarcin\u0103\u201D r\u0103m\xE2ne disponibil\u0103).",
+  "settings.show-meta": "Metadatele sarcinilor",
+  "settings.show-meta-desc": "R\xE2ndul cu data, prioritatea, proiectul, etichetele \u0219i insignele sub titlu.",
+  "settings.poll-interval": "Interval de actualizare (secunde)",
+  "settings.poll-interval-desc": "C\xE2t de des este interogat serverul. 30 implicit, minimum 10.",
   "offline-create": "F\u0103r\u0103 conexiune \u2014 sarcina nu poate fi creat\u0103. Reconecta\u021Bi-v\u0103 \u0219i \xEEncerca\u021Bi din nou.",
   "cancel": "Anulare",
   "create": "Creare",
@@ -2263,6 +2374,7 @@ var strings11 = {
   "builder.opt.sections": "Sec\u021Biuni",
   "builder.opt.show-completed": "Finalizate",
   "builder.opt.noinput": "F\u0103r\u0103 c\xE2mp",
+  "builder.opt.nometa": "F\u0103r\u0103 metadate",
   "builder.opt.sort": "Sortare",
   "builder.opt.sort-default": "implicit",
   "builder.opt.sort-priority": "prioritate",
@@ -2353,6 +2465,14 @@ var strings12 = {
   "settings.connect": "\u63A5\u7D9A",
   "settings.connect-desc": "\u63A5\u7D9A\u3092\u30C6\u30B9\u30C8\u3057\u3066\u540C\u671F\u3092\u958B\u59CB\u3059\u308B",
   "settings.connect-btn": "\u63A5\u7D9A\u3059\u308B",
+  "settings.allow-edit": "\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6",
+  "settings.allow-edit-desc": "\u30D6\u30ED\u30C3\u30AF\u5185\u306E\u30BF\u30A4\u30C8\u30EB\u7DE8\u96C6\u3001\u30C1\u30A7\u30C3\u30AF\u30DC\u30C3\u30AF\u30B9\u3001\u30B3\u30F3\u30C6\u30AD\u30B9\u30C8\u30E1\u30CB\u30E5\u30FC\u3001\u30B5\u30D6\u30BF\u30B9\u30AF\u30DC\u30BF\u30F3\u3002\u30AA\u30D5\u306E\u5834\u5408\u3001\u30BF\u30A4\u30C8\u30EB\u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068 OpenTodo \u3067\u30BF\u30B9\u30AF\u3092\u958B\u304D\u307E\u3059\u3002",
+  "settings.allow-create": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
+  "settings.allow-create-desc": "\u30D6\u30ED\u30C3\u30AF\u4E0A\u90E8\u306E\u5165\u529B\u6B04\uFF08\u300C\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u300D\u30B3\u30DE\u30F3\u30C9\u306F\u5F15\u304D\u7D9A\u304D\u5229\u7528\u3067\u304D\u307E\u3059\uFF09\u3002",
+  "settings.show-meta": "\u30BF\u30B9\u30AF\u306E\u30E1\u30BF\u30C7\u30FC\u30BF",
+  "settings.show-meta-desc": "\u30BF\u30A4\u30C8\u30EB\u306E\u4E0B\u306E\u65E5\u4ED8\u30FB\u512A\u5148\u5EA6\u30FB\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30FB\u30E9\u30D9\u30EB\u30FB\u30D0\u30C3\u30B8\u306E\u884C\u3002",
+  "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
+  "settings.poll-interval-desc": "\u30B5\u30FC\u30D0\u30FC\u3092\u554F\u3044\u5408\u308F\u305B\u308B\u983B\u5EA6\u3002\u65E2\u5B9A\u306F 30\u3001\u6700\u5C0F 10\u3002",
   "offline-create": "\u30AA\u30D5\u30E9\u30A4\u30F3 \u2014 \u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3002\u63A5\u7D9A\u3092\u56DE\u5FA9\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
   "create": "\u4F5C\u6210",
@@ -2407,6 +2527,7 @@ var strings12 = {
   "builder.opt.sections": "\u30BB\u30AF\u30B7\u30E7\u30F3",
   "builder.opt.show-completed": "\u5B8C\u4E86",
   "builder.opt.noinput": "\u5165\u529B\u6B04\u306A\u3057",
+  "builder.opt.nometa": "\u30E1\u30BF\u30C7\u30FC\u30BF\u306A\u3057",
   "builder.opt.sort": "\u4E26\u3073\u66FF\u3048",
   "builder.opt.sort-default": "\u30C7\u30D5\u30A9\u30EB\u30C8",
   "builder.opt.sort-priority": "\u512A\u5148\u5EA6",
@@ -2491,6 +2612,14 @@ var strings13 = {
   "settings.connect": "\u9023\u7DDA",
   "settings.connect-desc": "\u6E2C\u8A66\u9023\u7DDA\u4E26\u958B\u59CB\u540C\u6B65",
   "settings.connect-btn": "\u9023\u7DDA",
+  "settings.allow-edit": "\u7DE8\u8F2F\u4EFB\u52D9",
+  "settings.allow-edit-desc": "\u5728\u5340\u584A\u4E2D\u7DE8\u8F2F\u6A19\u984C\u3001\u6838\u53D6\u65B9\u584A\u3001\u53F3\u9375\u9078\u55AE\u8207\u5B50\u4EFB\u52D9\u6309\u9215\u3002\u95DC\u9589\u6642\uFF0C\u9EDE\u64CA\u6A19\u984C\u6703\u5728 OpenTodo \u4E2D\u958B\u555F\u8A72\u4EFB\u52D9\u3002",
+  "settings.allow-create": "\u65B0\u589E\u4EFB\u52D9",
+  "settings.allow-create-desc": "\u5340\u584A\u4E0A\u65B9\u7684\u8F38\u5165\u6B04\u4F4D\uFF08\u300C\u65B0\u589E\u4EFB\u52D9\u300D\u6307\u4EE4\u4ECD\u53EF\u4F7F\u7528\uFF09\u3002",
+  "settings.show-meta": "\u4EFB\u52D9\u4E2D\u7E7C\u8CC7\u6599",
+  "settings.show-meta-desc": "\u6A19\u984C\u4E0B\u65B9\u7684\u65E5\u671F\u3001\u512A\u5148\u9806\u5E8F\u3001\u5C08\u6848\u3001\u6A19\u7C64\u8207\u5FBD\u7AE0\u5217\u3002",
+  "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
+  "settings.poll-interval-desc": "\u67E5\u8A62\u4F3A\u670D\u5668\u7684\u983B\u7387\u3002\u9810\u8A2D 30\uFF0C\u6700\u5C0F 10\u3002",
   "offline-create": "\u96E2\u7DDA \u2014 \u7121\u6CD5\u5EFA\u7ACB\u4EFB\u52D9\u3002\u8ACB\u91CD\u65B0\u9023\u7DDA\u5F8C\u518D\u8A66\u4E00\u6B21\u3002",
   "cancel": "\u53D6\u6D88",
   "create": "\u5EFA\u7ACB",
@@ -2545,6 +2674,7 @@ var strings13 = {
   "builder.opt.sections": "\u5340\u6BB5",
   "builder.opt.show-completed": "\u5DF2\u5B8C\u6210",
   "builder.opt.noinput": "\u7121\u8F38\u5165\u6B04",
+  "builder.opt.nometa": "\u4E0D\u986F\u793A\u4E2D\u7E7C\u8CC7\u6599",
   "builder.opt.sort": "\u6392\u5E8F",
   "builder.opt.sort-default": "\u9810\u8A2D",
   "builder.opt.sort-priority": "\u512A\u5148\u9806\u5E8F",
@@ -3985,7 +4115,7 @@ function formatDueLabel(dateStr) {
   return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
 }
 var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
-  constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName, app) {
+  constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName, app, display) {
     super(containerEl);
     this.source = source;
     this.engine = engine;
@@ -3994,6 +4124,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     this.sourcePath = sourcePath;
     this.vaultName = vaultName;
     this.app = app;
+    this.display = display;
     try {
       const opts = parseBlockOptions(source);
       this.sortMode = opts.sortMode;
@@ -4004,6 +4135,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       this.showSections = opts.sections;
       this.showCompleted = opts.showCompleted;
       this.noinput = opts.noinput;
+      this.noMeta = opts.nometa;
       this.visibleCount = this.more ?? 0;
       this.filter = parseFilter(opts.filterSource);
     } catch (e) {
@@ -4021,6 +4153,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
   showSections = false;
   showCompleted = false;
   noinput = false;
+  noMeta = false;
   visibleCount = 0;
   sectionVisibleCounts = /* @__PURE__ */ new Map();
   /** Per-render cleanables (autocomplete popups) — flushed onunload
@@ -4102,7 +4235,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       syncDot.setAttribute("aria-label", syncLabel);
       syncDot.setAttribute("title", syncLabel);
     }
-    if (!this.noinput) {
+    if (!this.noinput && this.display().allowCreate) {
       this.renderNewTaskInput(el);
     }
     if (matched.length === 0) {
@@ -4339,43 +4472,53 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     }
     const prio = task.priority ?? 4;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
+    const canEdit = this.display().allowEdit;
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
-    const checkBtn = checkWrap.createEl("button", { cls: "ot-check" });
-    checkBtn.style.setProperty("--ot-prio-color", color);
-    if (task.completed_at) {
-      checkBtn.addClass("ot-check--done");
-      (0, import_obsidian5.setIcon)(checkBtn, "check");
-    }
-    checkBtn.addEventListener("click", () => {
-      checkBtn.setAttribute("disabled", "true");
-      const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
-      toggle.catch((e) => {
-        const msg = e instanceof Error ? e.message : String(e);
-        noticeForError(msg, tf("update-failed")(msg));
-        checkBtn.removeAttribute("disabled");
+    const markCls = "ot-check" + (task.completed_at ? " ot-check--done" : "");
+    if (canEdit) {
+      const checkBtn = checkWrap.createEl("button", { cls: markCls });
+      checkBtn.style.setProperty("--ot-prio-color", color);
+      if (task.completed_at) (0, import_obsidian5.setIcon)(checkBtn, "check");
+      checkBtn.addEventListener("click", () => {
+        checkBtn.setAttribute("disabled", "true");
+        const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
+        toggle.catch((e) => {
+          const msg = e instanceof Error ? e.message : String(e);
+          noticeForError(msg, tf("update-failed")(msg));
+          checkBtn.removeAttribute("disabled");
+        });
       });
-    });
+    } else {
+      const checkMark = checkWrap.createDiv({ cls: markCls + " ot-check--static" });
+      checkMark.style.setProperty("--ot-prio-color", color);
+      if (task.completed_at) (0, import_obsidian5.setIcon)(checkMark, "check");
+    }
     const body = row.createDiv({ cls: "ot-task-body" });
     const titleRow = body.createDiv({ cls: "ot-title-row" });
     const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
     titleEl.setAttribute("role", "button");
     titleEl.setAttribute("tabindex", "0");
-    const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
-    (0, import_obsidian5.setIcon)(addSubBtn, "plus");
-    addSubBtn.setAttribute("aria-label", t("add-subtask"));
-    addSubBtn.setAttribute("title", t("add-subtask"));
-    addSubBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.addSubtaskTo(task);
-    });
-    const openBtn = titleRow.createEl("a", {
-      cls: "ot-open-btn",
-      href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`
-    });
-    (0, import_obsidian5.setIcon)(openBtn, "external-link");
-    openBtn.setAttribute("target", "_blank");
-    openBtn.setAttribute("rel", "noopener");
-    openBtn.setAttribute("aria-label", t("open-in-opentodo"));
+    if (!canEdit) titleEl.addClass("ot-title--open");
+    if (canEdit) {
+      const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
+      (0, import_obsidian5.setIcon)(addSubBtn, "plus");
+      addSubBtn.setAttribute("aria-label", t("add-subtask"));
+      addSubBtn.setAttribute("title", t("add-subtask"));
+      addSubBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.addSubtaskTo(task);
+      });
+    }
+    if (canEdit) {
+      const openBtn = titleRow.createEl("a", {
+        cls: "ot-open-btn",
+        href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`
+      });
+      (0, import_obsidian5.setIcon)(openBtn, "external-link");
+      openBtn.setAttribute("target", "_blank");
+      openBtn.setAttribute("rel", "noopener");
+      openBtn.setAttribute("aria-label", t("open-in-opentodo"));
+    }
     const openTaskInApp = () => {
       window.open(
         `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
@@ -4384,7 +4527,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
       );
     };
     titleEl.addEventListener("click", (e) => {
-      if (e.ctrlKey || e.metaKey) {
+      if (!canEdit || e.ctrlKey || e.metaKey) {
         e.preventDefault();
         openTaskInApp();
         return;
@@ -4395,16 +4538,19 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     titleEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        this.editTaskTitle(task);
+        if (canEdit) this.editTaskTitle(task);
+        else openTaskInApp();
       }
     });
-    row.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      this.openTaskMenu(e, task);
-    });
+    if (canEdit) {
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.openTaskMenu(e, task);
+      });
+    }
     const hasChildren = children && children.length > 0;
     const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0 || hasChildren || task.recurrence || task.habit;
-    if (hasMeta) {
+    if (hasMeta && !this.noMeta && this.display().showMeta) {
       const meta = body.createDiv({ cls: "ot-meta" });
       if (task.due) {
         const dueEl = meta.createSpan({ cls: "ot-due" });
@@ -4720,7 +4866,8 @@ var BlockBuilderModal = class extends import_obsidian6.Modal {
     subtasks: false,
     sections: false,
     showCompleted: false,
-    noinput: false
+    noinput: false,
+    noMeta: false
   };
   onOpen() {
     this.contentEl.addClass("opentodo-builder");
@@ -4959,6 +5106,10 @@ var BlockBuilderModal = class extends import_obsidian6.Modal {
       this.opts.noinput = v;
       this.renderAll();
     });
+    mkToggle(t("builder.opt.nometa"), this.opts.noMeta, (v) => {
+      this.opts.noMeta = v;
+      this.renderAll();
+    });
     const sortWrap = row.createDiv({ cls: "opentodo-builder-opt opentodo-builder-opt-select" });
     sortWrap.createSpan({ text: t("builder.opt.sort") });
     createBuilderSelect(
@@ -5047,6 +5198,7 @@ var BlockBuilderModal = class extends import_obsidian6.Modal {
     if (this.opts.sections) lines.push("sections");
     if (this.opts.showCompleted) lines.push("show: completed");
     if (this.opts.noinput) lines.push("noinput");
+    if (this.opts.noMeta) lines.push("nometa");
     return "```opentodo\n" + lines.join("\n") + "\n```";
   }
   /* ── Matching tasks (real evaluation via the plugin's filter engine) ── */
@@ -5239,7 +5391,12 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
         (title, defaults, labels, priority) => this.createTask(title, { ...defaults, sourcePath: ctx.sourcePath }, labels, priority),
         ctx.sourcePath,
         this.app.vault.getName(),
-        this.app
+        this.app,
+        () => ({
+          allowEdit: this.settings.allowEdit,
+          allowCreate: this.settings.allowCreate,
+          showMeta: this.settings.showMeta
+        })
       );
       ctx.addChild(renderer);
     });
@@ -5323,8 +5480,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
    */
   createSyncEngine() {
     const engine = new SyncEngine(this.api, {
-      pollIntervalConnected: this.settings.pollIntervalConnected,
-      pollIntervalDisconnected: this.settings.pollIntervalDisconnected,
+      pollInterval: this.settings.pollInterval * 1e3,
       initialCursor: this.settings.syncCursor,
       initialGeneration: this.settings.syncGeneration,
       deviceId: this.settings.deviceId,
@@ -5405,6 +5561,10 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
   }
   async loadSettings() {
     const saved = await this.loadData();
+    if (saved) {
+      delete saved.pollIntervalConnected;
+      delete saved.pollIntervalDisconnected;
+    }
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
   }
   /**
@@ -5491,6 +5651,33 @@ var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
           this.scheduleCredits();
         }
       });
+      definitions.push(
+        {
+          name: t("settings.allow-edit"),
+          desc: t("settings.allow-edit-desc"),
+          control: { type: "toggle", key: "allowEdit", defaultValue: true }
+        },
+        {
+          name: t("settings.allow-create"),
+          desc: t("settings.allow-create-desc"),
+          control: { type: "toggle", key: "allowCreate", defaultValue: true }
+        },
+        {
+          name: t("settings.show-meta"),
+          desc: t("settings.show-meta-desc"),
+          control: { type: "toggle", key: "showMeta", defaultValue: true }
+        },
+        {
+          name: t("settings.poll-interval"),
+          desc: t("settings.poll-interval-desc"),
+          control: {
+            type: "number",
+            key: "pollInterval",
+            min: 10,
+            defaultValue: DEFAULT_SETTINGS.pollInterval
+          }
+        }
+      );
     } else {
       definitions.push({
         name: t("settings.connect"),
@@ -5535,7 +5722,16 @@ var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
     return this.plugin.settings[key];
   }
   setControlValue(key, value) {
-    this.plugin.settings[key] = value;
+    if (key === "pollInterval") {
+      const seconds = Math.max(10, Number(value) || DEFAULT_SETTINGS.pollInterval);
+      this.plugin.settings.pollInterval = seconds;
+      this.plugin.sync.setPollInterval(seconds * 1e3);
+    } else {
+      this.plugin.settings[key] = value;
+      if (key === "allowEdit" || key === "allowCreate" || key === "showMeta") {
+        this.plugin.sync.refreshViews();
+      }
+    }
     this.plugin.saveSettingsDebounced();
   }
   /** Test the credentials and start syncing (Connect button). */

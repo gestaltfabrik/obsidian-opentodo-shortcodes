@@ -31,6 +31,7 @@ interface BuilderOptions {
   sections: boolean;
   showCompleted: boolean;
   noinput: boolean;
+  noMeta: boolean;
 }
 
 const DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
@@ -54,6 +55,7 @@ export class BlockBuilderModal extends Modal {
     sections: false,
     showCompleted: false,
     noinput: false,
+    noMeta: false,
   };
 
   constructor(
@@ -299,6 +301,7 @@ export class BlockBuilderModal extends Modal {
     mkToggle(t("builder.opt.sections"), this.opts.sections, (v) => { this.opts.sections = v; this.renderAll(); });
     mkToggle(t("builder.opt.show-completed"), this.opts.showCompleted, (v) => { this.opts.showCompleted = v; this.renderAll(); });
     mkToggle(t("builder.opt.noinput"), this.opts.noinput, (v) => { this.opts.noinput = v; this.renderAll(); });
+    mkToggle(t("builder.opt.nometa"), this.opts.noMeta, (v) => { this.opts.noMeta = v; this.renderAll(); });
 
     // Sort: dropdown + desc checkbox
     const sortWrap = row.createDiv({ cls: "opentodo-builder-opt opentodo-builder-opt-select" });
@@ -383,6 +386,7 @@ export class BlockBuilderModal extends Modal {
     if (this.opts.sections) lines.push("sections");
     if (this.opts.showCompleted) lines.push("show: completed");
     if (this.opts.noinput) lines.push("noinput");
+    if (this.opts.noMeta) lines.push("nometa");
     return "```opentodo\n" + lines.join("\n") + "\n```";
   }
 

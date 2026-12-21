@@ -17,6 +17,8 @@ export interface BlockOptions {
   showCompleted: boolean;
   /** Hide the quick-add input (read-only dashboards). */
   noinput: boolean;
+  /** Hide the metadata line (due, priority, project, labels, badges). */
+  nometa: boolean;
 }
 
 export function parseBlockOptions(source: string): BlockOptions {
@@ -29,6 +31,7 @@ export function parseBlockOptions(source: string): BlockOptions {
   let sections = false;
   let showCompleted = false;
   let noinput = false;
+  let nometa = false;
   const filterLines: string[] = [];
 
   for (const line of lines) {
@@ -43,6 +46,10 @@ export function parseBlockOptions(source: string): BlockOptions {
     }
     if (trimmed === "noinput") {
       noinput = true;
+      continue;
+    }
+    if (trimmed === "nometa") {
+      nometa = true;
       continue;
     }
     const showMatch = line.trim().match(/^show:\s*(.+)$/i);
@@ -84,5 +91,6 @@ export function parseBlockOptions(source: string): BlockOptions {
     sections,
     showCompleted,
     noinput,
+    nometa,
   };
 }

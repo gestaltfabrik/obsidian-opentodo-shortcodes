@@ -70,8 +70,7 @@ export class SyncEngine implements SyncStore {
 
   private listeners: Set<() => void> = new Set();
   private api: OpenTodoAPI;
-  private pollIntervalConnected: number;
-  private pollIntervalDisconnected: number;
+  private pollIntervalMs: number;
   private startPromise: Promise<void> | null = null;
   private stopped = false;
   private sseRetryTimer: number | null = null;
@@ -93,8 +92,8 @@ export class SyncEngine implements SyncStore {
   constructor(
     api: OpenTodoAPI,
     opts: {
-      pollIntervalConnected: number;
-      pollIntervalDisconnected: number;
+      /** Polling interval in milliseconds (SSE never connects — no CORS). */
+      pollInterval: number;
       /** Persisted state for incremental resume. */
       initialCursor?: number;
       initialGeneration?: string | null;
@@ -113,8 +112,7 @@ export class SyncEngine implements SyncStore {
     this.generation = opts.initialGeneration ?? null;
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.onCacheChange = opts.onCacheChange ?? null;
-    this.pollIntervalConnected = opts.pollIntervalConnected;
-    this.pollIntervalDisconnected = opts.pollIntervalDisconnected;
+    this.pollIntervalMs = Math.max(1000, opts.pollInterval);
     if (opts.initialCache) this.hydrateCache(opts.initialCache);
   }
 
@@ -478,12 +476,19 @@ export class SyncEngine implements SyncStore {
 
   private schedulePoll() {
     if (this.pollTimer) window.clearTimeout(this.pollTimer);
-    const interval = this.sseConnected
-      ? this.pollIntervalConnected
-      : this.pollIntervalDisconnected;
     this.pollTimer = window.setTimeout(() => {
       void this.doSyncExchange().then(() => this.schedulePoll());
-    }, interval);
+    }, this.pollIntervalMs);
+  }
+
+  /** Polling rate changed in the settings — the next scheduled poll uses it. */
+  setPollInterval(ms: number) {
+    this.pollIntervalMs = Math.max(1000, ms);
+  }
+
+  /** Display settings changed: redraw the blocks without syncing. */
+  refreshViews() {
+    this.notifyListeners();
   }
 
   // --- Write operations ---

@@ -11,6 +11,7 @@ describe("parseBlockOptions", () => {
     expect(o.sections).toBe(false);
     expect(o.showCompleted).toBe(false);
     expect(o.noinput).toBe(false);
+    expect(o.nometa).toBe(false);
   });
 
   it("parses subtasks and sections flags", () => {
@@ -63,6 +64,17 @@ describe("parseBlockOptions", () => {
 
   it("noinput is case-insensitive", () => {
     expect(parseBlockOptions("NOINPUT").noinput).toBe(true);
+  });
+
+  it("parses nometa", () => {
+    const o = parseBlockOptions("#Work\nnometa");
+    expect(o.nometa).toBe(true);
+    expect(o.noinput).toBe(false);
+    expect(o.filterSource).toBe("#Work");
+  });
+
+  it("nometa is case-insensitive", () => {
+    expect(parseBlockOptions("NoMeta").nometa).toBe(true);
   });
 
   it("all options together", () => {

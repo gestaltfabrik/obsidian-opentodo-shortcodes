@@ -305,6 +305,21 @@ body.theme-dark {
   opacity: 0.8;
 }
 
+/* Read-only mode ("Edit tasks" setting off): the checkbox is a static
+   marker, and the title itself opens the task in OpenTodo */
+
+.ot-check--static {
+  cursor: default;
+}
+
+.ot-check--static:not(.ot-check--done):hover {
+  background: transparent;
+}
+
+.ot-title--open {
+  cursor: pointer;
+}
+
 .ot-check--done .svg-icon {
   width: 12px;
   height: 12px;

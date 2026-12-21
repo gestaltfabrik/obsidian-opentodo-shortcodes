@@ -53,7 +53,16 @@ Copy `main.js`, `manifest.json` and `styles.css` into the plugin folder.
 3. Enter the **API token** (from OpenTodo: Settings → Integrations → API tokens)
 4. Click **Connect**
 
-Once connected, the screen shows the username and server version.
+Once connected, the screen shows the username and server version, and the display settings:
+
+| Setting | Default | Effect |
+|---|---|---|
+| **Edit tasks** | on | Inline title editing, checkbox, context menu and subtask button inside blocks. When off, blocks are read-only and clicking a title opens the task in OpenTodo. |
+| **Add tasks** | on | Input field at the top of blocks (the "Add a task" command stays available either way). |
+| **Task metadata** | on | Line under the title: due date, priority, project, labels, badges. The per-block `nometa` option overrides it. |
+| **Refresh interval (seconds)** | 30 | How often the server is polled (minimum 10). |
+
+The per-block `noinput` option overrides **Add tasks**; `nometa` overrides **Task metadata**.
 
 ## Usage
 
@@ -198,6 +207,7 @@ more: 10
 | `sections` | Group tasks by section with headers | `sort`, `limit`, `more`, `subtasks` |
 | `show: completed` | Include completed tasks (shown struck through at the end of the list) | all |
 | `noinput` | Hide the quick-add input (read-only dashboards, projected views) | all |
+| `nometa` | Hide the metadata line (due date, priority, project, labels, badges) — title-only rendering | all |
 
 > **Note:** `limit` and `more` are mutually exclusive. If both are present, `limit` takes precedence.
 >
@@ -286,7 +296,7 @@ The plugin uses the same sync protocol as the OpenTodo application:
 
 - **SSE (Server-Sent Events)** for real-time updates;
 - **Incremental sync exchange** by cursor to catch up on missed changes;
-- **Polling**: every 30 seconds, or every 5 minutes while the SSE stream is up.
+- **Polling**: every 30 seconds by default (the **Refresh interval** setting changes it).
 
 The SSE stream is a cross-origin `fetch` (Obsidian's `requestUrl` buffers the whole response and cannot stream), and OpenTodo servers answer no CORS preflight, so the stream usually stays down and the plugin falls back to polling — everything keeps working, only instant push updates are missing. The green dot in the block header appears when the stream is up.
 
