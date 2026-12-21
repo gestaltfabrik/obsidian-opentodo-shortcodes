@@ -9,6 +9,7 @@ import { BlockBuilderModal } from "./blockbuilder";
 import { QuickAddModal } from "./quickaddmodal";
 import { t, tf, setLocale } from "./i18n";
 import { noticeForError } from "./notices";
+import { resolveApiToken } from "./secrets";
 
 export default class OpenTodoShortcodesPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
@@ -20,7 +21,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     await this.loadSettings();
     setLocale();
 
-    this.api = new OpenTodoAPI(this.settings.serverUrl, this.settings.apiToken);
+    this.api = new OpenTodoAPI(this.settings.serverUrl, this.resolveToken());
     this.sync = this.createSyncEngine();
 
     this.registerMarkdownCodeBlockProcessor("opentodo", (source, el, ctx) => {
@@ -171,7 +172,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   async restartSync() {
     this.sync.stop();
     this.started = false;
-    this.api.updateCredentials(this.settings.serverUrl, this.settings.apiToken);
+    this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
     this.sync = this.createSyncEngine();
     if (this.api.configured) {
       await this.startSync();
@@ -191,6 +192,15 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     this.settings.cache = null;
     await this.saveSettings();
     this.api.updateCredentials("", "");
+  }
+
+  /**
+   * API token value. The setting holds a keychain secret *name* (Obsidian's
+   * secret field) — read the value back from SecretStorage; installs created
+   * before that field still store the raw token (fallback inside).
+   */
+  resolveToken(): string {
+    return resolveApiToken(this.app.secretStorage, this.settings.apiToken);
   }
 
   serverBaseUrl(): string {
@@ -446,7 +456,7 @@ class OpenTodoSettingsTab extends PluginSettingTab {
   private async connect() {
     this.plugin.api.updateCredentials(
       this.plugin.settings.serverUrl,
-      this.plugin.settings.apiToken,
+      this.plugin.resolveToken(),
     );
     try {
       const [health, me] = await Promise.all([

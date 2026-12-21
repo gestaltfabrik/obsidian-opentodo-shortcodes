@@ -5371,6 +5371,13 @@ var QuickAddModal = class extends import_obsidian7.Modal {
   }
 };
 
+// src/secrets.ts
+function resolveApiToken(storage, value) {
+  const raw = (value ?? "").trim();
+  if (!raw) return "";
+  return storage?.getSecret(raw) ?? raw;
+}
+
 // src/main.ts
 var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
   settings = { ...DEFAULT_SETTINGS };
@@ -5380,7 +5387,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
   async onload() {
     await this.loadSettings();
     setLocale();
-    this.api = new OpenTodoAPI(this.settings.serverUrl, this.settings.apiToken);
+    this.api = new OpenTodoAPI(this.settings.serverUrl, this.resolveToken());
     this.sync = this.createSyncEngine();
     this.registerMarkdownCodeBlockProcessor("opentodo", (source, el, ctx) => {
       const renderer = new ShortcodeRenderer(
@@ -5508,7 +5515,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
   async restartSync() {
     this.sync.stop();
     this.started = false;
-    this.api.updateCredentials(this.settings.serverUrl, this.settings.apiToken);
+    this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
     this.sync = this.createSyncEngine();
     if (this.api.configured) {
       await this.startSync();
@@ -5527,6 +5534,14 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
     this.settings.cache = null;
     await this.saveSettings();
     this.api.updateCredentials("", "");
+  }
+  /**
+   * API token value. The setting holds a keychain secret *name* (Obsidian's
+   * secret field) — read the value back from SecretStorage; installs created
+   * before that field still store the raw token (fallback inside).
+   */
+  resolveToken() {
+    return resolveApiToken(this.app.secretStorage, this.settings.apiToken);
   }
   serverBaseUrl() {
     let url = this.settings.serverUrl.trim();
@@ -5738,7 +5753,7 @@ var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
   async connect() {
     this.plugin.api.updateCredentials(
       this.plugin.settings.serverUrl,
-      this.plugin.settings.apiToken
+      this.plugin.resolveToken()
     );
     try {
       const [health, me] = await Promise.all([
