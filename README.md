@@ -4,7 +4,7 @@ Obsidian plugin to display and manage [OpenTodo](https://github.com/OpenTodoApp/
 
 ![OpenTodo Shortcodes — task block in a note](assets/opentodo-shortcodes.png)
 
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk) · [☕ Buy me a coffee](https://buymeacoffee.com/gstltfbrk)
+[☕ Buy me a coffee](https://buymeacoffee.com/gstltfbrk)
 
 🇫🇷 [Lire en français](README-FR.md)
 
@@ -324,8 +324,6 @@ Every request to your server carries your API token in an `Authorization: Bearer
 
 ## Support the project
 
-If this plugin is useful to you, you can support me by buying me a coffee 🙌
+If this plugin is useful to you, you can support me by [buying me a coffee](https://buymeacoffee.com/gstltfbrk) 🙌
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
-
-Link: [Buy Me a Coffee](https://buymeacoffee.com/gstltfbrk)
