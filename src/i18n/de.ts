@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "Zeile mit Fälligkeitsdatum, Priorität, Projekt, Labels und Abzeichen unter dem Titel.",
   "settings.poll-interval": "Aktualisierungsintervall (Sekunden)",
   "settings.poll-interval-desc": "Wie oft der Server abgefragt wird. Standard 30, Minimum 10.",
+  "settings.display-heading": "Anzeige",
   "offline-create": "Offline - die Änderung konnte nicht gespeichert werden. Verbindung wiederherstellen und erneut versuchen.",
   "cancel": "Abbrechen",
   "create": "Erstellen",

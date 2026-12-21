@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "Riga con data, priorità, progetto, etichette e badge sotto il titolo.",
   "settings.poll-interval": "Intervallo di aggiornamento (secondi)",
   "settings.poll-interval-desc": "Ogni quanto viene interrogato il server. 30 di default, 10 minimo.",
+  "settings.display-heading": "Visualizzazione",
   "offline-create": "Offline - non è stato possibile salvare la modifica. Riconnettiti e riprova.",
   "cancel": "Annulla",
   "create": "Crea",

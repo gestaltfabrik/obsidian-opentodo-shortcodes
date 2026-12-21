@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "Linha com data, prioridade, projeto, etiquetas e emblemas abaixo do título.",
   "settings.poll-interval": "Intervalo de atualização (segundos)",
   "settings.poll-interval-desc": "Frequência de consulta ao servidor. 30 por padrão, 10 mínimo.",
+  "settings.display-heading": "Exibição",
   "offline-create": "Sem conexão - não foi possível guardar a alteração. Reconecte e tente novamente.",
   "cancel": "Cancelar",
   "create": "Criar",

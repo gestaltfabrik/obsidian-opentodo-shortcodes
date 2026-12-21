@@ -885,7 +885,8 @@ var strings = {
   "settings.show-meta-desc": "Ligne date, priorit\xE9, projet, \xE9tiquettes et badges sous le titre.",
   "settings.poll-interval": "Intervalle d'actualisation (secondes)",
   "settings.poll-interval-desc": "Fr\xE9quence d'interrogation du serveur. 30 par d\xE9faut, 10 minimum.",
-  "offline-create": "Hors ligne \u2014 impossible de cr\xE9er la t\xE2che. Reconnectez-vous et r\xE9essayez.",
+  "settings.display-heading": "Affichage",
+  "offline-create": "Hors ligne - la modification n'a pas pu \xEAtre enregistr\xE9e. Reconnectez-vous et r\xE9essayez.",
   "cancel": "Annuler",
   "create": "Cr\xE9er",
   "subtask-of": "Sous-t\xE2che de \xAB {title} \xBB",
@@ -1036,7 +1037,8 @@ var strings2 = {
   "settings.show-meta-desc": "Due date, priority, project, labels and badges line under the title.",
   "settings.poll-interval": "Refresh interval (seconds)",
   "settings.poll-interval-desc": "How often the server is polled. 30 by default, 10 minimum.",
-  "offline-create": "Offline \u2014 the task cannot be created. Reconnect and try again.",
+  "settings.display-heading": "Display",
+  "offline-create": "Offline - the change could not be saved. Reconnect and try again.",
   "cancel": "Cancel",
   "create": "Create",
   "subtask-of": 'Subtask of "{title}"',
@@ -1186,7 +1188,8 @@ var strings3 = {
   "settings.show-meta-desc": "Zeile mit F\xE4lligkeitsdatum, Priorit\xE4t, Projekt, Labels und Abzeichen unter dem Titel.",
   "settings.poll-interval": "Aktualisierungsintervall (Sekunden)",
   "settings.poll-interval-desc": "Wie oft der Server abgefragt wird. Standard 30, Minimum 10.",
-  "offline-create": "Offline \u2014 die Aufgabe kann nicht erstellt werden. Verbindung wiederherstellen und erneut versuchen.",
+  "settings.display-heading": "Anzeige",
+  "offline-create": "Offline - die \xC4nderung konnte nicht gespeichert werden. Verbindung wiederherstellen und erneut versuchen.",
   "cancel": "Abbrechen",
   "create": "Erstellen",
   "subtask-of": 'Teilaufgabe von "{title}"',
@@ -1336,7 +1339,8 @@ var strings4 = {
   "settings.show-meta-desc": "L\xEDnea con fecha, prioridad, proyecto, etiquetas e insignias bajo el t\xEDtulo.",
   "settings.poll-interval": "Intervalo de actualizaci\xF3n (segundos)",
   "settings.poll-interval-desc": "Frecuencia de consulta al servidor. 30 por defecto, 10 m\xEDnimo.",
-  "offline-create": "Sin conexi\xF3n \u2014 no se puede crear la tarea. Reconecta e int\xE9ntalo de nuevo.",
+  "settings.display-heading": "Visualizaci\xF3n",
+  "offline-create": "Sin conexi\xF3n - no se pudo guardar el cambio. Reconecta e int\xE9ntalo de nuevo.",
   "cancel": "Cancelar",
   "create": "Crear",
   "subtask-of": 'Subtarea de "{title}"',
@@ -1486,7 +1490,8 @@ var strings5 = {
   "settings.show-meta-desc": "Riga con data, priorit\xE0, progetto, etichette e badge sotto il titolo.",
   "settings.poll-interval": "Intervallo di aggiornamento (secondi)",
   "settings.poll-interval-desc": "Ogni quanto viene interrogato il server. 30 di default, 10 minimo.",
-  "offline-create": "Offline \u2014 impossibile creare l'attivit\xE0. Riconnettiti e riprova.",
+  "settings.display-heading": "Visualizzazione",
+  "offline-create": "Offline - non \xE8 stato possibile salvare la modifica. Riconnettiti e riprova.",
   "cancel": "Annulla",
   "create": "Crea",
   "subtask-of": 'Sottocomito di "{title}"',
@@ -1636,7 +1641,8 @@ var strings6 = {
   "settings.show-meta-desc": "Regel met datum, prioriteit, project, labels en badges onder de titel.",
   "settings.poll-interval": "Vernieuwingsinterval (seconden)",
   "settings.poll-interval-desc": "Hoe vaak de server wordt bevraagd. 30 standaard, 10 minimum.",
-  "offline-create": "Offline \u2014 de taak kan niet worden aangemaakt. Maak opnieuw verbinding en probeer het opnieuw.",
+  "settings.display-heading": "Weergave",
+  "offline-create": "Offline - de wijziging kon niet worden opgeslagen. Maak opnieuw verbinding en probeer het opnieuw.",
   "cancel": "Annuleren",
   "create": "Aanmaken",
   "subtask-of": 'Subtaak van "{title}"',
@@ -1786,7 +1792,8 @@ var strings7 = {
   "settings.show-meta-desc": "Wiersz z dat\u0105, priorytetem, projektem, etykietami i plakietkami pod tytu\u0142em.",
   "settings.poll-interval": "Interwa\u0142 od\u015Bwie\u017Cania (sekundy)",
   "settings.poll-interval-desc": "Jak cz\u0119sto odpytywany jest serwer. Domy\u015Blnie 30, minimum 10.",
-  "offline-create": "Offline \u2014 nie mo\u017Cna utworzy\u0107 zadania. Po\u0142\u0105cz si\u0119 ponownie i spr\xF3buj jeszcze raz.",
+  "settings.display-heading": "Wy\u015Bwietlanie",
+  "offline-create": "Offline - nie uda\u0142o si\u0119 zapisa\u0107 zmiany. Po\u0142\u0105cz si\u0119 ponownie i spr\xF3buj jeszcze raz.",
   "cancel": "Anuluj",
   "create": "Utw\xF3rz",
   "subtask-of": 'Podzadanie dla "{title}"',
@@ -1936,7 +1943,8 @@ var strings8 = {
   "settings.show-meta-desc": "Linha com data, prioridade, projeto, etiquetas e emblemas abaixo do t\xEDtulo.",
   "settings.poll-interval": "Intervalo de atualiza\xE7\xE3o (segundos)",
   "settings.poll-interval-desc": "Frequ\xEAncia de consulta ao servidor. 30 por padr\xE3o, 10 m\xEDnimo.",
-  "offline-create": "Sem conex\xE3o \u2014 n\xE3o \xE9 poss\xEDvel criar a tarefa. Reconecte e tente novamente.",
+  "settings.display-heading": "Exibi\xE7\xE3o",
+  "offline-create": "Sem conex\xE3o - n\xE3o foi poss\xEDvel guardar a altera\xE7\xE3o. Reconecte e tente novamente.",
   "cancel": "Cancelar",
   "create": "Criar",
   "subtask-of": 'Subtarefa de "{title}"',
@@ -2086,7 +2094,8 @@ var strings9 = {
   "settings.show-meta-desc": "Ba\u015Fl\u0131\u011F\u0131n alt\u0131nda tarih, \xF6ncelik, proje, etiketler ve rozetler sat\u0131r\u0131.",
   "settings.poll-interval": "Yenileme aral\u0131\u011F\u0131 (saniye)",
   "settings.poll-interval-desc": "Sunucunun ne s\u0131kl\u0131kla sorgulanaca\u011F\u0131. Varsay\u0131lan 30, en az 10.",
-  "offline-create": "\xC7evrimd\u0131\u015F\u0131 \u2014 g\xF6rev olu\u015Fturulam\u0131yor. Yeniden ba\u011Flan\u0131n ve tekrar deneyin.",
+  "settings.display-heading": "G\xF6r\xFCn\xFCm",
+  "offline-create": "\xC7evrimd\u0131\u015F\u0131 - de\u011Fi\u015Fiklik kaydedilemedi. Yeniden ba\u011Flan\u0131n ve tekrar deneyin.",
   "cancel": "\u0130ptal",
   "create": "Olu\u015Ftur",
   "subtask-of": '"{title}" alt g\xF6revi',
@@ -2236,7 +2245,8 @@ var strings10 = {
   "settings.show-meta-desc": "\u0421\u0442\u0440\u043E\u043A\u0430 \u0441 \u0434\u0430\u0442\u043E\u0439, \u043F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442\u043E\u043C, \u043F\u0440\u043E\u0435\u043A\u0442\u043E\u043C, \u043C\u0435\u0442\u043A\u0430\u043C\u0438 \u0438 \u0437\u043D\u0430\u0447\u043A\u0430\u043C\u0438 \u043F\u043E\u0434 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u043C.",
   "settings.poll-interval": "\u0418\u043D\u0442\u0435\u0440\u0432\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F (\u0441\u0435\u043A\u0443\u043D\u0434\u044B)",
   "settings.poll-interval-desc": "\u041A\u0430\u043A \u0447\u0430\u0441\u0442\u043E \u043E\u043F\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u0441\u0435\u0440\u0432\u0435\u0440. \u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E 30, \u043C\u0438\u043D\u0438\u043C\u0443\u043C 10.",
-  "offline-create": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 \u2014 \u0437\u0430\u0434\u0430\u0447\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u0431\u044B\u0442\u044C \u0441\u043E\u0437\u0434\u0430\u043D\u0430. \u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
+  "settings.display-heading": "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435",
+  "offline-create": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 - \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C. \u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
   "cancel": "\u041E\u0442\u043C\u0435\u043D\u0430",
   "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
   "subtask-of": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0434\u043B\u044F \xAB{title}\xBB",
@@ -2395,7 +2405,8 @@ var strings11 = {
   "settings.show-meta-desc": "R\xE2ndul cu data, prioritatea, proiectul, etichetele \u0219i insignele sub titlu.",
   "settings.poll-interval": "Interval de actualizare (secunde)",
   "settings.poll-interval-desc": "C\xE2t de des este interogat serverul. 30 implicit, minimum 10.",
-  "offline-create": "F\u0103r\u0103 conexiune \u2014 sarcina nu poate fi creat\u0103. Reconecta\u021Bi-v\u0103 \u0219i \xEEncerca\u021Bi din nou.",
+  "settings.display-heading": "Afi\u0219are",
+  "offline-create": "F\u0103r\u0103 conexiune - modificarea nu a putut fi salvat\u0103. Reconecta\u021Bi-v\u0103 \u0219i \xEEncerca\u021Bi din nou.",
   "cancel": "Anulare",
   "create": "Creare",
   "subtask-of": "Subsarcin\u0103 a \u201E{title}\u201D",
@@ -2551,7 +2562,8 @@ var strings12 = {
   "settings.show-meta-desc": "\u30BF\u30A4\u30C8\u30EB\u306E\u4E0B\u306E\u65E5\u4ED8\u30FB\u512A\u5148\u5EA6\u30FB\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30FB\u30E9\u30D9\u30EB\u30FB\u30D0\u30C3\u30B8\u306E\u884C\u3002",
   "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
   "settings.poll-interval-desc": "\u30B5\u30FC\u30D0\u30FC\u3092\u554F\u3044\u5408\u308F\u305B\u308B\u983B\u5EA6\u3002\u65E2\u5B9A\u306F 30\u3001\u6700\u5C0F 10\u3002",
-  "offline-create": "\u30AA\u30D5\u30E9\u30A4\u30F3 \u2014 \u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3002\u63A5\u7D9A\u3092\u56DE\u5FA9\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "settings.display-heading": "\u8868\u793A",
+  "offline-create": "\u30AA\u30D5\u30E9\u30A4\u30F3 - \u5909\u66F4\u3092\u4FDD\u5B58\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u63A5\u7D9A\u3092\u56DE\u5FA9\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
   "create": "\u4F5C\u6210",
   "subtask-of": "\u300C{title}\u300D\u306E\u30B5\u30D6\u30BF\u30B9\u30AF",
@@ -2701,7 +2713,8 @@ var strings13 = {
   "settings.show-meta-desc": "\u6A19\u984C\u4E0B\u65B9\u7684\u65E5\u671F\u3001\u512A\u5148\u9806\u5E8F\u3001\u5C08\u6848\u3001\u6A19\u7C64\u8207\u5FBD\u7AE0\u5217\u3002",
   "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
   "settings.poll-interval-desc": "\u67E5\u8A62\u4F3A\u670D\u5668\u7684\u983B\u7387\u3002\u9810\u8A2D 30\uFF0C\u6700\u5C0F 10\u3002",
-  "offline-create": "\u96E2\u7DDA \u2014 \u7121\u6CD5\u5EFA\u7ACB\u4EFB\u52D9\u3002\u8ACB\u91CD\u65B0\u9023\u7DDA\u5F8C\u518D\u8A66\u4E00\u6B21\u3002",
+  "settings.display-heading": "\u986F\u793A",
+  "offline-create": "\u96E2\u7DDA - \u7121\u6CD5\u5132\u5B58\u8B8A\u66F4\u3002\u8ACB\u91CD\u65B0\u9023\u7DDA\u5F8C\u518D\u8A66\u4E00\u6B21\u3002",
   "cancel": "\u53D6\u6D88",
   "create": "\u5EFA\u7ACB",
   "subtask-of": "\u300C{title}\u300D\u7684\u5B50\u4EFB\u52D9",
@@ -5793,33 +5806,37 @@ var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
           this.scheduleCredits();
         }
       });
-      definitions.push(
-        {
-          name: t("settings.allow-edit"),
-          desc: t("settings.allow-edit-desc"),
-          control: { type: "toggle", key: "allowEdit", defaultValue: true }
-        },
-        {
-          name: t("settings.allow-create"),
-          desc: t("settings.allow-create-desc"),
-          control: { type: "toggle", key: "allowCreate", defaultValue: true }
-        },
-        {
-          name: t("settings.show-meta"),
-          desc: t("settings.show-meta-desc"),
-          control: { type: "toggle", key: "showMeta", defaultValue: true }
-        },
-        {
-          name: t("settings.poll-interval"),
-          desc: t("settings.poll-interval-desc"),
-          control: {
-            type: "number",
-            key: "pollInterval",
-            min: 10,
-            defaultValue: DEFAULT_SETTINGS.pollInterval
+      definitions.push({
+        type: "group",
+        heading: t("settings.display-heading"),
+        items: [
+          {
+            name: t("settings.allow-edit"),
+            desc: t("settings.allow-edit-desc"),
+            control: { type: "toggle", key: "allowEdit", defaultValue: true }
+          },
+          {
+            name: t("settings.allow-create"),
+            desc: t("settings.allow-create-desc"),
+            control: { type: "toggle", key: "allowCreate", defaultValue: true }
+          },
+          {
+            name: t("settings.show-meta"),
+            desc: t("settings.show-meta-desc"),
+            control: { type: "toggle", key: "showMeta", defaultValue: true }
+          },
+          {
+            name: t("settings.poll-interval"),
+            desc: t("settings.poll-interval-desc"),
+            control: {
+              type: "number",
+              key: "pollInterval",
+              min: 10,
+              defaultValue: DEFAULT_SETTINGS.pollInterval
+            }
           }
-        }
-      );
+        ]
+      });
     } else {
       definitions.push({
         name: t("settings.connect"),
@@ -5927,15 +5944,8 @@ var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
     line2.appendChild(link("mailto:code@bocan.work", feat.linkText, false));
     line2.appendText(feat.after);
     const coffee = info.createDiv({ cls: "opentodo-credits-coffee" });
-    const coffeeLink = link("https://buymeacoffee.com/gstltfbrk", "");
-    coffeeLink.createEl("img", {
-      attr: {
-        src: "https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black",
-        alt: "Buy Me A Coffee"
-      }
-    });
-    coffee.appendChild(coffeeLink);
-    coffee.appendText(" ");
-    coffee.appendChild(link("https://buymeacoffee.com/gstltfbrk", "Buy Me a Coffee"));
+    const coffeeBtn = link("https://buymeacoffee.com/gstltfbrk", "\u2615 Buy Me a Coffee");
+    coffeeBtn.addClass("opentodo-coffee-btn");
+    coffee.appendChild(coffeeBtn);
   }
 };

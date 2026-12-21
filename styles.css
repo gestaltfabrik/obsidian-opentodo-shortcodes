@@ -589,13 +589,23 @@ body.theme-dark {
   margin-top: 8px;
 }
 
-.opentodo-credits-coffee img {
-  height: 20px;
-  vertical-align: middle;
+/* Buy Me a Coffee: a yellow button-shaped link, no remote image (so no
+   network request from the settings page). */
+.opentodo-coffee-btn {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: 6px;
+  background: #ffdd00;
+  color: #1a1a1a;
+  font-weight: 600;
+  text-decoration: none;
+  line-height: 1.6;
 }
 
-.opentodo-credits-coffee a {
-  vertical-align: middle;
+.opentodo-coffee-btn:hover {
+  background: #ffe74d;
+  color: #1a1a1a;
+  text-decoration: none;
 }
 
 /* ── Subtask modal ── */

@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "Строка с датой, приоритетом, проектом, метками и значками под названием.",
   "settings.poll-interval": "Интервал обновления (секунды)",
   "settings.poll-interval-desc": "Как часто опрашивается сервер. По умолчанию 30, минимум 10.",
+  "settings.display-heading": "Отображение",
   "offline-create": "Нет сети - изменение не удалось сохранить. Восстановите соединение и повторите попытку.",
   "cancel": "Отмена",
   "create": "Создать",

@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "Başlığın altında tarih, öncelik, proje, etiketler ve rozetler satırı.",
   "settings.poll-interval": "Yenileme aralığı (saniye)",
   "settings.poll-interval-desc": "Sunucunun ne sıklıkla sorgulanacağı. Varsayılan 30, en az 10.",
+  "settings.display-heading": "Görünüm",
   "offline-create": "Çevrimdışı - değişiklik kaydedilemedi. Yeniden bağlanın ve tekrar deneyin.",
   "cancel": "İptal",
   "create": "Oluştur",

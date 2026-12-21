@@ -39,6 +39,7 @@ export const strings = {
   "settings.show-meta-desc": "Ligne date, priorité, projet, étiquettes et badges sous le titre.",
   "settings.poll-interval": "Intervalle d'actualisation (secondes)",
   "settings.poll-interval-desc": "Fréquence d'interrogation du serveur. 30 par défaut, 10 minimum.",
+  "settings.display-heading": "Affichage",
   "offline-create": "Hors ligne - la modification n'a pas pu être enregistrée. Reconnectez-vous et réessayez.",
   "cancel": "Annuler",
   "create": "Créer",

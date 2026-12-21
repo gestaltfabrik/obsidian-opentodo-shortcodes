@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "タイトルの下の日付・優先度・プロジェクト・ラベル・バッジの行。",
   "settings.poll-interval": "更新間隔（秒）",
   "settings.poll-interval-desc": "サーバーを問い合わせる頻度。既定は 30、最小 10。",
+  "settings.display-heading": "表示",
   "offline-create": "オフライン - 変更を保存できませんでした。接続を回復して再試行してください。",
   "cancel": "キャンセル",
   "create": "作成",

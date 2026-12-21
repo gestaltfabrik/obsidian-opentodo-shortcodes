@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "Due date, priority, project, labels and badges line under the title.",
   "settings.poll-interval": "Refresh interval (seconds)",
   "settings.poll-interval-desc": "How often the server is polled. 30 by default, 10 minimum.",
+  "settings.display-heading": "Display",
   "offline-create": "Offline - the change could not be saved. Reconnect and try again.",
   "cancel": "Cancel",
   "create": "Create",

@@ -395,33 +395,39 @@ class OpenTodoSettingsTab extends PluginSettingTab {
         },
       });
 
-      definitions.push(
-        {
-          name: t("settings.allow-edit"),
-          desc: t("settings.allow-edit-desc"),
-          control: { type: "toggle", key: "allowEdit", defaultValue: true },
-        },
-        {
-          name: t("settings.allow-create"),
-          desc: t("settings.allow-create-desc"),
-          control: { type: "toggle", key: "allowCreate", defaultValue: true },
-        },
-        {
-          name: t("settings.show-meta"),
-          desc: t("settings.show-meta-desc"),
-          control: { type: "toggle", key: "showMeta", defaultValue: true },
-        },
-        {
-          name: t("settings.poll-interval"),
-          desc: t("settings.poll-interval-desc"),
-          control: {
-            type: "number",
-            key: "pollInterval",
-            min: 10,
-            defaultValue: DEFAULT_SETTINGS.pollInterval,
+      // The display options live in their own group (own card, own heading),
+      // separate from the connection details above.
+      definitions.push({
+        type: "group",
+        heading: t("settings.display-heading"),
+        items: [
+          {
+            name: t("settings.allow-edit"),
+            desc: t("settings.allow-edit-desc"),
+            control: { type: "toggle", key: "allowEdit", defaultValue: true },
           },
-        },
-      );
+          {
+            name: t("settings.allow-create"),
+            desc: t("settings.allow-create-desc"),
+            control: { type: "toggle", key: "allowCreate", defaultValue: true },
+          },
+          {
+            name: t("settings.show-meta"),
+            desc: t("settings.show-meta-desc"),
+            control: { type: "toggle", key: "showMeta", defaultValue: true },
+          },
+          {
+            name: t("settings.poll-interval"),
+            desc: t("settings.poll-interval-desc"),
+            control: {
+              type: "number",
+              key: "pollInterval",
+              min: 10,
+              defaultValue: DEFAULT_SETTINGS.pollInterval,
+            },
+          },
+        ],
+      });
     } else {
       definitions.push({
         name: t("settings.connect"),
@@ -552,19 +558,12 @@ class OpenTodoSettingsTab extends PluginSettingTab {
     line2.appendChild(link("mailto:code@bocan.work", feat.linkText, false));
     line2.appendText(feat.after);
 
-    // Same discreet badge as the README (static shields.io image), plus a
-    // plain text link: the image is not rendered everywhere (the Obsidian
-    // community site strips remote images).
+    // A plain yellow button-shaped link: no remote badge image, so the
+    // settings page makes no request outside the user's own server (the
+    // shields.io image was the plugin's only third-party request).
     const coffee = info.createDiv({ cls: "opentodo-credits-coffee" });
-    const coffeeLink = link("https://buymeacoffee.com/gstltfbrk", "");
-    coffeeLink.createEl("img", {
-      attr: {
-        src: "https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black",
-        alt: "Buy Me A Coffee",
-      },
-    });
-    coffee.appendChild(coffeeLink);
-    coffee.appendText(" ");
-    coffee.appendChild(link("https://buymeacoffee.com/gstltfbrk", "Buy Me a Coffee"));
+    const coffeeBtn = link("https://buymeacoffee.com/gstltfbrk", "☕ Buy Me a Coffee");
+    coffeeBtn.addClass("opentodo-coffee-btn");
+    coffee.appendChild(coffeeBtn);
   }
 }

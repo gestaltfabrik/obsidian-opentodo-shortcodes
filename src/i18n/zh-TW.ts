@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "標題下方的日期、優先順序、專案、標籤與徽章列。",
   "settings.poll-interval": "更新間隔（秒）",
   "settings.poll-interval-desc": "查詢伺服器的頻率。預設 30，最小 10。",
+  "settings.display-heading": "顯示",
   "offline-create": "離線 - 無法儲存變更。請重新連線後再試一次。",
   "cancel": "取消",
   "create": "建立",

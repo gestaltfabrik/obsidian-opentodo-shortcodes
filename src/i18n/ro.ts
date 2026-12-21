@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "Rândul cu data, prioritatea, proiectul, etichetele și insignele sub titlu.",
   "settings.poll-interval": "Interval de actualizare (secunde)",
   "settings.poll-interval-desc": "Cât de des este interogat serverul. 30 implicit, minimum 10.",
+  "settings.display-heading": "Afișare",
   "offline-create": "Fără conexiune - modificarea nu a putut fi salvată. Reconectați-vă și încercați din nou.",
   "cancel": "Anulare",
   "create": "Creare",

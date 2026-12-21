@@ -41,6 +41,7 @@ export const strings: typeof frStrings = {
   "settings.show-meta-desc": "Wiersz z datą, priorytetem, projektem, etykietami i plakietkami pod tytułem.",
   "settings.poll-interval": "Interwał odświeżania (sekundy)",
   "settings.poll-interval-desc": "Jak często odpytywany jest serwer. Domyślnie 30, minimum 10.",
+  "settings.display-heading": "Wyświetlanie",
   "offline-create": "Offline - nie udało się zapisać zmiany. Połącz się ponownie i spróbuj jeszcze raz.",
   "cancel": "Anuluj",
   "create": "Utwórz",
