@@ -5687,5 +5687,7 @@ var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
       }
     });
     coffee.appendChild(coffeeLink);
+    coffee.appendText(" ");
+    coffee.appendChild(link("https://buymeacoffee.com/gstltfbrk", "Buy Me a Coffee"));
   }
 };

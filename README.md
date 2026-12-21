@@ -1,10 +1,10 @@
 # OpenTodo Shortcodes
 
-Obsidian plugin to display and manage [OpenTodo](https://open-todo.app/) tasks directly in your notes, using filtered code blocks.
+Obsidian plugin to display and manage [OpenTodo](https://github.com/OpenTodoApp/OpenTodo) tasks directly in your notes, using filtered code blocks.
 
 ![OpenTodo Shortcodes — task block in a note](assets/opentodo-shortcodes.png)
 
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk) · [☕ Buy me a coffee](https://buymeacoffee.com/gstltfbrk)
 
 🇫🇷 [Lire en français](README-FR.md)
 
@@ -327,3 +327,5 @@ Every request to your server carries your API token in an `Authorization: Bearer
 If this plugin is useful to you, you can support me by buying me a coffee 🙌
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
+
+Link: [Buy Me a Coffee](https://buymeacoffee.com/gstltfbrk)

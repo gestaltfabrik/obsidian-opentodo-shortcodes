@@ -572,6 +572,10 @@ body.theme-dark {
   vertical-align: middle;
 }
 
+.opentodo-credits-coffee a {
+  vertical-align: middle;
+}
+
 /* ── Subtask modal ── */
 
 .ot-modal-overlay {

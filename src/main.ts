@@ -531,7 +531,9 @@ class OpenTodoSettingsTab extends PluginSettingTab {
     line2.appendChild(link("mailto:code@bocan.work", feat.linkText, false));
     line2.appendText(feat.after);
 
-    // Same discreet badge as the README (static shields.io image)
+    // Same discreet badge as the README (static shields.io image), plus a
+    // plain text link: the image is not rendered everywhere (the Obsidian
+    // community site strips remote images).
     const coffee = info.createDiv({ cls: "opentodo-credits-coffee" });
     const coffeeLink = link("https://buymeacoffee.com/gstltfbrk", "");
     coffeeLink.createEl("img", {
@@ -541,5 +543,7 @@ class OpenTodoSettingsTab extends PluginSettingTab {
       },
     });
     coffee.appendChild(coffeeLink);
+    coffee.appendText(" ");
+    coffee.appendChild(link("https://buymeacoffee.com/gstltfbrk", "Buy Me a Coffee"));
   }
 }

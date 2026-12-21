@@ -1,10 +1,10 @@
 # OpenTodo Shortcodes
 
-Plugin Obsidian pour afficher et gérer des tâches [OpenTodo](https://open-todo.app/) directement dans vos notes, via des blocs de code filtrés.
+Plugin Obsidian pour afficher et gérer des tâches [OpenTodo](https://github.com/OpenTodoApp/OpenTodo) directement dans vos notes, via des blocs de code filtrés.
 
 ![OpenTodo Shortcodes — bloc de tâches dans une note](assets/opentodo-shortcodes.png)
 
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk) · [☕ Buy me a coffee](https://buymeacoffee.com/gstltfbrk)
 
 🇬🇧 [Read in English](README.md)
 
@@ -325,7 +325,8 @@ Chaque requête vers votre serveur porte votre jeton API dans un en-tête `Autho
 
 ## Soutenir le projet
 
-Si ce plugin vous est utile au quotidien, vous pouvez me soutenir en m'offrant un café 🙌
+Si ce plugin vous est utile, vous pouvez me soutenir en m'offrant un café 🙌
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gstltfbrk)
 
+Lien : [Buy Me a Coffee](https://buymeacoffee.com/gstltfbrk)
