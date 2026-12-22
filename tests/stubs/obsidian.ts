@@ -16,7 +16,16 @@ export class Notice {
   constructor(public message: string) {}
 }
 
-/** Network call used by src/api.ts (never reached in unit tests). */
-export const requestUrl = async (): Promise<never> => {
-  throw new Error("requestUrl is not available in tests");
+/**
+ * Network call used by src/api.ts. Tests that exercise the API set `respond`
+ * to feed it a fake response; everywhere else it refuses, so a module under
+ * test cannot reach the network by accident.
+ */
+export const requestUrlStub: { respond: ((params: unknown) => unknown) | null } = {
+  respond: null,
+};
+
+export const requestUrl = async (params: unknown): Promise<unknown> => {
+  if (!requestUrlStub.respond) throw new Error("requestUrl is not available in tests");
+  return requestUrlStub.respond(params);
 };

@@ -19,6 +19,12 @@ export class ConfirmModal extends Modal {
       confirmLabel: string;
       /** Runs on click; throwing keeps the modal open. */
       onConfirm: () => Promise<void>;
+      /**
+       * Darken what is behind (default true). Turned off when the dialog
+       * opens on top of another modal that must stay visible (the task
+       * editor): a dimmed overlay hides it completely.
+       */
+      dimBackground?: boolean;
     },
   ) {
     super(app);
@@ -27,6 +33,14 @@ export class ConfirmModal extends Modal {
   onOpen() {
     const el = this.contentEl;
     el.addClass("opentodo-confirm");
+    // A compact dialog, not Obsidian's 560px modal box: it must not cover
+    // the modal that opened it (the task editor).
+    this.modalEl.addClass("opentodo-confirm-modal");
+    if (this.opts.dimBackground === false) {
+      // Read by Modal.open() right after onOpen(): no dark overlay. The
+      // property exists at runtime but is missing from the type definitions.
+      (this as unknown as { dimBackground: boolean }).dimBackground = false;
+    }
     this.titleEl.setText(this.opts.title);
 
     const footer = el.createDiv({ cls: "opentodo-confirm-footer" });

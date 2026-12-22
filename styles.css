@@ -1210,6 +1210,13 @@ body.theme-dark {
 
 /* ── Confirmation modal (delete a task) ── */
 
+/* Obsidian sizes a modal with --dialog-width (560px): a question with two
+   buttons does not need that, and when the dialog opens on top of the task
+   editor a 560px box would hide it entirely. */
+.modal.opentodo-confirm-modal {
+  --dialog-width: min(360px, 90vw);
+}
+
 .opentodo-confirm-footer {
   display: flex;
   justify-content: flex-end;

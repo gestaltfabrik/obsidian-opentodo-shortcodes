@@ -84,11 +84,17 @@ var OpenTodoAPI = class {
       throw: false
     });
     if (resp.status >= 400) {
-      const body = resp.json;
-      const msg = body?.error?.message ?? resp.text ?? `HTTP ${resp.status}`;
+      let body = null;
+      try {
+        body = JSON.parse(resp.text || "null");
+      } catch {
+        body = null;
+      }
+      const msg = body?.error?.message ?? (resp.text || `HTTP ${resp.status}`);
       throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`);
     }
-    return resp.json;
+    if (!resp.text.trim()) return void 0;
+    return JSON.parse(resp.text);
   }
   async healthz() {
     return this.request("/healthz");
@@ -4407,6 +4413,10 @@ var ConfirmModal = class extends import_obsidian6.Modal {
   onOpen() {
     const el = this.contentEl;
     el.addClass("opentodo-confirm");
+    this.modalEl.addClass("opentodo-confirm-modal");
+    if (this.opts.dimBackground === false) {
+      this.dimBackground = false;
+    }
     this.titleEl.setText(this.opts.title);
     const footer = el.createDiv({ cls: "opentodo-confirm-footer" });
     const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
@@ -4437,14 +4447,15 @@ var ConfirmModal = class extends import_obsidian6.Modal {
 };
 
 // src/deletetask.ts
-function confirmDeleteTask(app, engine, task, onDeleted) {
+function confirmDeleteTask(app, engine, task, opts = {}) {
   new ConfirmModal(app, {
     title: tf("delete-confirm")(task.title),
     confirmLabel: t("delete-task"),
+    dimBackground: opts.dimBackground,
     onConfirm: async () => {
       await engine.pushDeleteTask(task.id);
       new import_obsidian7.Notice(t("task-deleted"));
-      onDeleted?.();
+      opts.onDeleted?.();
     }
   }).open();
 }
@@ -4672,7 +4683,10 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
       }
     };
     deleteBtn.addEventListener("click", () => {
-      confirmDeleteTask(this.app, this.engine, this.task, () => this.close());
+      confirmDeleteTask(this.app, this.engine, this.task, {
+        dimBackground: false,
+        onDeleted: () => this.close()
+      });
     });
     cancelBtn.addEventListener("click", () => this.close());
     saveBtn.addEventListener("click", () => void save());

@@ -1,0 +1,71 @@
+import { describe, it, expect, afterEach } from "vitest";
+import { OpenTodoAPI, ApiError } from "../src/api";
+import { requestUrlStub } from "./stubs/obsidian";
+
+/**
+ * A response shaped like Obsidian's RequestUrlResponse: `json` is a getter
+ * that parses `text`, so an empty body throws there (the bug this file
+ * pins down: DELETE answers 204 with no content).
+ */
+function fakeResponse(status: number, text: string) {
+  return {
+    status,
+    text,
+    get json(): unknown {
+      return JSON.parse(text);
+    },
+  };
+}
+
+const api = () => new OpenTodoAPI("https://to2.example", "tok");
+
+afterEach(() => {
+  requestUrlStub.respond = null;
+});
+
+describe("OpenTodoAPI", () => {
+  it("succeeds on a 204 with an empty body (DELETE)", async () => {
+    requestUrlStub.respond = () => fakeResponse(204, "");
+    await expect(api().deleteTask("t1")).resolves.toBeUndefined();
+  });
+
+  it("sends the DELETE on the task path", async () => {
+    const seen: Array<{ url?: string; method?: string }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { url?: string; method?: string });
+      return fakeResponse(204, "");
+    };
+    await api().deleteTask("t 1");
+    expect(seen[0].method).toBe("DELETE");
+    expect(seen[0].url).toBe("https://to2.example/api/v1/tasks/t%201");
+  });
+
+  it("parses a JSON body on success", async () => {
+    requestUrlStub.respond = () => fakeResponse(200, JSON.stringify({ tasks: [{ id: "t1" }] }));
+    expect(await api().getTasks()).toEqual([{ id: "t1" }]);
+  });
+
+  it("keeps the server message on an error status", async () => {
+    requestUrlStub.respond = () =>
+      fakeResponse(400, JSON.stringify({ error: { message: "name must not be blank" } }));
+    await expect(api().createProject("")).rejects.toThrow(
+      "OpenTodo API 400: name must not be blank",
+    );
+  });
+
+  it("reports the HTTP status when the error body is not JSON", async () => {
+    requestUrlStub.respond = () => fakeResponse(502, "<html>bad gateway</html>");
+    const err = await api().getTasks().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(502);
+    expect((err as Error).message).toBe("OpenTodo API 502: <html>bad gateway</html>");
+  });
+
+  it("reports the HTTP status when the error body is empty", async () => {
+    requestUrlStub.respond = () => fakeResponse(500, "");
+    const err = await api().getTasks().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(500);
+    expect((err as Error).message).toBe("OpenTodo API 500: HTTP 500");
+  });
+});

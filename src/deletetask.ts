@@ -9,22 +9,26 @@ import type { Task } from "./types";
  * Ask for confirmation in a modal, then delete the task on the server.
  * Shared by the context menu entry and the editor modal button so both paths
  * behave the same (same question, same notice, same error handling).
- * `onDeleted` runs once the server has accepted the delete, so the editor
- * modal can close itself.
+ *
+ * `onDeleted` runs once the server has accepted the delete (the editor modal
+ * closes itself with it). `dimBackground: false` keeps the modal that opened
+ * the dialog visible behind it - used by the editor, whose own dimmed overlay
+ * would otherwise cover it and make it look closed.
  */
 export function confirmDeleteTask(
   app: App,
   engine: SyncEngine,
   task: Task,
-  onDeleted?: () => void,
+  opts: { onDeleted?: () => void; dimBackground?: boolean } = {},
 ): void {
   new ConfirmModal(app, {
     title: tf("delete-confirm")(task.title),
     confirmLabel: t("delete-task"),
+    dimBackground: opts.dimBackground,
     onConfirm: async () => {
       await engine.pushDeleteTask(task.id);
       new Notice(t("task-deleted"));
-      onDeleted?.();
+      opts.onDeleted?.();
     },
   }).open();
 }

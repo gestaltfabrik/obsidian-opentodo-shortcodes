@@ -49,11 +49,23 @@ export class OpenTodoAPI {
       throw: false,
     });
     if (resp.status >= 400) {
-      const body = resp.json as { error?: { message?: string } } | null;
-      const msg = body?.error?.message ?? resp.text ?? `HTTP ${resp.status}`;
+      // Error bodies are JSON when the server explains itself, but a proxy
+      // or a bare status can answer with something else (or nothing): parse
+      // by hand so the status still surfaces instead of a JSON error.
+      type ErrorBody = { error?: { message?: string } } | null;
+      let body: ErrorBody = null;
+      try {
+        body = JSON.parse(resp.text || "null") as ErrorBody;
+      } catch {
+        body = null;
+      }
+      const msg = body?.error?.message ?? (resp.text || `HTTP ${resp.status}`);
       throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`);
     }
-    return resp.json as T;
+    // 204 No Content (DELETE) answers with an empty body: resp.json would
+    // throw "Unexpected end of JSON input" on a request that succeeded.
+    if (!resp.text.trim()) return undefined as T;
+    return JSON.parse(resp.text) as T;
   }
 
   async healthz(): Promise<{ version: string }> {

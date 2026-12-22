@@ -318,10 +318,14 @@ export class TaskEditorModal extends Modal {
       }
     };
 
-    // Delete goes through the same confirmation modal as the context menu;
-    // the editor closes itself once the server has accepted the delete.
+    // Delete goes through the same confirmation modal as the context menu,
+    // without darkening the screen: the editor stays visible behind the
+    // question, and closes itself once the server has accepted the delete.
     deleteBtn.addEventListener("click", () => {
-      confirmDeleteTask(this.app, this.engine, this.task, () => this.close());
+      confirmDeleteTask(this.app, this.engine, this.task, {
+        dimBackground: false,
+        onDeleted: () => this.close(),
+      });
     });
     cancelBtn.addEventListener("click", () => this.close());
     saveBtn.addEventListener("click", () => void save());
