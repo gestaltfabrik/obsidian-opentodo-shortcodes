@@ -113,8 +113,8 @@ export interface PluginSettings {
   /** Polling interval in seconds — the plugin's sync rate. */
   pollInterval: number;
   /** Edit existing tasks from the blocks (inline title, checkbox, menu,
-   *  subtask button). Off = read-only blocks; clicking a title opens the
-   *  task in OpenTodo instead. */
+   *  subtask button). Off = read-only blocks; clicking a task opens it in
+   *  OpenTodo instead. */
   allowEdit: boolean;
   /** Clicking a task title (or its metadata line) edits the title inline.
    *  Off = the click opens the task editor modal instead, or the task page

@@ -303,6 +303,7 @@ export class TaskEditorModal extends Modal {
       }
       this.busy = true;
       saveBtn.setAttribute("disabled", "true");
+      deleteBtn.setAttribute("disabled", "true");
       try {
         await this.engine.pushUpdateTask(this.task.id, patch);
         new Notice(t("task-saved"));
@@ -313,6 +314,7 @@ export class TaskEditorModal extends Modal {
         noticeForError(msg, tf("update-failed")(msg));
         this.busy = false;
         saveBtn.removeAttribute("disabled");
+        deleteBtn.removeAttribute("disabled");
       }
     };
 

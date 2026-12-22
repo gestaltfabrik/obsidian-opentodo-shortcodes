@@ -33,7 +33,7 @@ export const strings: typeof frStrings = {
   "settings.connect-desc": "測試連線並開始同步",
   "settings.connect-btn": "連線",
   "settings.allow-edit": "編輯任務",
-  "settings.allow-edit-desc": "在區塊中編輯標題、核取方塊、右鍵選單與子任務按鈕。關閉時，點擊標題會在 OpenTodo 中開啟該任務。",
+  "settings.allow-edit-desc": "在區塊中編輯標題、核取方塊、右鍵選單與子任務按鈕。關閉時，點擊任務會在 OpenTodo 中開啟該任務。",
   "settings.inline-edit": "就地編輯",
   "settings.inline-edit-desc": "點擊標題或中繼資料會就地編輯標題。關閉時，點擊會開啟任務編輯視窗（若「編輯任務」也關閉，則開啟伺服器上的任務頁面）。Ctrl/Cmd+點擊一律在 OpenTodo 中開啟任務。",
   "settings.allow-create": "新增任務",

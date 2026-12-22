@@ -33,7 +33,7 @@ export const strings: typeof frStrings = {
   "settings.connect-desc": "Verbinding testen en synchronisatie starten",
   "settings.connect-btn": "Verbinden",
   "settings.allow-edit": "Taken bewerken",
-  "settings.allow-edit-desc": "Titel bewerken, selectievakje, contextmenu en subtaakknop in blokken. Uit: klikken op de titel opent de taak in OpenTodo.",
+  "settings.allow-edit-desc": "Titel bewerken, selectievakje, contextmenu en subtaakknop in blokken. Uit: klikken op de taak opent die in OpenTodo.",
   "settings.inline-edit": "Inline bewerken",
   "settings.inline-edit-desc": "Een klik op de titel of de metadata bewerkt de titel ter plekke. Uit: de klik opent het venster voor het bewerken van de taak (of de taakpagina op de server als 'Taken bewerken' ook uit staat). Ctrl/Cmd+klik opent de taak altijd in OpenTodo.",
   "settings.allow-create": "Taken toevoegen",

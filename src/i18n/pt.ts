@@ -33,7 +33,7 @@ export const strings: typeof frStrings = {
   "settings.connect-desc": "Testar a conexão e iniciar a sincronização",
   "settings.connect-btn": "Conectar",
   "settings.allow-edit": "Editar tarefas",
-  "settings.allow-edit-desc": "Edição do título, caixa de seleção, menu de contexto e botão de subtarefa nos blocos. Desativado: clicar no título abre a tarefa no OpenTodo.",
+  "settings.allow-edit-desc": "Edição do título, caixa de seleção, menu de contexto e botão de subtarefa nos blocos. Desativado: clicar na tarefa abre-a no OpenTodo.",
   "settings.inline-edit": "Edição em linha",
   "settings.inline-edit-desc": "Clicar no título ou nos metadados edita o título no local. Desativado: o clique abre a janela de edição da tarefa (ou a página da tarefa no servidor se «Editar tarefas» também estiver desativado). Ctrl/Cmd+clique abre sempre a tarefa no OpenTodo.",
   "settings.allow-create": "Adicionar tarefas",

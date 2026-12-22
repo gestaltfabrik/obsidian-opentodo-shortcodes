@@ -77,10 +77,15 @@ export class NameModal extends Modal {
       this.busy = true;
       okBtn.disabled = true;
       input.disabled = true;
-      const ok = await this.opts.onSubmit(name);
-      this.busy = false;
-      input.disabled = false;
-      okBtn.disabled = false;
+      let ok = false;
+      try {
+        ok = await this.opts.onSubmit(name);
+      } finally {
+        // A rejected submit must not leave the field and the button stuck.
+        this.busy = false;
+        input.disabled = false;
+        okBtn.disabled = false;
+      }
       if (ok) this.close();
       else input.focus();
     };

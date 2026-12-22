@@ -408,7 +408,11 @@ var SyncEngine = class {
     }
     this.loaded = true;
     this.notifyListeners();
-    await this.flushOutbox();
+    try {
+      await this.flushOutbox();
+    } catch (e) {
+      console.warn("[opentodo-shortcodes] outbox flush after load failed:", e);
+    }
   }
   persistSyncState() {
     this.onSyncStateChange?.({ cursor: this.cursor, generation: this.generation });
@@ -916,7 +920,7 @@ var strings = {
   "settings.connect-desc": "Tester la connexion et lancer la synchronisation",
   "settings.connect-btn": "Connecter",
   "settings.allow-edit": "Modifier les t\xE2ches",
-  "settings.allow-edit-desc": "\xC9dition du titre, case \xE0 cocher, menu contextuel et ajout de sous-t\xE2che dans les blocs. D\xE9sactiv\xE9 : un clic sur le titre ouvre la t\xE2che dans OpenTodo.",
+  "settings.allow-edit-desc": "\xC9dition du titre, case \xE0 cocher, menu contextuel et ajout de sous-t\xE2che dans les blocs. D\xE9sactiv\xE9 : un clic sur la t\xE2che l'ouvre dans OpenTodo.",
   "settings.inline-edit": "Modification inline",
   "settings.inline-edit-desc": "Un clic sur le titre ou les m\xE9tadonn\xE9es modifie le titre sur place. D\xE9sactiv\xE9 : le clic ouvre la fen\xEAtre d'\xE9dition de la t\xE2che (ou la page de la t\xE2che sur le serveur si \xAB Modifier les t\xE2ches \xBB est d\xE9sactiv\xE9 aussi). Ctrl/Cmd+clic ouvre toujours la t\xE2che dans OpenTodo.",
   "settings.allow-create": "Ajouter des t\xE2ches",
@@ -1082,7 +1086,7 @@ var strings2 = {
   "settings.connect-desc": "Test the connection and start syncing",
   "settings.connect-btn": "Connect",
   "settings.allow-edit": "Edit tasks",
-  "settings.allow-edit-desc": "Inline title editing, checkbox, context menu and subtask button in blocks. When off, clicking a title opens the task in OpenTodo.",
+  "settings.allow-edit-desc": "Inline title editing, checkbox, context menu and subtask button in blocks. When off, clicking a task opens it in OpenTodo.",
   "settings.inline-edit": "Inline editing",
   "settings.inline-edit-desc": "Clicking a task title or its metadata edits the title inline. When off, the click opens the task editor window instead (or the task page on the server if Edit tasks is off too). Ctrl/Cmd+click always opens the task in OpenTodo.",
   "settings.allow-create": "Add tasks",
@@ -1247,7 +1251,7 @@ var strings3 = {
   "settings.connect-desc": "Verbindung testen und Synchronisierung starten",
   "settings.connect-btn": "Verbinden",
   "settings.allow-edit": "Aufgaben bearbeiten",
-  "settings.allow-edit-desc": "Titel bearbeiten, Kontrollk\xE4stchen, Kontextmen\xFC und Unteraufgaben-Schaltfl\xE4che in Bl\xF6cken. Deaktiviert: Ein Klick auf den Titel \xF6ffnet die Aufgabe in OpenTodo.",
+  "settings.allow-edit-desc": "Inline-Titelbearbeitung, Kontrollk\xE4stchen, Kontextmen\xFC und Unteraufgaben-Schaltfl\xE4che in Bl\xF6cken. Deaktiviert: Ein Klick auf die Aufgabe \xF6ffnet sie in OpenTodo.",
   "settings.inline-edit": "Inline bearbeiten",
   "settings.inline-edit-desc": "Ein Klick auf Titel oder Metadaten bearbeitet den Titel direkt. Deaktiviert: Der Klick \xF6ffnet das Aufgaben-Bearbeitungsfenster (oder die Aufgabenseite auf dem Server, wenn \u201EAufgaben bearbeiten\u201C ebenfalls aus ist). Strg/Cmd+Klick \xF6ffnet die Aufgabe immer in OpenTodo.",
   "settings.allow-create": "Aufgaben hinzuf\xFCgen",
@@ -1412,7 +1416,7 @@ var strings4 = {
   "settings.connect-desc": "Probar la conexi\xF3n e iniciar la sincronizaci\xF3n",
   "settings.connect-btn": "Conectar",
   "settings.allow-edit": "Editar tareas",
-  "settings.allow-edit-desc": "Edici\xF3n del t\xEDtulo, casilla, men\xFA contextual y bot\xF3n de subtarea en los bloques. Desactivado: hacer clic en el t\xEDtulo abre la tarea en OpenTodo.",
+  "settings.allow-edit-desc": "Edici\xF3n del t\xEDtulo, casilla, men\xFA contextual y bot\xF3n de subtarea en los bloques. Desactivado: hacer clic en la tarea la abre en OpenTodo.",
   "settings.inline-edit": "Edici\xF3n en l\xEDnea",
   "settings.inline-edit-desc": "Hacer clic en el t\xEDtulo o en los metadatos edita el t\xEDtulo en el sitio. Desactivado: el clic abre la ventana de edici\xF3n de la tarea (o la p\xE1gina de la tarea en el servidor si \xABEditar tareas\xBB tambi\xE9n est\xE1 desactivado). Ctrl/Cmd+clic abre siempre la tarea en OpenTodo.",
   "settings.allow-create": "A\xF1adir tareas",
@@ -1577,7 +1581,7 @@ var strings5 = {
   "settings.connect-desc": "Testare la connessione e avviare la sincronizzazione",
   "settings.connect-btn": "Connetti",
   "settings.allow-edit": "Modifica attivit\xE0",
-  "settings.allow-edit-desc": "Modifica del titolo, casella, menu contestuale e pulsante sottoattivit\xE0 nei blocchi. Disattivato: un clic sul titolo apre l'attivit\xE0 in OpenTodo.",
+  "settings.allow-edit-desc": "Modifica del titolo, casella, menu contestuale e pulsante sottoattivit\xE0 nei blocchi. Disattivato: un clic sull'attivit\xE0 la apre in OpenTodo.",
   "settings.inline-edit": "Modifica in linea",
   "settings.inline-edit-desc": "Un clic sul titolo o sui metadati modifica il titolo sul posto. Disattivato: il clic apre la finestra di modifica dell'attivit\xE0 (o la pagina dell'attivit\xE0 sul server se anche \xABModifica attivit\xE0\xBB \xE8 disattivato). Ctrl/Cmd+clic apre sempre l'attivit\xE0 in OpenTodo.",
   "settings.allow-create": "Aggiungi attivit\xE0",
@@ -1742,7 +1746,7 @@ var strings6 = {
   "settings.connect-desc": "Verbinding testen en synchronisatie starten",
   "settings.connect-btn": "Verbinden",
   "settings.allow-edit": "Taken bewerken",
-  "settings.allow-edit-desc": "Titel bewerken, selectievakje, contextmenu en subtaakknop in blokken. Uit: klikken op de titel opent de taak in OpenTodo.",
+  "settings.allow-edit-desc": "Titel bewerken, selectievakje, contextmenu en subtaakknop in blokken. Uit: klikken op de taak opent die in OpenTodo.",
   "settings.inline-edit": "Inline bewerken",
   "settings.inline-edit-desc": "Een klik op de titel of de metadata bewerkt de titel ter plekke. Uit: de klik opent het venster voor het bewerken van de taak (of de taakpagina op de server als 'Taken bewerken' ook uit staat). Ctrl/Cmd+klik opent de taak altijd in OpenTodo.",
   "settings.allow-create": "Taken toevoegen",
@@ -1907,7 +1911,7 @@ var strings7 = {
   "settings.connect-desc": "Przetestuj po\u0142\u0105czenie i rozpocznij synchronizacj\u0119",
   "settings.connect-btn": "Po\u0142\u0105cz",
   "settings.allow-edit": "Edytuj zadania",
-  "settings.allow-edit-desc": "Edycja tytu\u0142u, pole wyboru, menu kontekstowe i przycisk podzadania w blokach. Wy\u0142\u0105czone: klikni\u0119cie tytu\u0142u otwiera zadanie w OpenTodo.",
+  "settings.allow-edit-desc": "Edycja tytu\u0142u, pole wyboru, menu kontekstowe i przycisk podzadania w blokach. Wy\u0142\u0105czone: klikni\u0119cie zadania otwiera je w OpenTodo.",
   "settings.inline-edit": "Edycja w miejscu",
   "settings.inline-edit-desc": "Klikni\u0119cie tytu\u0142u lub metadanych edytuje tytu\u0142 na miejscu. Wy\u0142\u0105czone: klikni\u0119cie otwiera okno edycji zadania (lub stron\u0119 zadania na serwerze, je\u015Bli \u201EEdytuj zadania\u201D te\u017C jest wy\u0142\u0105czone). Ctrl/Cmd+klik zawsze otwiera zadanie w OpenTodo.",
   "settings.allow-create": "Dodawaj zadania",
@@ -2072,7 +2076,7 @@ var strings8 = {
   "settings.connect-desc": "Testar a conex\xE3o e iniciar a sincroniza\xE7\xE3o",
   "settings.connect-btn": "Conectar",
   "settings.allow-edit": "Editar tarefas",
-  "settings.allow-edit-desc": "Edi\xE7\xE3o do t\xEDtulo, caixa de sele\xE7\xE3o, menu de contexto e bot\xE3o de subtarefa nos blocos. Desativado: clicar no t\xEDtulo abre a tarefa no OpenTodo.",
+  "settings.allow-edit-desc": "Edi\xE7\xE3o do t\xEDtulo, caixa de sele\xE7\xE3o, menu de contexto e bot\xE3o de subtarefa nos blocos. Desativado: clicar na tarefa abre-a no OpenTodo.",
   "settings.inline-edit": "Edi\xE7\xE3o em linha",
   "settings.inline-edit-desc": "Clicar no t\xEDtulo ou nos metadados edita o t\xEDtulo no local. Desativado: o clique abre a janela de edi\xE7\xE3o da tarefa (ou a p\xE1gina da tarefa no servidor se \xABEditar tarefas\xBB tamb\xE9m estiver desativado). Ctrl/Cmd+clique abre sempre a tarefa no OpenTodo.",
   "settings.allow-create": "Adicionar tarefas",
@@ -2237,7 +2241,7 @@ var strings9 = {
   "settings.connect-desc": "Ba\u011Flant\u0131y\u0131 test et ve senkronizasyonu ba\u015Flat",
   "settings.connect-btn": "Ba\u011Flan",
   "settings.allow-edit": "G\xF6revleri d\xFCzenle",
-  "settings.allow-edit-desc": "Bloklarda ba\u015Fl\u0131k d\xFCzenleme, onay kutusu, ba\u011Flam men\xFCs\xFC ve alt g\xF6rev d\xFC\u011Fmesi. Kapal\u0131yken ba\u015Fl\u0131\u011Fa t\u0131klamak g\xF6revi OpenTodo'da a\xE7ar.",
+  "settings.allow-edit-desc": "Bloklarda ba\u015Fl\u0131k d\xFCzenleme, onay kutusu, ba\u011Flam men\xFCs\xFC ve alt g\xF6rev d\xFC\u011Fmesi. Kapal\u0131yken g\xF6reve t\u0131klamak onu OpenTodo'da a\xE7ar.",
   "settings.inline-edit": "Sat\u0131r i\xE7i d\xFCzenleme",
   "settings.inline-edit-desc": "Ba\u015Fl\u0131\u011Fa veya \xFCst verilere t\u0131klamak ba\u015Fl\u0131\u011F\u0131 yerinde d\xFCzenler. Kapal\u0131yken: t\u0131klama g\xF6rev d\xFCzenleme penceresini a\xE7ar (\u201EG\xF6revleri d\xFCzenle\u201D de kapal\u0131ysa sunucudaki g\xF6rev sayfas\u0131n\u0131). Ctrl/Cmd+t\u0131klama g\xF6revi her zaman OpenTodo'da a\xE7ar.",
   "settings.allow-create": "G\xF6rev ekle",
@@ -2402,7 +2406,7 @@ var strings10 = {
   "settings.connect-desc": "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044E",
   "settings.connect-btn": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
   "settings.allow-edit": "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u0437\u0430\u0434\u0430\u0447",
-  "settings.allow-edit-desc": "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044F, \u0444\u043B\u0430\u0436\u043E\u043A, \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u043D\u043E\u0435 \u043C\u0435\u043D\u044E \u0438 \u043A\u043D\u043E\u043F\u043A\u0430 \u043F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0438 \u0432 \u0431\u043B\u043E\u043A\u0430\u0445. \u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u043A\u043B\u0438\u043A \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 OpenTodo.",
+  "settings.allow-edit-desc": "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044F, \u0444\u043B\u0430\u0436\u043E\u043A, \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u043D\u043E\u0435 \u043C\u0435\u043D\u044E \u0438 \u043A\u043D\u043E\u043F\u043A\u0430 \u043F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0438 \u0432 \u0431\u043B\u043E\u043A\u0430\u0445. \u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u043A\u043B\u0438\u043A \u043F\u043E \u0437\u0430\u0434\u0430\u0447\u0435 \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0435\u0451 \u0432 OpenTodo.",
   "settings.inline-edit": "\u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u043E\u0435 \u0440\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435",
   "settings.inline-edit-desc": "\u041A\u043B\u0438\u043A \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E \u0438\u043B\u0438 \u043C\u0435\u0442\u0430\u0434\u0430\u043D\u043D\u044B\u043C \u0440\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u0443\u0435\u0442 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043D\u0430 \u043C\u0435\u0441\u0442\u0435. \u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u043A\u043B\u0438\u043A \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043E\u043A\u043D\u043E \u0440\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u044F \u0437\u0430\u0434\u0430\u0447\u0438 (\u0438\u043B\u0438 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 \u0437\u0430\u0434\u0430\u0447\u0438 \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0435, \u0435\u0441\u043B\u0438 \xAB\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438\xBB \u0442\u043E\u0436\u0435 \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E). Ctrl/Cmd+\u043A\u043B\u0438\u043A \u0432\u0441\u0435\u0433\u0434\u0430 \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 OpenTodo.",
   "settings.allow-create": "\u0414\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0437\u0430\u0434\u0430\u0447",
@@ -2576,7 +2580,7 @@ var strings11 = {
   "settings.connect-desc": "Testeaz\u0103 conexiunea \u0219i porne\u0219te sincronizarea",
   "settings.connect-btn": "Conecteaz\u0103",
   "settings.allow-edit": "Modific\u0103 sarcinile",
-  "settings.allow-edit-desc": "Editarea titlului, caseta de bifare, meniul contextual \u0219i butonul de subsarcin\u0103 \xEEn blocuri. Dezactivat: clicul pe titlu deschide sarcina \xEEn OpenTodo.",
+  "settings.allow-edit-desc": "Editarea titlului, caseta de bifare, meniul contextual \u0219i butonul de subsarcin\u0103 \xEEn blocuri. Dezactivat: clicul pe sarcin\u0103 o deschide \xEEn OpenTodo.",
   "settings.inline-edit": "Editare inline",
   "settings.inline-edit-desc": "Un clic pe titlu sau pe metadate editeaz\u0103 titlul pe loc. Dezactivat: clicul deschide fereastra de editare a sarcinii (sau pagina sarcinii pe server dac\u0103 \u0219i \u201EModific\u0103 sarcinile\u201D este dezactivat). Ctrl/Cmd+clic deschide \xEEntotdeauna sarcina \xEEn OpenTodo.",
   "settings.allow-create": "Adaug\u0103 sarcini",
@@ -2690,7 +2694,7 @@ var templates11 = {
   "project-created": (name) => `Proiect creat: ${name}`,
   "label-created": (name) => `Etichet\u0103 creat\u0103: ${name}`,
   "task-queued": (title) => `Offline: \u201E${title}\u201D este \xEEn coad\u0103 \u0219i va fi creat\u0103 c\xE2nd revine conexiunea`,
-  "outbox-flushed": (n) => `${n} sarcini din coad\u0103 create`,
+  "outbox-flushed": (n) => `${n} sarcin${n !== 1 ? "i" : "\u0103"} din coad\u0103 creat${n !== 1 ? "e" : "\u0103"}`,
   "outbox-dropped": (title, msg) => `Sarcin\u0103 din coad\u0103 abandonat\u0103: ${title} (${msg})`,
   "create-failed": (msg) => `Creare e\u0219uat\u0103: ${msg}`,
   "update-failed": (msg) => `Actualizare e\u0219uat\u0103: ${msg}`,
@@ -2747,7 +2751,7 @@ var strings12 = {
   "settings.connect-desc": "\u63A5\u7D9A\u3092\u30C6\u30B9\u30C8\u3057\u3066\u540C\u671F\u3092\u958B\u59CB\u3059\u308B",
   "settings.connect-btn": "\u63A5\u7D9A\u3059\u308B",
   "settings.allow-edit": "\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6",
-  "settings.allow-edit-desc": "\u30D6\u30ED\u30C3\u30AF\u5185\u306E\u30BF\u30A4\u30C8\u30EB\u7DE8\u96C6\u3001\u30C1\u30A7\u30C3\u30AF\u30DC\u30C3\u30AF\u30B9\u3001\u30B3\u30F3\u30C6\u30AD\u30B9\u30C8\u30E1\u30CB\u30E5\u30FC\u3001\u30B5\u30D6\u30BF\u30B9\u30AF\u30DC\u30BF\u30F3\u3002\u30AA\u30D5\u306E\u5834\u5408\u3001\u30BF\u30A4\u30C8\u30EB\u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068 OpenTodo \u3067\u30BF\u30B9\u30AF\u3092\u958B\u304D\u307E\u3059\u3002",
+  "settings.allow-edit-desc": "\u30D6\u30ED\u30C3\u30AF\u5185\u306E\u30BF\u30A4\u30C8\u30EB\u7DE8\u96C6\u3001\u30C1\u30A7\u30C3\u30AF\u30DC\u30C3\u30AF\u30B9\u3001\u30B3\u30F3\u30C6\u30AD\u30B9\u30C8\u30E1\u30CB\u30E5\u30FC\u3001\u30B5\u30D6\u30BF\u30B9\u30AF\u30DC\u30BF\u30F3\u3002\u30AA\u30D5\u306E\u5834\u5408\u3001\u30BF\u30B9\u30AF\u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068 OpenTodo \u3067\u958B\u304D\u307E\u3059\u3002",
   "settings.inline-edit": "\u30A4\u30F3\u30E9\u30A4\u30F3\u7DE8\u96C6",
   "settings.inline-edit-desc": "\u30BF\u30A4\u30C8\u30EB\u307E\u305F\u306F\u30E1\u30BF\u30C7\u30FC\u30BF\u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u3001\u305D\u306E\u5834\u3067\u30BF\u30A4\u30C8\u30EB\u3092\u7DE8\u96C6\u3057\u307E\u3059\u3002\u30AA\u30D5\u306E\u5834\u5408\uFF1A\u30AF\u30EA\u30C3\u30AF\u3067\u30BF\u30B9\u30AF\u7DE8\u96C6\u30A6\u30A3\u30F3\u30C9\u30A6\u304C\u958B\u304D\u307E\u3059\uFF08\u300C\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6\u300D\u3082\u30AA\u30D5\u306A\u3089\u30B5\u30FC\u30D0\u30FC\u4E0A\u306E\u30BF\u30B9\u30AF\u30DA\u30FC\u30B8\uFF09\u3002Ctrl/Cmd+\u30AF\u30EA\u30C3\u30AF\u306F\u5E38\u306B OpenTodo \u3067\u958B\u304D\u307E\u3059\u3002",
   "settings.allow-create": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
@@ -2912,7 +2916,7 @@ var strings13 = {
   "settings.connect-desc": "\u6E2C\u8A66\u9023\u7DDA\u4E26\u958B\u59CB\u540C\u6B65",
   "settings.connect-btn": "\u9023\u7DDA",
   "settings.allow-edit": "\u7DE8\u8F2F\u4EFB\u52D9",
-  "settings.allow-edit-desc": "\u5728\u5340\u584A\u4E2D\u7DE8\u8F2F\u6A19\u984C\u3001\u6838\u53D6\u65B9\u584A\u3001\u53F3\u9375\u9078\u55AE\u8207\u5B50\u4EFB\u52D9\u6309\u9215\u3002\u95DC\u9589\u6642\uFF0C\u9EDE\u64CA\u6A19\u984C\u6703\u5728 OpenTodo \u4E2D\u958B\u555F\u8A72\u4EFB\u52D9\u3002",
+  "settings.allow-edit-desc": "\u5728\u5340\u584A\u4E2D\u7DE8\u8F2F\u6A19\u984C\u3001\u6838\u53D6\u65B9\u584A\u3001\u53F3\u9375\u9078\u55AE\u8207\u5B50\u4EFB\u52D9\u6309\u9215\u3002\u95DC\u9589\u6642\uFF0C\u9EDE\u64CA\u4EFB\u52D9\u6703\u5728 OpenTodo \u4E2D\u958B\u555F\u8A72\u4EFB\u52D9\u3002",
   "settings.inline-edit": "\u5C31\u5730\u7DE8\u8F2F",
   "settings.inline-edit-desc": "\u9EDE\u64CA\u6A19\u984C\u6216\u4E2D\u7E7C\u8CC7\u6599\u6703\u5C31\u5730\u7DE8\u8F2F\u6A19\u984C\u3002\u95DC\u9589\u6642\uFF0C\u9EDE\u64CA\u6703\u958B\u555F\u4EFB\u52D9\u7DE8\u8F2F\u8996\u7A97\uFF08\u82E5\u300C\u7DE8\u8F2F\u4EFB\u52D9\u300D\u4E5F\u95DC\u9589\uFF0C\u5247\u958B\u555F\u4F3A\u670D\u5668\u4E0A\u7684\u4EFB\u52D9\u9801\u9762\uFF09\u3002Ctrl/Cmd+\u9EDE\u64CA\u4E00\u5F8B\u5728 OpenTodo \u4E2D\u958B\u555F\u4EFB\u52D9\u3002",
   "settings.allow-create": "\u65B0\u589E\u4EFB\u52D9",
@@ -4055,18 +4059,21 @@ function parseQuickAdd(input, engine) {
 }
 function buildQuickAddPatch(task, qa) {
   const patch = {};
-  if (qa.title && qa.title !== task.title) patch.title = qa.title;
+  const titleChanged = Boolean(qa.title) && qa.title !== task.title;
+  if (titleChanged) patch.title = qa.title;
   if (qa.due) {
-    const sameDue = task.due?.date === qa.due.date && (task.due?.time ?? null) === (qa.due.time ?? null);
-    if (!sameDue) patch.due = qa.due;
+    const due = qa.due.time == null && task.due?.time && task.due.date === qa.due.date ? { ...qa.due, time: task.due.time } : qa.due;
+    const sameDue = task.due?.date === due.date && (task.due?.time ?? null) === (due.time ?? null);
+    if (!sameDue) patch.due = due;
   }
   if (qa.priority != null && qa.priority !== (task.priority ?? 4)) {
     patch.priority = qa.priority;
   }
   if (qa.labels.length > 0) {
     const current = task.labels ?? [];
-    const sameLabels = qa.labels.length === current.length && qa.labels.every((id) => current.includes(id));
-    if (!sameLabels) patch.labels = qa.labels;
+    const next = [...current, ...qa.labels.filter((id) => !current.includes(id))];
+    const sameLabels = next.length === current.length;
+    if (!sameLabels) patch.labels = next;
   }
   if (qa.projectId && qa.projectId !== (task.project_id ?? null)) {
     patch.project_id = qa.projectId;
@@ -4359,10 +4366,14 @@ var NameModal = class extends import_obsidian5.Modal {
       this.busy = true;
       okBtn.disabled = true;
       input.disabled = true;
-      const ok = await this.opts.onSubmit(name);
-      this.busy = false;
-      input.disabled = false;
-      okBtn.disabled = false;
+      let ok = false;
+      try {
+        ok = await this.opts.onSubmit(name);
+      } finally {
+        this.busy = false;
+        input.disabled = false;
+        okBtn.disabled = false;
+      }
       if (ok) this.close();
       else input.focus();
     };
@@ -4647,6 +4658,7 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
       }
       this.busy = true;
       saveBtn.setAttribute("disabled", "true");
+      deleteBtn.setAttribute("disabled", "true");
       try {
         await this.engine.pushUpdateTask(this.task.id, patch);
         new import_obsidian8.Notice(t("task-saved"));
@@ -4656,6 +4668,7 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
         noticeForError(msg, tf("update-failed")(msg));
         this.busy = false;
         saveBtn.removeAttribute("disabled");
+        deleteBtn.removeAttribute("disabled");
       }
     };
     deleteBtn.addEventListener("click", () => {
@@ -5193,6 +5206,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     }
     const activateTask = (modifierClick) => {
       if (pending) return;
+      if (this.containerEl.ownerDocument.getSelection()?.toString()) return;
       if (!canEdit || modifierClick) {
         this.openTaskInApp(task);
         return;
@@ -5437,11 +5451,14 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       autocomplete.destroy();
       overlay.remove();
     };
+    let busy = false;
     const create = async () => {
+      if (busy) return;
       const raw = input.value.trim();
       if (!raw) return close();
       const qa = parseQuickAdd(raw, this.engine);
       if (!qa.title) return close();
+      busy = true;
       okBtn.setAttribute("disabled", "true");
       try {
         const created = await this.engine.pushCreateSubtask(parent.id, qa.title, {
@@ -5457,6 +5474,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         noticeForError(msg, tf("create-failed")(msg));
+        busy = false;
         okBtn.removeAttribute("disabled");
       }
     };
@@ -6162,6 +6180,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
   onunload() {
     this.sync.stop();
     this.started = false;
+    void this.saveSettings();
   }
   async startSync() {
     if (this.started) return;

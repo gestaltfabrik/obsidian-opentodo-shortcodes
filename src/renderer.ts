@@ -621,6 +621,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const activateTask = (modifierClick: boolean) => {
       // Nothing to edit, and no server task to open yet.
       if (pending) return;
+      // Selecting the text of a task to copy it must not open anything.
+      if (this.containerEl.ownerDocument.getSelection()?.toString()) return;
       // Ctrl/Cmd+click always opens the task in OpenTodo; read-only mode
       // has nothing else to offer.
       if (!canEdit || modifierClick) {
@@ -944,12 +946,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       overlay.remove();
     };
 
+    let busy = false;
     const create = async () => {
+      // Enter + click (or two Enter presses) must not create the subtask twice.
+      if (busy) return;
       const raw = input.value.trim();
       if (!raw) return close();
       // Same quick-add syntax as task creation: @label #project p1 p2 demain…
       const qa = parseQuickAdd(raw, this.engine);
       if (!qa.title) return close();
+      busy = true;
       okBtn.setAttribute("disabled", "true");
       try {
         const created = await this.engine.pushCreateSubtask(parent.id, qa.title, {
@@ -965,6 +971,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         noticeForError(msg, tf("create-failed")(msg));
+        busy = false;
         okBtn.removeAttribute("disabled");
       }
     };

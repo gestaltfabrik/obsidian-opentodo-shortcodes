@@ -33,7 +33,7 @@ export const strings: typeof frStrings = {
   "settings.connect-desc": "Bağlantıyı test et ve senkronizasyonu başlat",
   "settings.connect-btn": "Bağlan",
   "settings.allow-edit": "Görevleri düzenle",
-  "settings.allow-edit-desc": "Bloklarda başlık düzenleme, onay kutusu, bağlam menüsü ve alt görev düğmesi. Kapalıyken başlığa tıklamak görevi OpenTodo'da açar.",
+  "settings.allow-edit-desc": "Bloklarda başlık düzenleme, onay kutusu, bağlam menüsü ve alt görev düğmesi. Kapalıyken göreve tıklamak onu OpenTodo'da açar.",
   "settings.inline-edit": "Satır içi düzenleme",
   "settings.inline-edit-desc": "Başlığa veya üst verilere tıklamak başlığı yerinde düzenler. Kapalıyken: tıklama görev düzenleme penceresini açar („Görevleri düzenle” de kapalıysa sunucudaki görev sayfasını). Ctrl/Cmd+tıklama görevi her zaman OpenTodo'da açar.",
   "settings.allow-create": "Görev ekle",

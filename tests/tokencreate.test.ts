@@ -52,7 +52,9 @@ describe("createTokenEntity", () => {
     api.state.failure = new ApiError(400, "OpenTodo API 400: name must not be blank");
     const engine = makeEngine(api);
 
-    expect(await createTokenEntity(engine, "#", "")).toBe(false);
+    expect(await createTokenEntity(engine, "#", "Jardin")).toBe(false);
+    // The POST was really attempted: the failure is what kept the store empty.
+    expect(api.state.projectCalls).toEqual(["Jardin"]);
     expect(engine.projects.size).toBe(0);
   });
 

@@ -175,12 +175,18 @@ export function buildQuickAddPatch(task: Task, qa: QuickAddResult): Partial<Task
   const patch: Partial<Task> = {};
 
   // An emptied title is ignored, not sent: the server refuses empty titles.
-  if (qa.title && qa.title !== task.title) patch.title = qa.title;
+  const titleChanged = Boolean(qa.title) && qa.title !== task.title;
+  if (titleChanged) patch.title = qa.title;
 
   if (qa.due) {
-    const sameDue = task.due?.date === qa.due.date
-      && (task.due?.time ?? null) === (qa.due.time ?? null);
-    if (!sameDue) patch.due = qa.due;
+    // Text that only names a day keeps a time the task already has on that
+    // same day: saving an unchanged title must not drop it.
+    const due = qa.due.time == null && task.due?.time && task.due.date === qa.due.date
+      ? { ...qa.due, time: task.due.time }
+      : qa.due;
+    const sameDue = task.due?.date === due.date
+      && (task.due?.time ?? null) === (due.time ?? null);
+    if (!sameDue) patch.due = due;
   }
 
   if (qa.priority != null && qa.priority !== (task.priority ?? 4)) {
@@ -189,9 +195,12 @@ export function buildQuickAddPatch(task: Task, qa: QuickAddResult): Partial<Task
 
   if (qa.labels.length > 0) {
     const current = task.labels ?? [];
-    const sameLabels = qa.labels.length === current.length
-      && qa.labels.every((id) => current.includes(id));
-    if (!sameLabels) patch.labels = qa.labels;
+    // Add-only: a label the text does not mention is never removed (labels
+    // are removed in the task editor), so validating the field without
+    // touching it cannot drop one.
+    const next = [...current, ...qa.labels.filter((id) => !current.includes(id))];
+    const sameLabels = next.length === current.length;
+    if (!sameLabels) patch.labels = next;
   }
 
   if (qa.projectId && qa.projectId !== (task.project_id ?? null)) {

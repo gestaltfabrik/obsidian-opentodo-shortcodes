@@ -136,6 +136,10 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   onunload() {
     this.sync.stop();
     this.started = false;
+    // Flush what is still waiting in the debounced write: a creation queued
+    // in the outbox (or a cache snapshot) made just before quitting must not
+    // be lost with the timer.
+    void this.saveSettings();
   }
 
   private async startSync() {

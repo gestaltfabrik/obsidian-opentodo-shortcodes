@@ -96,7 +96,7 @@ Five commands are available from the command palette (Ctrl/Cmd+P):
 - **Refresh** - force a sync exchange;
 - **Build a block** - open a visual block builder: stack filter conditions (project, label, priority, dates, keywords…), combine them with AND/OR, pick block options (sort, limit, subtasks…), preview the generated code and the matching tasks live, then **insert it at the cursor or copy it to the clipboard**;
 - **Add a task** - quick capture from anywhere in Obsidian (assign it a hotkey in Settings → Hotkeys): type a title and the quick-add syntax is parsed live (`@label`, `#project`, `p1`–`p4`, dates…), with a preview of what will be applied. Without a `#project` or a date, the task lands in the inbox.
-- **Create a project** and **Create a label** - ask for a name and create it on the server (no note or block needed, so a hotkey works). The dialog lists the close existing names while you type and refuses a name that already exists.
+- **Create a project** and **Create a label** - ask for a name and create it on the server (no note or block needed, so a hotkey works). The dialog lists the closest existing names while you type and refuses a name that already exists.
 
 While typing a `#project` or `@label` token in the task input fields (block input, quick capture, subtask modal, inline title editing), a suggestion popup lists matching existing names: navigate with the arrow keys, accept with Enter/Tab. Names with spaces are quoted automatically. When the typed name matches nothing exactly (2 characters minimum), the last row of the popup offers **+ Create "name"**: accepting it creates the project or label on the server and completes the token.
 
@@ -113,7 +113,7 @@ Each task shows its title, due date, priority, project and labels, plus a badge 
 **Right-click (context menu)** on a task for quick actions:
 
 - **Edit task**: full editor in a modal: title, due date in natural language (same grammar as quick-add: `tomorrow 15h30`, `in 3 days`, `15/01/2027`) or picked in a calendar (the calendar button next to the field, the current date is highlighted), priority, project, labels and description; works the same on desktop and mobile. A new project or label can be created from there (last entry of the project list, `+ New label…` chip) without leaving the dialog. The **Delete task** button in its footer removes the task, with the same confirmation as the menu
-- **View on the server**: open the task page in OpenTodo (same as Ctrl/Cmd+click on the title)
+- **View on the server**: open the task page in OpenTodo (same as Ctrl/Cmd+click on the task)
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
 - **Add a subtask**: inherits the parent's project and due date
@@ -360,7 +360,7 @@ The plugin talks to **your OpenTodo server only** and sends nothing anywhere els
 | `GET /api/v1/tasks`, `/api/v1/projects`, `/api/v1/labels`, `/api/v1/sections` | startup (initial load) |
 | `POST /api/v1/sync` | incremental sync: at startup, at every poll, and when you press Refresh |
 | `POST /api/v1/tasks` | creating a task or a subtask, and replaying a queued creation (with an `Idempotency-Key` header) |
-| `POST /api/v1/projects`, `POST /api/v1/labels` | creating a project or a label (palette command, or the **+ Create** row of the suggestion popup) |
+| `POST /api/v1/projects`, `POST /api/v1/labels` | creating a project or a label (palette command, the **+ Create** row of the suggestion popup, or the last entry of the project list and the `+ New label…` chip of the editor modal) |
 | `PATCH /api/v1/tasks/{id}` | editing a task: inline title, editor modal, completion, reopen, context-menu edits |
 | `DELETE /api/v1/tasks/{id}` | deleting a task |
 

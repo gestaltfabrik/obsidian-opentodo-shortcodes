@@ -291,4 +291,28 @@ describe("buildQuickAddPatch", () => {
     const task = baseTask({ title: "Call", priority: 1, due: { date: "2026-12-06" } });
     expect(patchOf(task, "Call p1 tomorrow")).toEqual({});
   });
+
+  it("never removes a label the text does not mention", () => {
+    // The title carries "@urgent" (token left by an older version) and the
+    // task also has another label: saving must not drop it.
+    const task = baseTask({
+      title: "Call @urgent",
+      labels: ["label-urgent", "label-low-energy"],
+    });
+    const patch = patchOf(task, "Call @urgent");
+    // The token is stripped from the title, but no label is sent: the task
+    // keeps both.
+    expect(patch.title).toBe("Call");
+    expect(patch.labels).toBeUndefined();
+  });
+
+  it("keeps the time already set when the text only names the day", () => {
+    const task = baseTask({
+      title: "Call",
+      due: { date: "2026-12-05", time: "09:30" },
+    });
+    // The title text itself names the day (task created elsewhere, or the
+    // date typed in the title): the due date is unchanged, so is the time.
+    expect(patchOf(task, "Call today")).toEqual({});
+  });
 });

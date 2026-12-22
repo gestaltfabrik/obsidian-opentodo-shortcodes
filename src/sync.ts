@@ -259,7 +259,13 @@ export class SyncEngine implements SyncStore {
     }
     this.loaded = true;
     this.notifyListeners();
-    await this.flushOutbox();
+    try {
+      await this.flushOutbox();
+    } catch (e: unknown) {
+      // A failure here must not turn the (already loaded) store into a load
+      // error: the outbox replays again on the next exchange.
+      console.warn("[opentodo-shortcodes] outbox flush after load failed:", e);
+    }
   }
 
   private persistSyncState() {
