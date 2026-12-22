@@ -6,7 +6,7 @@ export const strings: typeof frStrings = {
   "retry": "再試行",
   "refresh": "更新",
   "edit-task": "タスクを編集…",
-  "open-in-opentodo": "OpenTodoで開く",
+  "view-on-server": "サーバーで表示",
   "delete-task": "タスクを削除",
   "add-subtask": "サブタスクを追加…",
   "due-today": "今日に",

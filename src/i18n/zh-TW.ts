@@ -6,7 +6,7 @@ export const strings: typeof frStrings = {
   "retry": "重試",
   "refresh": "重新整理",
   "edit-task": "編輯任務…",
-  "open-in-opentodo": "在 OpenTodo 開啟",
+  "view-on-server": "在伺服器上檢視",
   "delete-task": "刪除任務",
   "add-subtask": "新增子任務…",
   "due-today": "設為今天",

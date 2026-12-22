@@ -889,7 +889,7 @@ var strings = {
   "retry": "R\xE9essayer",
   "refresh": "Rafra\xEEchir",
   "edit-task": "\xC9diter la t\xE2che\u2026",
-  "open-in-opentodo": "Ouvrir dans OpenTodo",
+  "view-on-server": "Voir sur le serveur",
   "delete-task": "Supprimer la t\xE2che",
   "add-subtask": "Ajouter une sous-t\xE2che\u2026",
   "due-today": "Pour aujourd'hui",
@@ -1055,7 +1055,7 @@ var strings2 = {
   "retry": "Retry",
   "refresh": "Refresh",
   "edit-task": "Edit task\u2026",
-  "open-in-opentodo": "Open in OpenTodo",
+  "view-on-server": "View on the server",
   "delete-task": "Delete task",
   "add-subtask": "Add a subtask\u2026",
   "due-today": "Due today",
@@ -1220,7 +1220,7 @@ var strings3 = {
   "retry": "Erneut versuchen",
   "refresh": "Aktualisieren",
   "edit-task": "Aufgabe bearbeiten\u2026",
-  "open-in-opentodo": "In OpenTodo \xF6ffnen",
+  "view-on-server": "Auf dem Server ansehen",
   "delete-task": "Aufgabe l\xF6schen",
   "add-subtask": "Teilaufgabe hinzuf\xFCgen\u2026",
   "due-today": "Heute f\xE4llig",
@@ -1385,7 +1385,7 @@ var strings4 = {
   "retry": "Reintentar",
   "refresh": "Actualizar",
   "edit-task": "Editar tarea\u2026",
-  "open-in-opentodo": "Abrir en OpenTodo",
+  "view-on-server": "Ver en el servidor",
   "delete-task": "Eliminar tarea",
   "add-subtask": "A\xF1adir subtarea\u2026",
   "due-today": "Para hoy",
@@ -1550,7 +1550,7 @@ var strings5 = {
   "retry": "Riprova",
   "refresh": "Aggiorna",
   "edit-task": "Modifica attivit\xE0\u2026",
-  "open-in-opentodo": "Apri in OpenTodo",
+  "view-on-server": "Vedi sul server",
   "delete-task": "Elimina attivit\xE0",
   "add-subtask": "Aggiungi sottoattivit\xE0\u2026",
   "due-today": "Per oggi",
@@ -1715,7 +1715,7 @@ var strings6 = {
   "retry": "Opnieuw proberen",
   "refresh": "Vernieuwen",
   "edit-task": "Taak bewerken\u2026",
-  "open-in-opentodo": "Openen in OpenTodo",
+  "view-on-server": "Bekijken op de server",
   "delete-task": "Taak verwijderen",
   "add-subtask": "Subtaak toevoegen\u2026",
   "due-today": "Vandaag",
@@ -1880,7 +1880,7 @@ var strings7 = {
   "retry": "Spr\xF3buj ponownie",
   "refresh": "Od\u015Bwie\u017C",
   "edit-task": "Edytuj zadanie\u2026",
-  "open-in-opentodo": "Otw\xF3rz w OpenTodo",
+  "view-on-server": "Zobacz na serwerze",
   "delete-task": "Usu\u0144 zadanie",
   "add-subtask": "Dodaj podzadanie\u2026",
   "due-today": "Na dzi\u015B",
@@ -2045,7 +2045,7 @@ var strings8 = {
   "retry": "Tentar novamente",
   "refresh": "Atualizar",
   "edit-task": "Editar tarefa\u2026",
-  "open-in-opentodo": "Abrir no OpenTodo",
+  "view-on-server": "Ver no servidor",
   "delete-task": "Excluir tarefa",
   "add-subtask": "Adicionar subtarefa\u2026",
   "due-today": "Para hoje",
@@ -2210,7 +2210,7 @@ var strings9 = {
   "retry": "Tekrar dene",
   "refresh": "Yenile",
   "edit-task": "G\xF6revi d\xFCzenle\u2026",
-  "open-in-opentodo": "OpenTodo'da a\xE7",
+  "view-on-server": "Sunucuda g\xF6r\xFCnt\xFCle",
   "delete-task": "G\xF6revi sil",
   "add-subtask": "Alt g\xF6rev ekle\u2026",
   "due-today": "Bug\xFCne",
@@ -2375,7 +2375,7 @@ var strings10 = {
   "retry": "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
   "refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
   "edit-task": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\u2026",
-  "open-in-opentodo": "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0432 OpenTodo",
+  "view-on-server": "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0435",
   "delete-task": "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
   "add-subtask": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0443\u2026",
   "due-today": "\u041D\u0430 \u0441\u0435\u0433\u043E\u0434\u043D\u044F",
@@ -2549,7 +2549,7 @@ var strings11 = {
   "retry": "Re\xEEncearc\u0103",
   "refresh": "Re\xEEmprosp\u0103tare",
   "edit-task": "Editeaz\u0103 sarcina\u2026",
-  "open-in-opentodo": "Deschide \xEEn OpenTodo",
+  "view-on-server": "Vezi pe server",
   "delete-task": "\u0218terge sarcina",
   "add-subtask": "Adaug\u0103 o subsarcin\u0103\u2026",
   "due-today": "Pentru azi",
@@ -2720,7 +2720,7 @@ var strings12 = {
   "retry": "\u518D\u8A66\u884C",
   "refresh": "\u66F4\u65B0",
   "edit-task": "\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6\u2026",
-  "open-in-opentodo": "OpenTodo\u3067\u958B\u304F",
+  "view-on-server": "\u30B5\u30FC\u30D0\u30FC\u3067\u8868\u793A",
   "delete-task": "\u30BF\u30B9\u30AF\u3092\u524A\u9664",
   "add-subtask": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u2026",
   "due-today": "\u4ECA\u65E5\u306B",
@@ -2885,7 +2885,7 @@ var strings13 = {
   "retry": "\u91CD\u8A66",
   "refresh": "\u91CD\u65B0\u6574\u7406",
   "edit-task": "\u7DE8\u8F2F\u4EFB\u52D9\u2026",
-  "open-in-opentodo": "\u5728 OpenTodo \u958B\u555F",
+  "view-on-server": "\u5728\u4F3A\u670D\u5668\u4E0A\u6AA2\u8996",
   "delete-task": "\u522A\u9664\u4EFB\u52D9",
   "add-subtask": "\u65B0\u589E\u5B50\u4EFB\u52D9\u2026",
   "due-today": "\u8A2D\u70BA\u4ECA\u5929",
@@ -5126,27 +5126,10 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
         this.addSubtaskTo(task);
       });
     }
-    if (canEdit) {
-      const openBtn = titleRow.createEl("a", {
-        cls: "ot-open-btn",
-        href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`
-      });
-      (0, import_obsidian7.setIcon)(openBtn, "external-link");
-      openBtn.setAttribute("target", "_blank");
-      openBtn.setAttribute("rel", "noopener");
-      openBtn.setAttribute("aria-label", t("open-in-opentodo"));
-    }
-    const openTaskInApp = () => {
-      window.open(
-        `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
-        "_blank",
-        "noopener"
-      );
-    };
     const activateTask = (modifierClick) => {
       if (pending) return;
       if (!canEdit || modifierClick) {
-        openTaskInApp();
+        this.openTaskInApp(task);
         return;
       }
       if (inlineEdit) this.editTaskTitle(task);
@@ -5233,6 +5216,14 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
       }
     }
   }
+  /** Open the task page on the OpenTodo server in a new tab. */
+  openTaskInApp(task) {
+    window.open(
+      `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
+      "_blank",
+      "noopener"
+    );
+  }
   /** Context menu: quick date/priority edits, title, subtask, delete. */
   openTaskMenu(evt, task) {
     const menu = new import_obsidian7.Menu();
@@ -5270,6 +5261,11 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
     menu.addItem(
       (item) => item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
         new TaskEditorModal(this.app, this.engine, task).open();
+      })
+    );
+    menu.addItem(
+      (item) => item.setTitle(t("view-on-server")).setIcon("external-link").onClick(() => {
+        this.openTaskInApp(task);
       })
     );
     menu.addItem(

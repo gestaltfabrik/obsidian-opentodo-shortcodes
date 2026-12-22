@@ -577,9 +577,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     const body = row.createDiv({ cls: "ot-task-body" });
 
-    // Line 1: title. Click edits inline (the task lives in Obsidian first);
-    // opening the task in OpenTodo is an explicit small icon on the right,
-    // plus Ctrl/Cmd+click on the title still opens it.
+    // Line 1: title. Click edits inline (the task lives in Obsidian first),
+    // or opens the editor modal / the task page depending on the display
+    // settings; Ctrl/Cmd+click always opens the task in OpenTodo.
     const titleRow = body.createDiv({ cls: "ot-title-row" });
     const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
     if (!pending) {
@@ -609,25 +609,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       });
     }
 
-    if (canEdit) {
-      const openBtn = titleRow.createEl("a", {
-        cls: "ot-open-btn",
-        href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
-      });
-      setIcon(openBtn, "external-link");
-      openBtn.setAttribute("target", "_blank");
-      openBtn.setAttribute("rel", "noopener");
-      openBtn.setAttribute("aria-label", t("open-in-opentodo"));
-    }
-
-    const openTaskInApp = () => {
-      window.open(
-        `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
-        "_blank",
-        "noopener",
-      );
-    };
-
     /**
      * What a click on the title (or the metadata line when it is a click
      * target too) does: the inline editor, the task editor modal, or the
@@ -639,7 +620,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       // Ctrl/Cmd+click always opens the task in OpenTodo; read-only mode
       // has nothing else to offer.
       if (!canEdit || modifierClick) {
-        openTaskInApp();
+        this.openTaskInApp(task);
         return;
       }
       if (inlineEdit) this.editTaskTitle(task);
@@ -749,6 +730,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
   }
 
+  /** Open the task page on the OpenTodo server in a new tab. */
+  private openTaskInApp(task: Task) {
+    window.open(
+      `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
+      "_blank",
+      "noopener",
+    );
+  }
+
   /** Context menu: quick date/priority edits, title, subtask, delete. */
   private openTaskMenu(evt: MouseEvent, task: Task) {
     const menu = new Menu();
@@ -796,6 +786,14 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     menu.addItem((item) =>
       item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
         new TaskEditorModal(this.app, this.engine, task).open();
+      }),
+    );
+
+    // The link to the server used to be an icon on the title row; it lives
+    // in the menu now (the row stays clean).
+    menu.addItem((item) =>
+      item.setTitle(t("view-on-server")).setIcon("external-link").onClick(() => {
+        this.openTaskInApp(task);
       }),
     );
 

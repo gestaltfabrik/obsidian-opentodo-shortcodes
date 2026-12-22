@@ -6,7 +6,7 @@ export const strings: typeof frStrings = {
   "retry": "Riprova",
   "refresh": "Aggiorna",
   "edit-task": "Modifica attività…",
-  "open-in-opentodo": "Apri in OpenTodo",
+  "view-on-server": "Vedi sul server",
   "delete-task": "Elimina attività",
   "add-subtask": "Aggiungi sottoattività…",
   "due-today": "Per oggi",

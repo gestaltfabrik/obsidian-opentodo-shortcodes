@@ -210,8 +210,16 @@ body.theme-dark {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 0;
+  padding: 10px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
   border-bottom: 1px solid var(--background-modifier-border);
+  transition: background 0.15s;
+}
+
+/* Very light highlight on hover: shows which row the pointer is on */
+.ot-task:hover {
+  background: var(--background-modifier-hover);
 }
 
 
@@ -304,7 +312,10 @@ body.theme-dark {
   background: transparent;
 }
 
-.ot-title--open {
+/* Read-only mode or inline editing off: the title opens something instead of
+   becoming a field. Two classes so it wins over `.ot-title { cursor: text }`
+   (which comes later in this file). */
+.ot-title.ot-title--open {
   cursor: pointer;
 }
 
@@ -352,13 +363,21 @@ body.theme-dark {
   color: var(--text-accent);
 }
 
+/* Square 20x20 button: explicit size so Obsidian's button rules (height,
+   radius) cannot turn it into a tall rectangle. */
 .ot-add-subtask-btn {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   align-self: center;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  min-height: 0;
   background: none;
   border: none;
+  border-radius: 4px;
   box-shadow: none;
   padding: 0;
   line-height: 1;
@@ -375,35 +394,10 @@ body.theme-dark {
 
 .ot-add-subtask-btn:hover {
   color: var(--text-accent);
+  background: var(--background-modifier-active-hover, var(--background-modifier-hover));
 }
 
 .ot-add-subtask-btn .svg-icon {
-  width: 12px;
-  height: 12px;
-}
-
-.ot-open-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-faint);
-  text-decoration: none;
-  line-height: 1;
-  align-self: center;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.ot-task:hover .ot-open-btn,
-.ot-open-btn:focus {
-  opacity: 1;
-}
-
-.ot-open-btn:hover {
-  color: var(--text-accent);
-}
-
-.ot-open-btn .svg-icon {
   width: 12px;
   height: 12px;
 }

@@ -106,13 +106,14 @@ The block displays:
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it was created offline (*Queued*). **Click a task title to edit it inline** (Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; the small link icon (or Ctrl/Cmd+click) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
+Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it was created offline (*Queued*). **Click a task title to edit it inline** (Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
 **Right-click (context menu)** on a task for quick actions:
 
 - **Edit task**: full editor in a modal: title, due date in natural language (same grammar as quick-add: `tomorrow 15h30`, `in 3 days`, `15/01/2027`) or picked in a calendar (the calendar button next to the field, the current date is highlighted), priority, project, labels and description; works the same on desktop and mobile. A new project or label can be created from there (last entry of the project list, `+ New label…` chip) without leaving the dialog
+- **View on the server**: open the task page in OpenTodo (same as Ctrl/Cmd+click on the title)
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
 - **Add a subtask**: inherits the parent's project and due date
