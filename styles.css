@@ -1053,6 +1053,80 @@ body.theme-dark {
   resize: vertical;
 }
 
+/* Due date row: text field + calendar button */
+.opentodo-editor-due-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.opentodo-editor-due-row .opentodo-editor-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.opentodo-editor-cal-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 6px;
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.opentodo-editor-cal-btn:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+/* Native date field driving the calendar: kept laid out (showPicker needs
+   a rendered element) but invisible. */
+.opentodo-editor-date-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+}
+
+/* Project select: own chevron (Obsidian strips the native arrow and this
+   select has no `dropdown` class). */
+.opentodo-editor-select-wrap {
+  position: relative;
+}
+
+.opentodo-editor-select-wrap .opentodo-editor-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image: none;
+}
+
+.opentodo-editor-select-chevron {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.opentodo-editor-select-chevron .svg-icon {
+  width: 14px;
+  height: 14px;
+}
+
 .opentodo-editor .opentodo-editor-input:focus,
 .opentodo-editor .opentodo-editor-select:focus,
 .opentodo-editor .opentodo-editor-textarea:focus {

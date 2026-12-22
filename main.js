@@ -887,7 +887,6 @@ var strings = {
   "empty": "Aucune t\xE2che ne correspond \xE0 ce filtre.",
   "retry": "R\xE9essayer",
   "refresh": "Rafra\xEEchir",
-  "edit-title": "Modifier le titre",
   "edit-task": "\xC9diter la t\xE2che\u2026",
   "open-in-opentodo": "Ouvrir dans OpenTodo",
   "delete-task": "Supprimer la t\xE2che",
@@ -945,6 +944,7 @@ var strings = {
   "editor.due": "\xC9ch\xE9ance",
   "editor.due-placeholder": "demain, dans 3 jours, 15/01/2027, 15h30\u2026",
   "editor.due-invalid": "Date non reconnue \u2014 l'\xE9ch\xE9ance ne sera pas modifi\xE9e",
+  "editor.pick-date": "Choisir une date",
   "editor.project": "Projet",
   "editor.no-project": "Sans projet",
   "editor.labels": "\xC9tiquettes",
@@ -1051,7 +1051,6 @@ var strings2 = {
   "empty": "No tasks match this filter.",
   "retry": "Retry",
   "refresh": "Refresh",
-  "edit-title": "Edit title",
   "edit-task": "Edit task\u2026",
   "open-in-opentodo": "Open in OpenTodo",
   "delete-task": "Delete task",
@@ -1109,6 +1108,7 @@ var strings2 = {
   "editor.due": "Due date",
   "editor.due-placeholder": "tomorrow, in 3 days, 2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Date not recognized \u2014 the due date will stay unchanged",
+  "editor.pick-date": "Pick a date",
   "editor.project": "Project",
   "editor.no-project": "No project",
   "editor.labels": "Labels",
@@ -1214,7 +1214,6 @@ var strings3 = {
   "empty": "Keine Aufgaben entsprechen diesem Filter.",
   "retry": "Erneut versuchen",
   "refresh": "Aktualisieren",
-  "edit-title": "Titel bearbeiten",
   "edit-task": "Aufgabe bearbeiten\u2026",
   "open-in-opentodo": "In OpenTodo \xF6ffnen",
   "delete-task": "Aufgabe l\xF6schen",
@@ -1272,6 +1271,7 @@ var strings3 = {
   "editor.due": "F\xE4lligkeitsdatum",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Datum nicht erkannt \u2014 das F\xE4lligkeitsdatum bleibt unver\xE4ndert",
+  "editor.pick-date": "Datum w\xE4hlen",
   "editor.project": "Projekt",
   "editor.no-project": "Kein Projekt",
   "editor.labels": "Labels",
@@ -1377,7 +1377,6 @@ var strings4 = {
   "empty": "Ninguna tarea coincide con este filtro.",
   "retry": "Reintentar",
   "refresh": "Actualizar",
-  "edit-title": "Editar t\xEDtulo",
   "edit-task": "Editar tarea\u2026",
   "open-in-opentodo": "Abrir en OpenTodo",
   "delete-task": "Eliminar tarea",
@@ -1435,6 +1434,7 @@ var strings4 = {
   "editor.due": "Fecha l\xEDmite",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Fecha no reconocida \u2014 la fecha l\xEDmite no se modificar\xE1",
+  "editor.pick-date": "Elegir una fecha",
   "editor.project": "Proyecto",
   "editor.no-project": "Sin proyecto",
   "editor.labels": "Etiquetas",
@@ -1540,7 +1540,6 @@ var strings5 = {
   "empty": "Nessuna attivit\xE0 corrisponde a questo filtro.",
   "retry": "Riprova",
   "refresh": "Aggiorna",
-  "edit-title": "Modifica titolo",
   "edit-task": "Modifica attivit\xE0\u2026",
   "open-in-opentodo": "Apri in OpenTodo",
   "delete-task": "Elimina attivit\xE0",
@@ -1598,6 +1597,7 @@ var strings5 = {
   "editor.due": "Scadenza",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Data non riconosciuta \u2014 la scadenza rester\xE0 invariata",
+  "editor.pick-date": "Scegli una data",
   "editor.project": "Progetto",
   "editor.no-project": "Senza progetto",
   "editor.labels": "Etichette",
@@ -1703,7 +1703,6 @@ var strings6 = {
   "empty": "Geen taken komen overeen met dit filter.",
   "retry": "Opnieuw proberen",
   "refresh": "Vernieuwen",
-  "edit-title": "Titel bewerken",
   "edit-task": "Taak bewerken\u2026",
   "open-in-opentodo": "Openen in OpenTodo",
   "delete-task": "Taak verwijderen",
@@ -1761,6 +1760,7 @@ var strings6 = {
   "editor.due": "Vervaldatum",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Datum niet herkend \u2014 de vervaldatum blijft ongewijzigd",
+  "editor.pick-date": "Kies een datum",
   "editor.project": "Project",
   "editor.no-project": "Zonder project",
   "editor.labels": "Labels",
@@ -1866,7 +1866,6 @@ var strings7 = {
   "empty": "\u017Badne zadanie nie pasuje do tego filtra.",
   "retry": "Spr\xF3buj ponownie",
   "refresh": "Od\u015Bwie\u017C",
-  "edit-title": "Edytuj tytu\u0142",
   "edit-task": "Edytuj zadanie\u2026",
   "open-in-opentodo": "Otw\xF3rz w OpenTodo",
   "delete-task": "Usu\u0144 zadanie",
@@ -1924,6 +1923,7 @@ var strings7 = {
   "editor.due": "Termin",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Nie rozpoznano daty \u2014 termin pozostanie bez zmian",
+  "editor.pick-date": "Wybierz dat\u0119",
   "editor.project": "Projekt",
   "editor.no-project": "Bez projektu",
   "editor.labels": "Etykiety",
@@ -2029,7 +2029,6 @@ var strings8 = {
   "empty": "Nenhuma tarefa corresponde a este filtro.",
   "retry": "Tentar novamente",
   "refresh": "Atualizar",
-  "edit-title": "Editar t\xEDtulo",
   "edit-task": "Editar tarefa\u2026",
   "open-in-opentodo": "Abrir no OpenTodo",
   "delete-task": "Excluir tarefa",
@@ -2087,6 +2086,7 @@ var strings8 = {
   "editor.due": "Data de vencimento",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Data n\xE3o reconhecida \u2014 a data de vencimento n\xE3o ser\xE1 alterada",
+  "editor.pick-date": "Escolher uma data",
   "editor.project": "Projeto",
   "editor.no-project": "Sem projeto",
   "editor.labels": "Etiquetas",
@@ -2192,7 +2192,6 @@ var strings9 = {
   "empty": "Bu filtreyle e\u015Fle\u015Fen g\xF6rev yok.",
   "retry": "Tekrar dene",
   "refresh": "Yenile",
-  "edit-title": "Ba\u015Fl\u0131\u011F\u0131 d\xFCzenle",
   "edit-task": "G\xF6revi d\xFCzenle\u2026",
   "open-in-opentodo": "OpenTodo'da a\xE7",
   "delete-task": "G\xF6revi sil",
@@ -2250,6 +2249,7 @@ var strings9 = {
   "editor.due": "Biti\u015F tarihi",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Tarih tan\u0131nmad\u0131 \u2014 biti\u015F tarihi de\u011Fi\u015Fmeyecek",
+  "editor.pick-date": "Tarih se\xE7",
   "editor.project": "Proje",
   "editor.no-project": "Projesiz",
   "editor.labels": "Etiketler",
@@ -2355,7 +2355,6 @@ var strings10 = {
   "empty": "\u041D\u0435\u0442 \u0437\u0430\u0434\u0430\u0447, \u0441\u043E\u043E\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0445 \u044D\u0442\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443.",
   "retry": "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
   "refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
-  "edit-title": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435",
   "edit-task": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\u2026",
   "open-in-opentodo": "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0432 OpenTodo",
   "delete-task": "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
@@ -2413,6 +2412,7 @@ var strings10 = {
   "editor.due": "\u0421\u0440\u043E\u043A",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "\u0414\u0430\u0442\u0430 \u043D\u0435 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u043D\u0430 \u2014 \u0441\u0440\u043E\u043A \u043E\u0441\u0442\u0430\u043D\u0435\u0442\u0441\u044F \u043F\u0440\u0435\u0436\u043D\u0438\u043C",
+  "editor.pick-date": "\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u0434\u0430\u0442\u0443",
   "editor.project": "\u041F\u0440\u043E\u0435\u043A\u0442",
   "editor.no-project": "\u0411\u0435\u0437 \u043F\u0440\u043E\u0435\u043A\u0442\u0430",
   "editor.labels": "\u041C\u0435\u0442\u043A\u0438",
@@ -2527,7 +2527,6 @@ var strings11 = {
   "empty": "Nicio sarcin\u0103 nu corespunde acestui filtru.",
   "retry": "Re\xEEncearc\u0103",
   "refresh": "Re\xEEmprosp\u0103tare",
-  "edit-title": "Modific\u0103 titlul",
   "edit-task": "Editeaz\u0103 sarcina\u2026",
   "open-in-opentodo": "Deschide \xEEn OpenTodo",
   "delete-task": "\u0218terge sarcina",
@@ -2585,6 +2584,7 @@ var strings11 = {
   "editor.due": "Scaden\u021B\u0103",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "Dat\u0103 nerecunoscut\u0103 \u2014 scaden\u021Ba r\u0103m\xE2ne neschimbat\u0103",
+  "editor.pick-date": "Alege o dat\u0103",
   "editor.project": "Proiect",
   "editor.no-project": "F\u0103r\u0103 proiect",
   "editor.labels": "Etichete",
@@ -2696,7 +2696,6 @@ var strings12 = {
   "empty": "\u3053\u306E\u30D5\u30A3\u30EB\u30BF\u30FC\u306B\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "retry": "\u518D\u8A66\u884C",
   "refresh": "\u66F4\u65B0",
-  "edit-title": "\u30BF\u30A4\u30C8\u30EB\u3092\u7DE8\u96C6",
   "edit-task": "\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6\u2026",
   "open-in-opentodo": "OpenTodo\u3067\u958B\u304F",
   "delete-task": "\u30BF\u30B9\u30AF\u3092\u524A\u9664",
@@ -2754,6 +2753,7 @@ var strings12 = {
   "editor.due": "\u671F\u9650",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "\u65E5\u4ED8\u3092\u8A8D\u8B58\u3067\u304D\u307E\u305B\u3093 \u2014 \u671F\u9650\u306F\u5909\u66F4\u3055\u308C\u307E\u305B\u3093",
+  "editor.pick-date": "\u65E5\u4ED8\u3092\u9078\u629E",
   "editor.project": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8",
   "editor.no-project": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306A\u3057",
   "editor.labels": "\u30E9\u30D9\u30EB",
@@ -2859,7 +2859,6 @@ var strings13 = {
   "empty": "\u6C92\u6709\u7B26\u5408\u6B64\u7BE9\u9078\u689D\u4EF6\u7684\u4EFB\u52D9\u3002",
   "retry": "\u91CD\u8A66",
   "refresh": "\u91CD\u65B0\u6574\u7406",
-  "edit-title": "\u7DE8\u8F2F\u6A19\u984C",
   "edit-task": "\u7DE8\u8F2F\u4EFB\u52D9\u2026",
   "open-in-opentodo": "\u5728 OpenTodo \u958B\u555F",
   "delete-task": "\u522A\u9664\u4EFB\u52D9",
@@ -2917,6 +2916,7 @@ var strings13 = {
   "editor.due": "\u5230\u671F\u65E5",
   "editor.due-placeholder": "2027-01-15, 15:30\u2026",
   "editor.due-invalid": "\u7121\u6CD5\u8FA8\u8B58\u65E5\u671F \u2014 \u5230\u671F\u65E5\u4E0D\u6703\u8B8A\u66F4",
+  "editor.pick-date": "\u9078\u64C7\u65E5\u671F",
   "editor.project": "\u5C08\u6848",
   "editor.no-project": "\u7121\u5C08\u6848",
   "editor.labels": "\u6A19\u7C64",
@@ -4405,12 +4405,30 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
     });
     titleInput.value = this.task.title;
     const dueBox = this.field(el, "editor.due");
-    const dueInput = dueBox.createEl("input", {
+    const dueRow = dueBox.createDiv({ cls: "opentodo-editor-due-row" });
+    const dueInput = dueRow.createEl("input", {
       type: "text",
       cls: "opentodo-editor-input"
     });
     dueInput.placeholder = t("editor.due-placeholder");
     dueInput.value = dueToText(this.task.due);
+    const datePicker = dueRow.createEl("input", {
+      type: "date",
+      cls: "opentodo-editor-date-input",
+      attr: { tabindex: "-1", "aria-hidden": "true" }
+    });
+    const calBtn = dueRow.createEl("button", {
+      type: "button",
+      cls: "opentodo-editor-cal-btn",
+      attr: { "aria-label": t("editor.pick-date"), title: t("editor.pick-date") }
+    });
+    (0, import_obsidian6.setIcon)(calBtn, "calendar");
+    calBtn.addEventListener("click", () => {
+      const due = parseDueText(dueInput.value, this.engine);
+      datePicker.value = due?.date ?? "";
+      if (typeof datePicker.showPicker === "function") datePicker.showPicker();
+      else datePicker.click();
+    });
     const preview = dueBox.createDiv({ cls: "opentodo-editor-preview" });
     const refreshPreview = () => {
       preview.empty();
@@ -4425,6 +4443,12 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
       }
     };
     dueInput.addEventListener("input", refreshPreview);
+    datePicker.addEventListener("change", () => {
+      if (!datePicker.value) return;
+      const due = parseDueText(dueInput.value, this.engine);
+      dueInput.value = due?.time ? `${datePicker.value} ${due.time}` : datePicker.value;
+      refreshPreview();
+    });
     refreshPreview();
     const prioRow = this.field(el, "priority").createDiv({
       cls: "opentodo-editor-priorities"
@@ -4443,7 +4467,10 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
       prioBtns.push(btn);
     }
     prioBtns[priority - 1]?.addClass("is-on");
-    const projSelect = this.field(el, "editor.project").createEl("select", {
+    const projWrap = this.field(el, "editor.project").createDiv({
+      cls: "opentodo-editor-select-wrap"
+    });
+    const projSelect = projWrap.createEl("select", {
       cls: "opentodo-editor-select"
     });
     const noneOpt = projSelect.createEl("option");
@@ -4470,6 +4497,8 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
         projSelect.value = created.id;
       });
     });
+    const projChevron = projWrap.createSpan({ cls: "opentodo-editor-select-chevron" });
+    (0, import_obsidian6.setIcon)(projChevron, "chevron-down");
     const labelIds = new Set(this.task.labels ?? []);
     const labelRow = this.field(el, "editor.labels").createDiv({
       cls: "opentodo-editor-labels"
@@ -5205,28 +5234,9 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
       );
     }
     menu.addSeparator();
-    const allLabels = [...this.engine.labels.values()].filter((l) => !l.deleted_at);
-    if (allLabels.length > 0) {
-      const taskLabels = new Set(task.labels ?? []);
-      for (const label of allLabels) {
-        const has = taskLabels.has(label.id);
-        menu.addItem(
-          (item) => item.setTitle(`${has ? "\u2713 " : ""}${label.name}`).setIcon(has ? "check" : "tag").onClick(async () => {
-            const next = has ? (task.labels ?? []).filter((id) => id !== label.id) : [...task.labels ?? [], label.id];
-            await this.updateTaskSafe(task.id, { labels: next });
-          })
-        );
-      }
-      menu.addSeparator();
-    }
     menu.addItem(
       (item) => item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
         new TaskEditorModal(this.app, this.engine, task).open();
-      })
-    );
-    menu.addItem(
-      (item) => item.setTitle(t("edit-title")).setIcon("pencil").onClick(() => {
-        this.editTaskTitle(task);
       })
     );
     menu.addItem(

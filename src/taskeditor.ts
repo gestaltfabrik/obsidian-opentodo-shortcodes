@@ -1,4 +1,4 @@
-import { App, Modal, Notice } from "obsidian";
+import { App, Modal, Notice, setIcon } from "obsidian";
 import { t, tf } from "./i18n";
 import { parseQuickAdd } from "./quickadd";
 import { noticeForError } from "./notices";
@@ -113,14 +113,36 @@ export class TaskEditorModal extends Modal {
     });
     titleInput.value = this.task.title;
 
-    // ── Due date (natural language) ──
+    // ── Due date (natural language, plus a calendar picker) ──
     const dueBox = this.field(el, "editor.due");
-    const dueInput = dueBox.createEl("input", {
+    const dueRow = dueBox.createDiv({ cls: "opentodo-editor-due-row" });
+    const dueInput = dueRow.createEl("input", {
       type: "text",
       cls: "opentodo-editor-input",
     });
     dueInput.placeholder = t("editor.due-placeholder");
     dueInput.value = dueToText(this.task.due);
+    // Native date field, visually hidden: its picker is the calendar, and
+    // the current date is highlighted because we set its value first.
+    const datePicker = dueRow.createEl("input", {
+      type: "date",
+      cls: "opentodo-editor-date-input",
+      attr: { tabindex: "-1", "aria-hidden": "true" },
+    });
+    const calBtn = dueRow.createEl("button", {
+      type: "button",
+      cls: "opentodo-editor-cal-btn",
+      attr: { "aria-label": t("editor.pick-date"), title: t("editor.pick-date") },
+    });
+    setIcon(calBtn, "calendar");
+    calBtn.addEventListener("click", () => {
+      const due = parseDueText(dueInput.value, this.engine);
+      datePicker.value = due?.date ?? "";
+      // showPicker() is the clean way in Chromium; click() is the fallback
+      // (mobile webviews, older builds).
+      if (typeof datePicker.showPicker === "function") datePicker.showPicker();
+      else datePicker.click();
+    });
     const preview = dueBox.createDiv({ cls: "opentodo-editor-preview" });
     const refreshPreview = () => {
       preview.empty();
@@ -135,6 +157,14 @@ export class TaskEditorModal extends Modal {
       }
     };
     dueInput.addEventListener("input", refreshPreview);
+    // A date picked in the calendar lands in the text field (keeping a time
+    // already typed there), so the natural-language field stays the source.
+    datePicker.addEventListener("change", () => {
+      if (!datePicker.value) return;
+      const due = parseDueText(dueInput.value, this.engine);
+      dueInput.value = due?.time ? `${datePicker.value} ${due.time}` : datePicker.value;
+      refreshPreview();
+    });
     refreshPreview();
 
     // ── Priority ──
@@ -159,7 +189,12 @@ export class TaskEditorModal extends Modal {
     prioBtns[priority - 1]?.addClass("is-on");
 
     // ── Project (archived ones stay selectable: the task may live in one) ──
-    const projSelect = this.field(el, "editor.project").createEl("select", {
+    // Our own chevron: Obsidian's reset removes the native select arrow, and
+    // this select does not carry Obsidian's `dropdown` class.
+    const projWrap = this.field(el, "editor.project").createDiv({
+      cls: "opentodo-editor-select-wrap",
+    });
+    const projSelect = projWrap.createEl("select", {
       cls: "opentodo-editor-select",
     });
     const noneOpt = projSelect.createEl("option");
@@ -190,6 +225,8 @@ export class TaskEditorModal extends Modal {
         projSelect.value = created.id;
       });
     });
+    const projChevron = projWrap.createSpan({ cls: "opentodo-editor-select-chevron" });
+    setIcon(projChevron, "chevron-down");
 
     // ── Labels (always shown: the row also carries the "new label" chip) ──
     const labelIds = new Set(this.task.labels ?? []);

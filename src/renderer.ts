@@ -770,37 +770,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     menu.addSeparator();
 
-    // Labels: add/remove — the only attribute not editable from the menu
-    // before. Tasks with no labels at all and no labels synced: skip.
-    const allLabels = [...this.engine.labels.values()].filter((l) => !l.deleted_at);
-    if (allLabels.length > 0) {
-      const taskLabels = new Set(task.labels ?? []);
-      for (const label of allLabels) {
-        const has = taskLabels.has(label.id);
-        menu.addItem((item) =>
-          item
-            .setTitle(`${has ? "✓ " : ""}${label.name}`)
-            .setIcon(has ? "check" : "tag")
-            .onClick(async () => {
-              const next = has
-                ? (task.labels ?? []).filter((id) => id !== label.id)
-                : [...(task.labels ?? []), label.id];
-              await this.updateTaskSafe(task.id, { labels: next });
-            }),
-        );
-      }
-      menu.addSeparator();
-    }
-
+    // Labels live in the task editor modal now (the menu no longer carries
+    // the toggle list), and "Edit title" is gone too: clicking the title is
+    // the inline edit, and the menu only exists while editing is allowed.
     menu.addItem((item) =>
       item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
         new TaskEditorModal(this.app, this.engine, task).open();
-      }),
-    );
-
-    menu.addItem((item) =>
-      item.setTitle(t("edit-title")).setIcon("pencil").onClick(() => {
-        this.editTaskTitle(task);
       }),
     );
 
