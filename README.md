@@ -335,9 +335,11 @@ When the server is unreachable, a task you create (block input, quick-add, subta
 
 The queue is stored in the plugin data, so it survives a restart of Obsidian. It is cleared when you disconnect from the server.
 
-Only creations are queued: while offline, edits, completion, rescheduling and deletion still fail with an "offline" notice, so nothing is silently lost.
+A queued task stays read-only (no editing, completion or OpenTodo link) until it has been sent. A network failure, or a server error (5xx), simply postpones the replay to the next sync exchange. A creation the server refuses for good is dropped with a notice; when the token itself is refused (401), the whole queue is kept until the token is fixed.
 
-A queued task stays read-only (no editing, completion or OpenTodo link) until it has been sent. A creation the server refuses for good is dropped with a notice; when the token itself is refused (401), the whole queue is kept until the token is fixed.
+**Known limitations (planned)**
+
+- Only creations are queued. While offline, edits, completion, rescheduling and deletion still fail with an "offline" notice.
 
 ### Known limitation: no real-time updates
 

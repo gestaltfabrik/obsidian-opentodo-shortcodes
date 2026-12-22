@@ -216,6 +216,9 @@ function isNetworkError(msg) {
 }
 
 // src/sync.ts
+function isTransientServerError(e) {
+  return e instanceof ApiError && e.status >= 500;
+}
 var SyncEngine = class {
   cursor = 0;
   generation = null;
@@ -513,11 +516,11 @@ var SyncEngine = class {
   }
   // --- Write operations ---
   /**
-   * Create a task, or queue it when the server is unreachable. Every POST
-   * carries an Idempotency-Key: the server derives the new task id from it,
-   * so replaying a queued creation (or retrying after a lost response)
-   * cannot create a duplicate. A non-network failure (401, 400…) is a real
-   * refusal and is thrown as before.
+   * Create a task, or queue it when the server is unreachable or having a
+   * bad moment (5xx). Every POST carries an Idempotency-Key: the server
+   * derives the new task id from it, so replaying a queued creation (or
+   * retrying after a lost response) cannot create a duplicate. A real
+   * refusal (401, 400…) is thrown as before.
    */
   async createOrQueue(payload) {
     const key = crypto.randomUUID();
@@ -529,7 +532,7 @@ var SyncEngine = class {
       return created;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (!isNetworkError(msg)) throw e;
+      if (!isNetworkError(msg) && !isTransientServerError(e)) throw e;
       return this.queueCreate(payload, key);
     }
   }
@@ -545,8 +548,9 @@ var SyncEngine = class {
   }
   /**
    * Replay the queued creations now that the server answers again. Stops at
-   * the first network error (still offline) and keeps the rest for the next
-   * poll; a 4xx is a permanent refusal, so the item is dropped and reported.
+   * the first network error or 5xx (transient: the queue is kept for the next
+   * poll) and at a 401/403 (the credentials are in cause, not the item); any
+   * other 4xx is a permanent refusal, so the item is dropped and reported.
    */
   async flushOutbox() {
     if (this.outbox.length === 0) return;
@@ -564,7 +568,7 @@ var SyncEngine = class {
           sent++;
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
-          if (isNetworkError(msg)) break;
+          if (isNetworkError(msg) || isTransientServerError(e)) break;
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
           this.outbox.shift();
           this.tasks.delete(pendingTaskId(item));

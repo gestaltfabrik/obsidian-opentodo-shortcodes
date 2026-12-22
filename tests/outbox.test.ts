@@ -284,6 +284,38 @@ describe("SyncEngine offline outbox", () => {
     expect(api.state.createCalls.map((c) => c.key)).toEqual([milkKey, breadKey, milkKey]);
   });
 
+  it("keeps the queue when the server answers 5xx (transient, not an item fault)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+
+    const pending = await engine.pushCreateTask({ title: "Milk" });
+    api.state.offline = false;
+    api.state.failure = new ApiError(502, "OpenTodo API 502: Bad Gateway");
+    await engine.refresh();
+
+    // Like a network failure: nothing is dropped, nothing is reported.
+    expect(events.errors).toHaveLength(0);
+    expect(events.sent).toEqual([]);
+    expect(engine.tasks.has(pending.id)).toBe(true);
+    // The replay stopped at the first 5xx (one offline attempt + one replay)
+    expect(api.state.createCalls).toHaveLength(2);
+  });
+
+  it("queues a creation that hits a 5xx instead of losing it", async () => {
+    const api = fakeApi();
+    api.state.failure = new ApiError(503, "OpenTodo API 503: Service Unavailable");
+    const { engine, events } = makeEngine(api);
+
+    const task = await engine.pushCreateTask({ title: "Bread" });
+
+    expect(task.pending).toBe(true);
+    expect(engine.tasks.has(task.id)).toBe(true);
+    expect(events.outbox).toHaveLength(1);
+    expect(events.outbox[0]).toHaveLength(1);
+    expect(events.outbox[0][0].payload.title).toBe("Bread");
+  });
+
   it("restores the queued creations at startup and keeps them out of the cache", async () => {
     const api = fakeApi();
     api.state.offline = true;

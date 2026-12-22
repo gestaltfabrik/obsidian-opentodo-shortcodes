@@ -7,6 +7,15 @@ import { isNetworkError } from "./neterror";
 type Entity = Task | Project | Label | Section;
 
 /**
+ * 5xx: the server is momentarily unable to answer (restart, reverse proxy
+ * waiting for the back-end, overload). Like a network error, it says nothing
+ * about the request itself, so the outbox keeps the item for a later poll.
+ */
+function isTransientServerError(e: unknown): boolean {
+  return e instanceof ApiError && e.status >= 500;
+}
+
+/**
  * Read-only view of the synced data used by the renderer and filter
  * evaluation. SyncEngine implements it; tests use a mock. This decouples
  * UI/filter code from the network-bound engine class.
@@ -398,11 +407,11 @@ export class SyncEngine implements SyncStore {
   // --- Write operations ---
 
   /**
-   * Create a task, or queue it when the server is unreachable. Every POST
-   * carries an Idempotency-Key: the server derives the new task id from it,
-   * so replaying a queued creation (or retrying after a lost response)
-   * cannot create a duplicate. A non-network failure (401, 400…) is a real
-   * refusal and is thrown as before.
+   * Create a task, or queue it when the server is unreachable or having a
+   * bad moment (5xx). Every POST carries an Idempotency-Key: the server
+   * derives the new task id from it, so replaying a queued creation (or
+   * retrying after a lost response) cannot create a duplicate. A real
+   * refusal (401, 400…) is thrown as before.
    */
   private async createOrQueue(payload: Partial<Task> & { title: string }): Promise<Task> {
     const key = crypto.randomUUID();
@@ -414,7 +423,7 @@ export class SyncEngine implements SyncStore {
       return created;
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (!isNetworkError(msg)) throw e;
+      if (!isNetworkError(msg) && !isTransientServerError(e)) throw e;
       return this.queueCreate(payload, key);
     }
   }
@@ -432,8 +441,9 @@ export class SyncEngine implements SyncStore {
 
   /**
    * Replay the queued creations now that the server answers again. Stops at
-   * the first network error (still offline) and keeps the rest for the next
-   * poll; a 4xx is a permanent refusal, so the item is dropped and reported.
+   * the first network error or 5xx (transient: the queue is kept for the next
+   * poll) and at a 401/403 (the credentials are in cause, not the item); any
+   * other 4xx is a permanent refusal, so the item is dropped and reported.
    */
   private async flushOutbox(): Promise<void> {
     if (this.outbox.length === 0) return;
@@ -451,8 +461,9 @@ export class SyncEngine implements SyncStore {
           sent++;
         } catch (e: unknown) {
           const msg = e instanceof Error ? e.message : String(e);
-          // Still offline: keep the queue for the next poll.
-          if (isNetworkError(msg)) break;
+          // Still offline, or the server is having a bad moment (5xx): keep
+          // the queue for the next poll.
+          if (isNetworkError(msg) || isTransientServerError(e)) break;
           // Credentials refused (bad or revoked token): the whole queue would
           // fail the same way, so keep it and leave the user to fix the token.
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
