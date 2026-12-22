@@ -498,6 +498,17 @@ var SyncEngine = class {
     }
     return ops.length;
   }
+  /**
+   * Ops the server refused one by one (`rejected: [{ id, reason }]`, for
+   * example `not_a_member` on an `assignee_id` write). The plugin sends no ops
+   * of its own, so the list is empty today: this only makes sure a refusal
+   * would be seen instead of dropped in silence.
+   */
+  noteRejected(resp) {
+    if (resp.rejected && resp.rejected.length > 0) {
+      console.warn("[opentodo-shortcodes] sync rejected operations:", resp.rejected);
+    }
+  }
   /** One sync exchange request at the current cursor. */
   requestOps() {
     return this.api.sync({
@@ -529,10 +540,12 @@ var SyncEngine = class {
       resp = await this.requestOps();
     }
     if (resp.generation) this.generation = resp.generation;
+    this.noteRejected(resp);
     let applied = this.applyOps(resp.ops);
     this.cursor = resp.cursor;
     while (resp.hasMore) {
       resp = await this.requestOps();
+      this.noteRejected(resp);
       applied += this.applyOps(resp.ops);
       this.cursor = resp.cursor;
     }
@@ -831,10 +844,45 @@ var SyncEngine = class {
     this.notifyListeners();
     return created;
   }
+  /** Live descendants of a task (children, grandchildren…), deepest first. */
+  descendantIds(id) {
+    const childrenOf = /* @__PURE__ */ new Map();
+    for (const task of this.tasks.values()) {
+      if (!task.parent_id || task.deleted_at) continue;
+      const list = childrenOf.get(task.parent_id) ?? [];
+      list.push(task.id);
+      childrenOf.set(task.parent_id, list);
+    }
+    const out = [];
+    const seen = /* @__PURE__ */ new Set([id]);
+    const walk2 = (parent) => {
+      for (const child of childrenOf.get(parent) ?? []) {
+        if (seen.has(child)) continue;
+        seen.add(child);
+        walk2(child);
+        out.push(child);
+      }
+    };
+    walk2(id);
+    return out;
+  }
+  /**
+   * Complete a task, and its open descendants with it: OpenTodo's apps do the
+   * same, and the server does not cascade (the client sends one write per
+   * task). Completing the parent alone would leave it done with open
+   * subtasks once the app reads it.
+   */
   async pushCompleteTask(id) {
     const task = this.tasks.get(id);
     if (!task) return "sent";
-    return this.patchOrQueue(id, { completed_at: Date.now() });
+    const at = Date.now();
+    const open = this.descendantIds(id).filter((childId) => !this.tasks.get(childId)?.completed_at);
+    let outcome = await this.patchOrQueue(id, { completed_at: at });
+    for (const childId of open) {
+      const childOutcome = await this.patchOrQueue(childId, { completed_at: at });
+      if (childOutcome === "queued") outcome = "queued";
+    }
+    return outcome;
   }
   async pushReopenTask(id) {
     const task = this.tasks.get(id);
@@ -901,27 +949,50 @@ var SyncEngine = class {
    * server: its queued creation, and the edits waiting behind it, are simply
    * dropped (the row is gone either way).
    */
+  /**
+   * Drop a queued creation that never left the device: deleting it *is* the
+   * deletion, there is nothing on the server yet. Its queued edits go too.
+   */
+  cancelPendingCreate(id) {
+    if (!this.cancelQueuedCreate(id)) {
+      this.tasks.delete(id);
+      return;
+    }
+    this.onOutboxChange?.([...this.outbox]);
+  }
   async pushDeleteTask(id) {
     if (isPendingTaskId(id)) {
-      const cancelled = this.cancelQueuedCreate(id);
-      if (cancelled) {
-        this.onOutboxChange?.([...this.outbox]);
-        this.notifyListeners();
-      } else {
-        this.tasks.delete(id);
-        this.notifyListeners();
-      }
+      this.cancelPendingCreate(id);
+      this.notifyListeners();
       return "sent";
     }
+    let outcome = "sent";
+    for (const taskId of [...this.descendantIds(id), id]) {
+      if (isPendingTaskId(taskId)) {
+        this.cancelPendingCreate(taskId);
+        continue;
+      }
+      const one = await this.deleteOne(taskId);
+      if (one === "queued") outcome = "queued";
+    }
+    this.notifyCacheChange();
+    this.notifyListeners();
+    return outcome;
+  }
+  /** DELETE one task, or queue it when the server cannot be reached. */
+  async deleteOne(id) {
     try {
       await this.api.deleteTask(id);
       this.tasks.delete(id);
       if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
-      this.notifyCacheChange();
-      this.notifyListeners();
       return "sent";
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      if (e instanceof ApiError && e.status === 404) {
+        this.tasks.delete(id);
+        this.dropQueuedUpdates(id);
+        return "sent";
+      }
       if (!isRetryableError(e, msg)) throw e;
       return this.queueDelete(id);
     }
@@ -4391,6 +4462,37 @@ function weekdayIndex2(name) {
   return days[name.toLowerCase()] ?? -1;
 }
 
+// src/grouping.ts
+function groupBySection(tasks, subtasks) {
+  const rootIds = new Set(tasks.filter((t2) => !t2.parent_id).map((t2) => t2.id));
+  const children = /* @__PURE__ */ new Map();
+  const roots = [];
+  for (const task of tasks) {
+    if (subtasks && task.parent_id && rootIds.has(task.parent_id)) {
+      const list = children.get(task.parent_id) ?? [];
+      list.push(task);
+      children.set(task.parent_id, list);
+    } else {
+      roots.push(task);
+    }
+  }
+  const groups = [];
+  const bySection = /* @__PURE__ */ new Map();
+  const add = (task) => {
+    const key = task.section_id ?? "";
+    let group = bySection.get(key);
+    if (!group) {
+      group = { sectionId: task.section_id ?? null, roots: [], children };
+      bySection.set(key, group);
+      groups.push(group);
+    }
+    group.roots.push(task);
+  };
+  for (const task of roots) if (!task.section_id) add(task);
+  for (const task of roots) if (task.section_id) add(task);
+  return groups;
+}
+
 // src/quickadd.ts
 function parseQuickAdd(input, engine) {
   const result = {
@@ -5529,37 +5631,8 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     }
   }
   renderWithSections(el, tasks) {
-    const sectionMap = /* @__PURE__ */ new Map();
-    const noSection = [];
-    const sectionOrder = [];
-    for (const task of tasks) {
-      if (task.parent_id) continue;
-      const sid = task.section_id ?? "";
-      if (!sid) {
-        noSection.push(task);
-      } else {
-        if (!sectionMap.has(sid)) {
-          sectionMap.set(sid, []);
-          sectionOrder.push(sid);
-        }
-        sectionMap.get(sid).push(task);
-      }
-    }
-    const subtasksByParent = /* @__PURE__ */ new Map();
-    if (this.showSubtasks) {
-      for (const task of tasks) {
-        if (!task.parent_id) continue;
-        const list = subtasksByParent.get(task.parent_id) ?? [];
-        list.push(task);
-        subtasksByParent.set(task.parent_id, list);
-      }
-    }
-    if (noSection.length > 0) {
-      this.renderSectionBlock(el, null, noSection, subtasksByParent);
-    }
-    for (const sid of sectionOrder) {
-      const sectionTasks = sectionMap.get(sid);
-      this.renderSectionBlock(el, sid, sectionTasks, subtasksByParent);
+    for (const group of groupBySection(tasks, this.showSubtasks)) {
+      this.renderSectionBlock(el, group.sectionId, group.roots, group.children);
     }
   }
   renderSectionBlock(el, sectionId, tasks, subtasksByParent) {
@@ -5621,8 +5694,6 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
           const list = childrenOf.get(task.parent_id) ?? [];
           list.push(task);
           childrenOf.set(task.parent_id, list);
-        } else if (!task.parent_id) {
-          roots.push(task);
         } else {
           roots.push(task);
         }
@@ -6051,8 +6122,12 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     input.addEventListener("keydown", (e) => {
       if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter" && input.value.trim()) {
-        input.disabled = true;
         const qa = parseQuickAdd(input.value.trim(), this.engine);
+        if (!qa.title) {
+          input.focus();
+          return;
+        }
+        input.disabled = true;
         const filterDefaults = this.filter ? extractDefaults(this.filter, this.engine) : { projectId: null, due: null };
         const merged = {
           projectId: qa.projectId ?? filterDefaults.projectId,

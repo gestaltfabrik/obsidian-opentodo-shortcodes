@@ -6,6 +6,7 @@ import { parseBlockOptions, type SortMode } from "./blockoptions";
 import { parseFilter, type FilterNode } from "./filter/parser";
 import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
+import { groupBySection } from "./grouping";
 import { parseQuickAdd, buildQuickAddPatch } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
 import { autocompleteCreate } from "./tokencreate";
@@ -402,40 +403,11 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   }
 
   private renderWithSections(el: HTMLElement, tasks: Task[]) {
-    const sectionMap = new Map<string, Task[]>();
-    const noSection: Task[] = [];
-    const sectionOrder: string[] = [];
-
-    for (const task of tasks) {
-      if (task.parent_id) continue;
-      const sid = task.section_id ?? "";
-      if (!sid) {
-        noSection.push(task);
-      } else {
-        if (!sectionMap.has(sid)) {
-          sectionMap.set(sid, []);
-          sectionOrder.push(sid);
-        }
-        sectionMap.get(sid)!.push(task);
-      }
-    }
-
-    const subtasksByParent = new Map<string, Task[]>();
-    if (this.showSubtasks) {
-      for (const task of tasks) {
-        if (!task.parent_id) continue;
-        const list = subtasksByParent.get(task.parent_id) ?? [];
-        list.push(task);
-        subtasksByParent.set(task.parent_id, list);
-      }
-    }
-
-    if (noSection.length > 0) {
-      this.renderSectionBlock(el, null, noSection, subtasksByParent);
-    }
-    for (const sid of sectionOrder) {
-      const sectionTasks = sectionMap.get(sid)!;
-      this.renderSectionBlock(el, sid, sectionTasks, subtasksByParent);
+    // One grouping rule with the flat list (see groupBySection): a subtask
+    // whose parent did not match the filter is a root of its own here too,
+    // instead of disappearing from a sections block.
+    for (const group of groupBySection(tasks, this.showSubtasks)) {
+      this.renderSectionBlock(el, group.sectionId, group.roots, group.children);
     }
   }
 
@@ -507,12 +479,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       const childrenOf = new Map<string, Task[]>();
       const roots: Task[] = [];
       for (const task of displayTasks) {
+        // Indented under its parent when that parent is a root of the block;
+        // a subtask whose parent is missing (or a grandchild) stays a root.
         if (task.parent_id && parentIds.has(task.parent_id)) {
           const list = childrenOf.get(task.parent_id) ?? [];
           list.push(task);
           childrenOf.set(task.parent_id, list);
-        } else if (!task.parent_id) {
-          roots.push(task);
         } else {
           roots.push(task);
         }
@@ -1077,9 +1049,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     input.addEventListener("keydown", (e: KeyboardEvent) => {
       if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter" && input.value.trim()) {
-        input.disabled = true;
-
         const qa = parseQuickAdd(input.value.trim(), this.engine);
+        // Tokens only (#projet1 p2 demain) and nothing left as a title: refuse
+        // here rather than posting a nameless task the server rejects with a
+        // 400. The quick-capture and subtask dialogs guard the same way.
+        if (!qa.title) {
+          input.focus();
+          return;
+        }
+        input.disabled = true;
 
         const filterDefaults = this.filter
           ? extractDefaults(this.filter, this.engine)

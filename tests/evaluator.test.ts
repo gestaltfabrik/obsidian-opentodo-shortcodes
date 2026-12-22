@@ -254,6 +254,17 @@ describe("evaluateFilter — date comparisons", () => {
     ]);
   });
 
+  it("due = <weekday> includes today, as in OpenTodo's filter", () => {
+    // The filter side of the weekday: today (a Saturday) counts. The quick add
+    // of the same word takes the next one ("Task saturday" -> next week, see
+    // tests/quickadd.test.ts); OpenTodo has the same split.
+    const tasks = [
+      makeTask({ title: "today", due: { date: "2026-12-05" } }),
+      makeTask({ title: "next", due: { date: "2026-12-12" } }),
+    ];
+    expect(filterTasks("due = saturday", engine, tasks).map((t) => t.title)).toEqual(["today"]);
+  });
+
   it("due = friday resolves to next friday including today", () => {
     const tasks = [
       makeTask({ title: "pastFriday", due: { date: LAST_FRIDAY } }),

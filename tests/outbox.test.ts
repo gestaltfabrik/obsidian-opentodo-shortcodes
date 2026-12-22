@@ -860,3 +860,92 @@ describe("SyncEngine offline outbox: updates and deletes", () => {
     expect(snap.tasks[0].pending).toBeUndefined();
   });
 });
+
+describe("SyncEngine collaborator cascades", () => {
+  it("completes a parent's open descendants with it, all at one timestamp", async () => {
+    const api = fakeApi();
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "p", title: "Parent" });
+    seed(api, engine, { id: "c1", title: "Child", parent_id: "p" });
+    seed(api, engine, { id: "c2", title: "Grandchild", parent_id: "c1" });
+    seed(api, engine, { id: "done", title: "Done", parent_id: "p", completed_at: 5 });
+
+    const outcome = await engine.pushCompleteTask("p");
+
+    expect(outcome).toBe("sent");
+    const ids = api.state.updateCalls.map((c) => c.id);
+    expect(ids[0]).toBe("p"); // the clicked task goes first
+    expect(ids).toContain("c1");
+    expect(ids).toContain("c2");
+    expect(ids).not.toContain("done"); // already completed: left alone
+    const stamps = api.state.updateCalls.map((c) => c.patch.completed_at);
+    expect(new Set(stamps).size).toBe(1);
+    expect(engine.tasks.get("c2")!.completed_at).not.toBeNull();
+  });
+
+  it("queues the descendants' completion too when the server is unreachable", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "p" });
+    seed(api, engine, { id: "c1", parent_id: "p" });
+
+    const outcome = await engine.pushCompleteTask("p");
+
+    expect(outcome).toBe("queued");
+    expect(engine.pendingCount).toBe(2);
+    expect(engine.tasks.get("c1")!.completed_at).not.toBeNull();
+    expect(engine.tasks.get("c1")!.queued).toBe(true);
+  });
+
+  it("deletes a parent with its whole subtree, deepest first", async () => {
+    const api = fakeApi();
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "p" });
+    seed(api, engine, { id: "c1", parent_id: "p" });
+    seed(api, engine, { id: "c2", parent_id: "c1" });
+    seed(api, engine, { id: "other" });
+
+    const outcome = await engine.pushDeleteTask("p");
+
+    expect(outcome).toBe("sent");
+    expect(api.state.deleteCalls).toEqual(["c2", "c1", "p"]);
+    expect(engine.tasks.has("p")).toBe(false);
+    expect(engine.tasks.has("c1")).toBe(false);
+    expect(engine.tasks.has("c2")).toBe(false);
+    expect(engine.tasks.has("other")).toBe(true);
+  });
+
+  it("keeps deleting when one task of the subtree is already gone (404)", async () => {
+    const api = fakeApi();
+    api.state.failureFor = (kind, id) =>
+      kind === "delete" && id === "c1" ? new ApiError(404, "OpenTodo API 404: not found") : null;
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "p" });
+    seed(api, engine, { id: "c1", parent_id: "p" });
+
+    const outcome = await engine.pushDeleteTask("p");
+
+    expect(outcome).toBe("sent");
+    expect(api.state.deleteCalls).toEqual(["c1", "p"]);
+    expect(engine.tasks.has("p")).toBe(false);
+    expect(engine.tasks.has("c1")).toBe(false);
+  });
+
+  it("cancels a queued subtask creation instead of sending a DELETE on its pending id", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "p" });
+    const child = await engine.pushCreateSubtask("p", "Sub", { projectId: null, due: null });
+    expect(child.pending).toBe(true);
+
+    api.state.offline = false;
+    const outcome = await engine.pushDeleteTask("p");
+
+    expect(outcome).toBe("sent");
+    expect(api.state.deleteCalls).toEqual(["p"]); // nothing sent for the pending id
+    expect(engine.pendingCount).toBe(0); // the queued creation is gone
+    expect(engine.tasks.has("p")).toBe(false);
+  });
+});

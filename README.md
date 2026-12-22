@@ -107,7 +107,7 @@ The block displays:
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it is waiting in the offline queue (*Queued*). **Click a task to edit it inline** (anywhere on the row: Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
+Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it is waiting in the offline queue (*Queued*). Ticking a task also ticks its open subtasks, as the OpenTodo apps do. **Click a task to edit it inline** (anywhere on the row: Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
@@ -118,7 +118,7 @@ Each task shows its title, due date, priority, project and labels, plus a badge 
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
 - **Add a subtask**: inherits the parent's project and due date
-- **Delete**: asks `Delete "task title"?` in a dialog (Cancel / Delete task), then removes the task (sent at once, or queued when the server is unreachable)
+- **Delete**: asks `Delete "task title"?` in a dialog (Cancel / Delete task), then removes the task and its subtasks, as the OpenTodo apps do (sent at once, or queued when the server is unreachable)
 
 Inline title editing is not in the menu: just click the task (or click it with **Inline editing** switched off to open this dialog). Labels are edited in the **Edit task** dialog.
 
@@ -189,6 +189,8 @@ Filters use OpenTodo's query syntax. They are evaluated client-side on all synce
 | `YYYY-Www` | `2026-W49` (the ISO week, Monday to Sunday) |
 | `N days` / `N days ago` | `3 days`, `7 days ago` |
 | `this/last/next week/month/quarter` | `this week`, `next month` |
+
+A bare weekday (`due = friday`) includes today when today is that day, as OpenTodo's filters do. In the quick-add it means the next one after today (`friday` typed on a Friday is next week's), as OpenTodo's quick add does.
 
 ### Comparison operators
 

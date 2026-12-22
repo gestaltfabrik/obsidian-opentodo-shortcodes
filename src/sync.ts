@@ -367,6 +367,18 @@ export class SyncEngine implements SyncStore {
     return ops.length;
   }
 
+  /**
+   * Ops the server refused one by one (`rejected: [{ id, reason }]`, for
+   * example `not_a_member` on an `assignee_id` write). The plugin sends no ops
+   * of its own, so the list is empty today: this only makes sure a refusal
+   * would be seen instead of dropped in silence.
+   */
+  private noteRejected(resp: SyncResponse): void {
+    if (resp.rejected && resp.rejected.length > 0) {
+      console.warn("[opentodo-shortcodes] sync rejected operations:", resp.rejected);
+    }
+  }
+
   /** One sync exchange request at the current cursor. */
   private requestOps(): Promise<SyncResponse> {
     return this.api.sync({
@@ -401,10 +413,12 @@ export class SyncEngine implements SyncStore {
       resp = await this.requestOps();
     }
     if (resp.generation) this.generation = resp.generation;
+    this.noteRejected(resp);
     let applied = this.applyOps(resp.ops);
     this.cursor = resp.cursor;
     while (resp.hasMore) {
       resp = await this.requestOps();
+      this.noteRejected(resp);
       applied += this.applyOps(resp.ops);
       this.cursor = resp.cursor;
     }
@@ -756,10 +770,47 @@ export class SyncEngine implements SyncStore {
     return created;
   }
 
+  /** Live descendants of a task (children, grandchildren…), deepest first. */
+  private descendantIds(id: string): string[] {
+    const childrenOf = new Map<string, string[]>();
+    for (const task of this.tasks.values()) {
+      if (!task.parent_id || task.deleted_at) continue;
+      const list = childrenOf.get(task.parent_id) ?? [];
+      list.push(task.id);
+      childrenOf.set(task.parent_id, list);
+    }
+    const out: string[] = [];
+    const seen = new Set<string>([id]);
+    const walk = (parent: string) => {
+      for (const child of childrenOf.get(parent) ?? []) {
+        // The server refuses cycles, but a walk over local data must end.
+        if (seen.has(child)) continue;
+        seen.add(child);
+        walk(child);
+        out.push(child);
+      }
+    };
+    walk(id);
+    return out;
+  }
+
+  /**
+   * Complete a task, and its open descendants with it: OpenTodo's apps do the
+   * same, and the server does not cascade (the client sends one write per
+   * task). Completing the parent alone would leave it done with open
+   * subtasks once the app reads it.
+   */
   async pushCompleteTask(id: string): Promise<WriteOutcome> {
     const task = this.tasks.get(id);
     if (!task) return "sent";
-    return this.patchOrQueue(id, { completed_at: Date.now() });
+    const at = Date.now();
+    const open = this.descendantIds(id).filter((childId) => !this.tasks.get(childId)?.completed_at);
+    let outcome = await this.patchOrQueue(id, { completed_at: at });
+    for (const childId of open) {
+      const childOutcome = await this.patchOrQueue(childId, { completed_at: at });
+      if (childOutcome === "queued") outcome = "queued";
+    }
+    return outcome;
   }
 
   async pushReopenTask(id: string): Promise<WriteOutcome> {
@@ -835,29 +886,62 @@ export class SyncEngine implements SyncStore {
    * server: its queued creation, and the edits waiting behind it, are simply
    * dropped (the row is gone either way).
    */
+  /**
+   * Drop a queued creation that never left the device: deleting it *is* the
+   * deletion, there is nothing on the server yet. Its queued edits go too.
+   */
+  private cancelPendingCreate(id: string): void {
+    if (!this.cancelQueuedCreate(id)) {
+      // No creation left in the queue: nothing was ever sent for it.
+      this.tasks.delete(id);
+      return;
+    }
+    this.onOutboxChange?.([...this.outbox]);
+  }
+
   async pushDeleteTask(id: string): Promise<WriteOutcome> {
     if (isPendingTaskId(id)) {
-      const cancelled = this.cancelQueuedCreate(id);
-      if (cancelled) {
-        this.onOutboxChange?.([...this.outbox]);
-        this.notifyListeners();
-      } else {
-        // No creation left in the queue: nothing was ever sent for it.
-        this.tasks.delete(id);
-        this.notifyListeners();
-      }
+      this.cancelPendingCreate(id);
+      this.notifyListeners();
       return "sent";
     }
+    // The whole subtree goes to the Trash, as the apps do: the server does not
+    // cascade, so each task gets its own DELETE. Deepest first, so a failure
+    // half-way does not leave a subtree of orphans behind its parent.
+    let outcome: WriteOutcome = "sent";
+    for (const taskId of [...this.descendantIds(id), id]) {
+      if (isPendingTaskId(taskId)) {
+        // A queued creation among the descendants: cancelling it is its
+        // deletion (a DELETE on a pending id would be a 404).
+        this.cancelPendingCreate(taskId);
+        continue;
+      }
+      const one = await this.deleteOne(taskId);
+      if (one === "queued") outcome = "queued";
+    }
+    this.notifyCacheChange();
+    this.notifyListeners();
+    return outcome;
+  }
+
+  /** DELETE one task, or queue it when the server cannot be reached. */
+  private async deleteOne(id: string): Promise<WriteOutcome> {
     try {
       await this.api.deleteTask(id);
       this.tasks.delete(id);
       // The queued edits of that task died with it.
       if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
-      this.notifyCacheChange();
-      this.notifyListeners();
       return "sent";
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
+      if (e instanceof ApiError && e.status === 404) {
+        // Already gone on the server (deleted elsewhere): nothing to delete
+        // there, the row goes away here too. The outbox drops 404s the same
+        // way, so a stale subtree cannot block the deletion of its parent.
+        this.tasks.delete(id);
+        this.dropQueuedUpdates(id);
+        return "sent";
+      }
       if (!isRetryableError(e, msg)) throw e;
       return this.queueDelete(id);
     }

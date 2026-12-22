@@ -56,6 +56,15 @@ describe("parseQuickAdd", () => {
     expect(r.projectId).toBeNull();
   });
 
+  it("a bare weekday is the next one after today, as in OpenTodo's quick add", () => {
+    // Clock frozen on a Saturday: "saturday" is next week's, not today. The
+    // filter reads the same word the other way round (due = saturday includes
+    // today, see tests/evaluator.test.ts): the plugin mirrors both, as
+    // OpenTodo itself does.
+    expect(parseQuickAdd("Task saturday", engine).due).toEqual({ date: "2026-12-12" });
+    expect(parseQuickAdd("Task samedi", engine).due).toEqual({ date: "2026-12-12" });
+  });
+
   it("extracts a known label with @", () => {
     const r = parseQuickAdd("Task @urgent", engine);
     expect(r.title).toBe("Task");

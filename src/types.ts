@@ -100,7 +100,12 @@ export interface SyncResponse {
   hasMore: boolean;
   serverTime: number;
   generation?: string;
-  rejected?: Array<{ op: string; reason: string }>;
+  /**
+   * Ops the server refused one by one: `{ id, reason }` (for example
+   * `not_a_member` on an `assignee_id` write). The plugin sends no ops of its
+   * own, so this is empty today; read anyway so a refusal is never silent.
+   */
+  rejected?: Array<{ id: string; reason: string }>;
 }
 
 /** Kind of write kept in the offline outbox. */
