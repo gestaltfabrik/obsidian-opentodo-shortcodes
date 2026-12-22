@@ -327,6 +327,12 @@ var SyncEngine = class {
     this.deviceId = opts.deviceId ?? `obsidian-shortcodes:${crypto.randomUUID()}`;
     this.cursor = opts.initialCursor ?? 0;
     this.generation = opts.initialGeneration ?? null;
+    if (opts.deviceId) {
+      this.persistedCursor = this.cursor;
+      this.persistedGeneration = this.generation;
+    } else {
+      this.persistedCursor = -1;
+    }
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.onCacheChange = opts.onCacheChange ?? null;
     this.pollIntervalMs = Math.max(1e3, opts.pollInterval);
@@ -453,28 +459,7 @@ var SyncEngine = class {
     this.materializeOutbox();
     this.notifyCacheChange();
     try {
-      const resp = await this.api.sync({
-        device: this.deviceId,
-        cursor: this.cursor,
-        ops: [],
-        features: ["clock_skew"]
-      });
-      this.applyOps(resp.ops);
-      this.cursor = resp.cursor;
-      if (resp.generation) this.generation = resp.generation;
-      let hasMore = resp.hasMore;
-      while (hasMore) {
-        const next = await this.api.sync({
-          device: this.deviceId,
-          cursor: this.cursor,
-          ops: [],
-          features: ["clock_skew"]
-        });
-        this.applyOps(next.ops);
-        this.cursor = next.cursor;
-        hasMore = next.hasMore;
-      }
-      this.persistSyncState();
+      await this.pullOps();
     } catch (e) {
       console.warn("[opentodo-shortcodes] initial sync exchange failed:", e);
     }
@@ -486,17 +471,73 @@ var SyncEngine = class {
       console.warn("[opentodo-shortcodes] outbox flush after load failed:", e);
     }
   }
+  /**
+   * Persist cursor and generation — only when they actually moved: they are
+   * reported at every poll, but an idle exchange answers the same cursor, and
+   * the caller writes the whole plugin data (cache included) on each call.
+   */
   persistSyncState() {
+    if (this.cursor === this.persistedCursor && this.generation === this.persistedGeneration) {
+      return;
+    }
+    this.persistedCursor = this.cursor;
+    this.persistedGeneration = this.generation;
     this.onSyncStateChange?.({ cursor: this.cursor, generation: this.generation });
   }
+  /** Last values handed to onSyncStateChange (see persistSyncState). */
+  persistedCursor = 0;
+  persistedGeneration = null;
   /** Persisted device identity (to avoid creating a new server-side device entry on every plugin restart). */
   get persistentDeviceId() {
     return this.deviceId;
   }
+  /** Apply a batch of ops; returns how many were applied. */
   applyOps(ops) {
     for (const op of ops) {
       this.applyOp(op);
     }
+    return ops.length;
+  }
+  /** One sync exchange request at the current cursor. */
+  requestOps() {
+    return this.api.sync({
+      device: this.deviceId,
+      cursor: this.cursor,
+      ops: [],
+      features: ["clock_skew"]
+    });
+  }
+  /**
+   * Pull the operations recorded after `this.cursor`, following `hasMore`
+   * until the log is drained. Returns how many were applied, and whether the
+   * cursor belonged to another log than the one the server just answered
+   * from (the caller then reloads everything from REST).
+   *
+   * The log generation guards the cursor: a cursor is a position inside one
+   * log. When the server is restored from a backup it answers from a new
+   * generation, where the old position means nothing, and reading from it
+   * could skip every operation of the new log until the next restart. The
+   * same goes for a cursor saved before the server started reporting a
+   * generation: which log it belongs to is unknown. In both cases the cursor
+   * is reset and the new log read from its start.
+   */
+  async pullOps() {
+    let resp = await this.requestOps();
+    const generationChanged = !!resp.generation && this.generation !== resp.generation && (this.generation !== null || this.cursor > 0);
+    if (generationChanged && this.cursor > 0) {
+      this.cursor = 0;
+      resp = await this.requestOps();
+    }
+    if (resp.generation) this.generation = resp.generation;
+    let applied = this.applyOps(resp.ops);
+    this.cursor = resp.cursor;
+    while (resp.hasMore) {
+      resp = await this.requestOps();
+      applied += this.applyOps(resp.ops);
+      this.cursor = resp.cursor;
+    }
+    this.persistSyncState();
+    return { applied, generationChanged };
   }
   applyOp(op) {
     switch (op.entity) {
@@ -526,38 +567,14 @@ var SyncEngine = class {
     if (this.syncInFlight) return this.syncInFlight;
     this.syncInFlight = (async () => {
       try {
-        const resp = await this.api.sync({
-          device: this.deviceId,
-          cursor: this.cursor,
-          ops: [],
-          features: ["clock_skew"]
-        });
-        if (resp.generation && this.generation && resp.generation !== this.generation) {
+        const { applied, generationChanged } = await this.pullOps();
+        if (generationChanged) {
           await this.initialLoad();
           return;
         }
-        if (resp.ops.length > 0) {
-          this.applyOps(resp.ops);
-          this.cursor = resp.cursor;
-          if (resp.generation) this.generation = resp.generation;
-          let hasMore = resp.hasMore;
-          while (hasMore) {
-            const next = await this.api.sync({
-              device: this.deviceId,
-              cursor: this.cursor,
-              ops: [],
-              features: ["clock_skew"]
-            });
-            this.applyOps(next.ops);
-            this.cursor = next.cursor;
-            hasMore = next.hasMore;
-          }
-          this.persistSyncState();
+        if (applied > 0) {
           this.notifyCacheChange();
           this.notifyListeners();
-        } else {
-          this.cursor = resp.cursor;
-          this.persistSyncState();
         }
         await this.flushOutbox();
       } catch (e) {

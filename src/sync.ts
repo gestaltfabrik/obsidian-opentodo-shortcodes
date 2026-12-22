@@ -1,6 +1,16 @@
 import { ApiError } from "./api";
 import type { OpenTodoAPI } from "./api";
-import type { Task, Project, Label, Section, SyncOp, DueDate, SyncCache, OutboxOp } from "./types";
+import type {
+  Task,
+  Project,
+  Label,
+  Section,
+  SyncOp,
+  SyncResponse,
+  DueDate,
+  SyncCache,
+  OutboxOp,
+} from "./types";
 import { isPendingTaskId, normalizeOutbox, pendingTaskFromOp, pendingTaskId } from "./outbox";
 import { isNetworkError } from "./neterror";
 
@@ -153,6 +163,15 @@ export class SyncEngine implements SyncStore {
     this.deviceId = opts.deviceId ?? `obsidian-shortcodes:${crypto.randomUUID()}`;
     this.cursor = opts.initialCursor ?? 0;
     this.generation = opts.initialGeneration ?? null;
+    // What is already saved: the first real change is what has to be written.
+    // A freshly generated device id has never been written, so its first
+    // report is forced even when the cursor does not move.
+    if (opts.deviceId) {
+      this.persistedCursor = this.cursor;
+      this.persistedGeneration = this.generation;
+    } else {
+      this.persistedCursor = -1;
+    }
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.onCacheChange = opts.onCacheChange ?? null;
     this.pollIntervalMs = Math.max(1000, opts.pollInterval);
@@ -296,31 +315,11 @@ export class SyncEngine implements SyncStore {
     this.notifyCacheChange();
 
     // Do an initial sync exchange (from the persisted cursor if any) to
-    // catch up on changes missed while the plugin was not running.
+    // catch up on changes missed while the plugin was not running. A cursor
+    // taken on another log (server restored from a backup) is detected and
+    // reset inside pullOps, which then reads the new log from its start.
     try {
-      const resp = await this.api.sync({
-        device: this.deviceId,
-        cursor: this.cursor,
-        ops: [],
-        features: ["clock_skew"],
-      });
-      // Pull all remaining ops
-      this.applyOps(resp.ops);
-      this.cursor = resp.cursor;
-      if (resp.generation) this.generation = resp.generation;
-      let hasMore = resp.hasMore;
-      while (hasMore) {
-        const next = await this.api.sync({
-          device: this.deviceId,
-          cursor: this.cursor,
-          ops: [],
-          features: ["clock_skew"],
-        });
-        this.applyOps(next.ops);
-        this.cursor = next.cursor;
-        hasMore = next.hasMore;
-      }
-      this.persistSyncState();
+      await this.pullOps();
     } catch (e: unknown) {
       // If sync exchange fails, we still have REST data; log for diagnosis
       // (recurring exchange failures are visible in doSyncExchange's catch)
@@ -337,19 +336,82 @@ export class SyncEngine implements SyncStore {
     }
   }
 
+  /**
+   * Persist cursor and generation — only when they actually moved: they are
+   * reported at every poll, but an idle exchange answers the same cursor, and
+   * the caller writes the whole plugin data (cache included) on each call.
+   */
   private persistSyncState() {
+    if (this.cursor === this.persistedCursor && this.generation === this.persistedGeneration) {
+      return;
+    }
+    this.persistedCursor = this.cursor;
+    this.persistedGeneration = this.generation;
     this.onSyncStateChange?.({ cursor: this.cursor, generation: this.generation });
   }
+
+  /** Last values handed to onSyncStateChange (see persistSyncState). */
+  private persistedCursor = 0;
+  private persistedGeneration: string | null = null;
 
   /** Persisted device identity (to avoid creating a new server-side device entry on every plugin restart). */
   get persistentDeviceId(): string {
     return this.deviceId;
   }
 
-  private applyOps(ops: SyncOp[]) {
+  /** Apply a batch of ops; returns how many were applied. */
+  private applyOps(ops: SyncOp[]): number {
     for (const op of ops) {
       this.applyOp(op);
     }
+    return ops.length;
+  }
+
+  /** One sync exchange request at the current cursor. */
+  private requestOps(): Promise<SyncResponse> {
+    return this.api.sync({
+      device: this.deviceId,
+      cursor: this.cursor,
+      ops: [],
+      features: ["clock_skew"],
+    });
+  }
+
+  /**
+   * Pull the operations recorded after `this.cursor`, following `hasMore`
+   * until the log is drained. Returns how many were applied, and whether the
+   * cursor belonged to another log than the one the server just answered
+   * from (the caller then reloads everything from REST).
+   *
+   * The log generation guards the cursor: a cursor is a position inside one
+   * log. When the server is restored from a backup it answers from a new
+   * generation, where the old position means nothing, and reading from it
+   * could skip every operation of the new log until the next restart. The
+   * same goes for a cursor saved before the server started reporting a
+   * generation: which log it belongs to is unknown. In both cases the cursor
+   * is reset and the new log read from its start.
+   */
+  private async pullOps(): Promise<{ applied: number; generationChanged: boolean }> {
+    let resp = await this.requestOps();
+    const generationChanged = !!resp.generation
+      && this.generation !== resp.generation
+      && (this.generation !== null || this.cursor > 0);
+    if (generationChanged && this.cursor > 0) {
+      this.cursor = 0;
+      resp = await this.requestOps();
+    }
+    if (resp.generation) this.generation = resp.generation;
+    let applied = this.applyOps(resp.ops);
+    this.cursor = resp.cursor;
+    while (resp.hasMore) {
+      resp = await this.requestOps();
+      applied += this.applyOps(resp.ops);
+      this.cursor = resp.cursor;
+    }
+    // Persisted on every pass, ops or not: the generation of a quiet log must
+    // be remembered too (it is what detects a restore later).
+    this.persistSyncState();
+    return { applied, generationChanged };
   }
 
   private applyOp(op: SyncOp) {
@@ -382,38 +444,18 @@ export class SyncEngine implements SyncStore {
     if (this.syncInFlight) return this.syncInFlight;
     this.syncInFlight = (async () => {
       try {
-        const resp = await this.api.sync({
-          device: this.deviceId,
-          cursor: this.cursor,
-          ops: [],
-          features: ["clock_skew"],
-        });
-        if (resp.generation && this.generation && resp.generation !== this.generation) {
+        const { applied, generationChanged } = await this.pullOps();
+        if (generationChanged) {
+          // The log was replaced (server restored from a backup): the cursor
+          // was reset and the new log read from its start, but what the
+          // restored backup no longer holds is still in our maps - only a
+          // REST reload drops it.
           await this.initialLoad();
           return;
         }
-        if (resp.ops.length > 0) {
-          this.applyOps(resp.ops);
-          this.cursor = resp.cursor;
-          if (resp.generation) this.generation = resp.generation;
-          let hasMore = resp.hasMore;
-          while (hasMore) {
-            const next = await this.api.sync({
-              device: this.deviceId,
-              cursor: this.cursor,
-              ops: [],
-              features: ["clock_skew"],
-            });
-            this.applyOps(next.ops);
-            this.cursor = next.cursor;
-            hasMore = next.hasMore;
-          }
-          this.persistSyncState();
+        if (applied > 0) {
           this.notifyCacheChange();
           this.notifyListeners();
-        } else {
-          this.cursor = resp.cursor;
-          this.persistSyncState();
         }
         // The server answered: the connection is back, replay whatever was
         // created while it was down (no-op when the outbox is empty).
