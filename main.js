@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => OpenTodoShortcodesPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian10 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_SETTINGS = {
@@ -698,7 +698,7 @@ var SyncEngine = class {
 };
 
 // src/renderer.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/blockoptions.ts
 function parseBlockOptions(source) {
@@ -4304,7 +4304,7 @@ async function createTokenEntity(engine, prefix, name) {
 }
 
 // src/taskeditor.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/namemodal.ts
 var import_obsidian5 = require("obsidian");
@@ -4382,6 +4382,62 @@ var NameModal = class extends import_obsidian5.Modal {
   }
 };
 
+// src/deletetask.ts
+var import_obsidian7 = require("obsidian");
+
+// src/confirmmodal.ts
+var import_obsidian6 = require("obsidian");
+var ConfirmModal = class extends import_obsidian6.Modal {
+  constructor(app, opts) {
+    super(app);
+    this.opts = opts;
+  }
+  busy = false;
+  onOpen() {
+    const el = this.contentEl;
+    el.addClass("opentodo-confirm");
+    this.titleEl.setText(this.opts.title);
+    const footer = el.createDiv({ cls: "opentodo-confirm-footer" });
+    const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
+    const confirmBtn = footer.createEl("button", {
+      cls: "mod-warning",
+      text: this.opts.confirmLabel
+    });
+    const run = async () => {
+      if (this.busy) return;
+      this.busy = true;
+      confirmBtn.setAttribute("disabled", "true");
+      cancelBtn.setAttribute("disabled", "true");
+      try {
+        await this.opts.onConfirm();
+        this.close();
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        noticeForError(msg, tf("update-failed")(msg));
+        this.busy = false;
+        confirmBtn.removeAttribute("disabled");
+        cancelBtn.removeAttribute("disabled");
+      }
+    };
+    confirmBtn.addEventListener("click", () => void run());
+    cancelBtn.addEventListener("click", () => this.close());
+    window.setTimeout(() => cancelBtn.focus(), 10);
+  }
+};
+
+// src/deletetask.ts
+function confirmDeleteTask(app, engine, task, onDeleted) {
+  new ConfirmModal(app, {
+    title: tf("delete-confirm")(task.title),
+    confirmLabel: t("delete-task"),
+    onConfirm: async () => {
+      await engine.pushDeleteTask(task.id);
+      new import_obsidian7.Notice(t("task-deleted"));
+      onDeleted?.();
+    }
+  }).open();
+}
+
 // src/taskeditor.ts
 function parseDueText(text, engine) {
   const trimmed = text.trim();
@@ -4415,7 +4471,7 @@ function dueToText(due) {
   return due.time ? `${due.date} ${due.time}` : due.date;
 }
 var NEW_PROJECT = "__new__";
-var TaskEditorModal = class extends import_obsidian6.Modal {
+var TaskEditorModal = class extends import_obsidian8.Modal {
   constructor(app, engine, task) {
     super(app);
     this.engine = engine;
@@ -4449,7 +4505,7 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
       cls: "opentodo-editor-cal-btn",
       attr: { "aria-label": t("editor.pick-date"), title: t("editor.pick-date") }
     });
-    (0, import_obsidian6.setIcon)(calBtn, "calendar");
+    (0, import_obsidian8.setIcon)(calBtn, "calendar");
     calBtn.addEventListener("click", () => {
       const due = parseDueText(dueInput.value, this.engine);
       datePicker.value = due?.date ?? "";
@@ -4525,7 +4581,7 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
       });
     });
     const projChevron = projWrap.createSpan({ cls: "opentodo-editor-select-chevron" });
-    (0, import_obsidian6.setIcon)(projChevron, "chevron-down");
+    (0, import_obsidian8.setIcon)(projChevron, "chevron-down");
     const labelIds = new Set(this.task.labels ?? []);
     const labelRow = this.field(el, "editor.labels").createDiv({
       cls: "opentodo-editor-labels"
@@ -4567,6 +4623,11 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
     descInput.rows = 4;
     descInput.value = this.task.description ?? "";
     const footer = el.createDiv({ cls: "opentodo-editor-footer" });
+    const deleteBtn = footer.createEl("button", {
+      type: "button",
+      cls: "mod-warning opentodo-editor-delete",
+      text: t("delete-task")
+    });
     const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const saveBtn = footer.createEl("button", { cls: "mod-cta", text: t("editor.save") });
     const save = async () => {
@@ -4588,7 +4649,7 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
       saveBtn.setAttribute("disabled", "true");
       try {
         await this.engine.pushUpdateTask(this.task.id, patch);
-        new import_obsidian6.Notice(t("task-saved"));
+        new import_obsidian8.Notice(t("task-saved"));
         this.close();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -4597,6 +4658,9 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
         saveBtn.removeAttribute("disabled");
       }
     };
+    deleteBtn.addEventListener("click", () => {
+      confirmDeleteTask(this.app, this.engine, this.task, () => this.close());
+    });
     cancelBtn.addEventListener("click", () => this.close());
     saveBtn.addEventListener("click", () => void save());
     const saveOnEnter = (input) => {
@@ -4669,7 +4733,7 @@ function formatDueLabel(dateStr) {
   const today = todayStr();
   const tomorrowStr = addDays(today, 1);
   const yesterdayStr = addDays(today, -1);
-  const lang = import_obsidian7.moment.locale() || "fr-FR";
+  const lang = import_obsidian9.moment.locale() || "fr-FR";
   if (dateStr === today) {
     return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
   }
@@ -4687,7 +4751,7 @@ function formatDueLabel(dateStr) {
   }
   return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
 }
-var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
+var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
   constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName, app, display) {
     super(containerEl);
     this.source = source;
@@ -4836,7 +4900,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
     countEl.setText(tf("task-count")(openCount, doneCount));
     header.createSpan({ cls: "ot-header-sep", text: "\xB7" });
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
-    (0, import_obsidian7.setIcon)(refreshBtn, "refresh-cw");
+    (0, import_obsidian9.setIcon)(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
     refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
@@ -5089,7 +5153,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
     if (canEdit) {
       const checkBtn = checkWrap.createEl("button", { cls: markCls });
       checkBtn.style.setProperty("--ot-prio-color", color);
-      if (task.completed_at) (0, import_obsidian7.setIcon)(checkBtn, "check");
+      if (task.completed_at) (0, import_obsidian9.setIcon)(checkBtn, "check");
       checkBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         checkBtn.setAttribute("disabled", "true");
@@ -5103,7 +5167,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
     } else {
       const checkMark = checkWrap.createDiv({ cls: markCls + " ot-check--static" });
       checkMark.style.setProperty("--ot-prio-color", color);
-      if (task.completed_at) (0, import_obsidian7.setIcon)(checkMark, "check");
+      if (task.completed_at) (0, import_obsidian9.setIcon)(checkMark, "check");
     }
     const body = row.createDiv({ cls: "ot-task-body" });
     const titleRow = body.createDiv({ cls: "ot-title-row" });
@@ -5119,7 +5183,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
     }
     if (canEdit) {
       const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
-      (0, import_obsidian7.setIcon)(addSubBtn, "plus");
+      (0, import_obsidian9.setIcon)(addSubBtn, "plus");
       addSubBtn.setAttribute("aria-label", t("add-subtask"));
       addSubBtn.setAttribute("title", t("add-subtask"));
       addSubBtn.addEventListener("click", (e) => {
@@ -5171,14 +5235,14 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
           dueEl.addClass("ot-due--overdue");
         }
         const icon = dueEl.createSpan({ cls: "ot-due-icon" });
-        (0, import_obsidian7.setIcon)(icon, "calendar");
+        (0, import_obsidian9.setIcon)(icon, "calendar");
         const label = formatDueLabel(task.due.date);
         dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
       }
       if (prio < 4) {
         const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
         const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
-        (0, import_obsidian7.setIcon)(prioIcon, "bar-chart-2");
+        (0, import_obsidian9.setIcon)(prioIcon, "bar-chart-2");
         prioEl.createSpan({ text: `P${prio}` });
       }
       if (task.project_id) {
@@ -5186,20 +5250,20 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
         if (projName) {
           const projEl = meta.createSpan({ cls: "ot-project" });
           const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
-          (0, import_obsidian7.setIcon)(projIcon, "folder");
+          (0, import_obsidian9.setIcon)(projIcon, "folder");
           projEl.createSpan({ text: projName });
         }
       }
       if (task.recurrence) {
         const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
         const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
-        (0, import_obsidian7.setIcon)(recIcon, "repeat");
+        (0, import_obsidian9.setIcon)(recIcon, "repeat");
         recEl.createSpan({ text: t("badge.recurring") });
       }
       if (task.habit) {
         const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
         const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
-        (0, import_obsidian7.setIcon)(habitIcon, "flame");
+        (0, import_obsidian9.setIcon)(habitIcon, "flame");
         habitEl.createSpan({ text: t("badge.habit") });
       }
       if (hasChildren) {
@@ -5207,7 +5271,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
         const total = children.length;
         const subEl = meta.createSpan({ cls: "ot-subtask-count" });
         const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
-        (0, import_obsidian7.setIcon)(subIcon, "git-merge");
+        (0, import_obsidian9.setIcon)(subIcon, "git-merge");
         subEl.createSpan({ text: `${done}/${total}` });
       }
       for (const lid of task.labels ?? []) {
@@ -5228,7 +5292,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
   }
   /** Context menu: quick date/priority edits, title, subtask, delete. */
   openTaskMenu(evt, task) {
-    const menu = new import_obsidian7.Menu();
+    const menu = new import_obsidian9.Menu();
     menu.addItem(
       (item) => item.setTitle(t("due-today")).setIcon("calendar-check").onClick(async () => {
         await this.updateTaskSafe(task.id, { due: { date: todayStr() } });
@@ -5276,24 +5340,8 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
       })
     );
     menu.addItem(
-      (item) => item.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
-        const confirmMenu = new import_obsidian7.Menu();
-        confirmMenu.addItem(
-          (cItem) => cItem.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
-            try {
-              await this.engine.pushDeleteTask(task.id);
-              new import_obsidian7.Notice(t("task-deleted"));
-            } catch (e) {
-              const msg = e instanceof Error ? e.message : String(e);
-              noticeForError(msg, tf("update-failed")(msg));
-            }
-          })
-        );
-        confirmMenu.addItem(
-          (cItem) => cItem.setTitle(t("cancel")).setIcon("x").onClick(() => {
-          })
-        );
-        confirmMenu.showAtMouseEvent(evt);
+      (item) => item.setTitle(t("delete-task")).setIcon("trash-2").onClick(() => {
+        confirmDeleteTask(this.app, this.engine, task);
       })
     );
     menu.showAtMouseEvent(evt);
@@ -5336,7 +5384,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
       const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
       if (Object.keys(patch).length > 0) {
         await this.updateTaskSafe(task.id, patch);
-        new import_obsidian7.Notice(t("title-saved"));
+        new import_obsidian9.Notice(t("title-saved"));
       }
       this.render();
     };
@@ -5404,7 +5452,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
           // @labels typed in the subtask title (they used to be dropped).
           labels: qa.labels
         });
-        new import_obsidian7.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
+        new import_obsidian9.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         close();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -5427,7 +5475,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
   renderNewTaskInput(el) {
     const row = el.createDiv({ cls: "ot-new-task" });
     const plusIcon = row.createSpan({ cls: "ot-new-plus" });
-    (0, import_obsidian7.setIcon)(plusIcon, "plus");
+    (0, import_obsidian9.setIcon)(plusIcon, "plus");
     const input = row.createEl("input", {
       type: "text",
       cls: "ot-new-input",
@@ -5477,10 +5525,10 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
 };
 
 // src/blockbuilder.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 var DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
 var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
-var BlockBuilderModal = class extends import_obsidian8.Modal {
+var BlockBuilderModal = class extends import_obsidian10.Modal {
   constructor(app, engine, onInsert, activeEditor) {
     super(app);
     this.engine = engine;
@@ -5532,7 +5580,7 @@ var BlockBuilderModal = class extends import_obsidian8.Modal {
     });
     copyBtn.onclick = async () => {
       await navigator.clipboard.writeText(this.buildCode());
-      new import_obsidian8.Notice(t("builder.copied"));
+      new import_obsidian10.Notice(t("builder.copied"));
     };
     el.appendChild(copyBtn);
     el.createEl("h3", { text: t("builder.task-preview") });
@@ -5901,8 +5949,8 @@ function createBuilderSelect(host, options, current, onChange) {
 }
 
 // src/quickaddmodal.ts
-var import_obsidian9 = require("obsidian");
-var QuickAddModal = class extends import_obsidian9.Modal {
+var import_obsidian11 = require("obsidian");
+var QuickAddModal = class extends import_obsidian11.Modal {
   constructor(app, engine, onCreateTask, sourcePath) {
     super(app);
     this.engine = engine;
@@ -6013,7 +6061,7 @@ function resolveApiToken(storage, value) {
 
 // src/main.ts
 var REPO_URL = "https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes";
-var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
+var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
   settings = { ...DEFAULT_SETTINGS };
   api;
   sync;
@@ -6051,7 +6099,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
       name: t("command.refresh"),
       callback: async () => {
         if (!this.api.configured) {
-          new import_obsidian10.Notice(t("command.not-configured"));
+          new import_obsidian12.Notice(t("command.not-configured"));
           return;
         }
         try {
@@ -6078,7 +6126,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
       name: t("command.quick-add"),
       callback: () => {
         if (!this.api.configured) {
-          new import_obsidian10.Notice(t("command.not-configured"));
+          new import_obsidian12.Notice(t("command.not-configured"));
           return;
         }
         const file = this.app.workspace.getActiveFile();
@@ -6122,7 +6170,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
       await this.sync.start();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian10.Notice(tf("sync-failed")(msg));
+      new import_obsidian12.Notice(tf("sync-failed")(msg));
       this.started = false;
     }
     if (this.sync.loadError) {
@@ -6136,7 +6184,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
    */
   openCreateModal(prefix) {
     if (!this.api.configured) {
-      new import_obsidian10.Notice(t("command.not-configured"));
+      new import_obsidian12.Notice(t("command.not-configured"));
       return;
     }
     new NameModal(this.app, {
@@ -6164,10 +6212,10 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
         this.saveSettingsDebounced();
       },
       onOutboxError: (item, msg) => {
-        new import_obsidian10.Notice(tf("outbox-dropped")(item.payload.title, msg));
+        new import_obsidian12.Notice(tf("outbox-dropped")(item.payload.title, msg));
       },
       onOutboxSent: (count) => {
-        new import_obsidian10.Notice(tf("outbox-flushed")(count));
+        new import_obsidian12.Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
         this.settings.syncCursor = state.cursor;
@@ -6249,7 +6297,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new import_obsidian10.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
+      new import_obsidian12.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
       return task;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -6296,7 +6344,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
     await this.saveData(this.settings);
   }
 };
-var OpenTodoSettingsTab = class extends import_obsidian10.PluginSettingTab {
+var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
     super(app, plugin);
@@ -6459,12 +6507,12 @@ var OpenTodoSettingsTab = class extends import_obsidian10.PluginSettingTab {
       const rawVersion = String(health.version);
       this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
       await this.plugin.saveSettings();
-      new import_obsidian10.Notice(tf("connected")(health.version));
+      new import_obsidian12.Notice(tf("connected")(health.version));
       await this.plugin.restartSync();
       this.update();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian10.Notice(tf("connect-failed")(msg));
+      new import_obsidian12.Notice(tf("connect-failed")(msg));
     }
   }
   /** Credits: plugin info + support links, rendered into the given element. */

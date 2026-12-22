@@ -1202,3 +1202,17 @@ body.theme-dark {
   gap: 8px;
   margin-top: 18px;
 }
+
+/* Delete: pushed to the left of the footer, away from Save */
+.opentodo-editor-delete {
+  margin-right: auto;
+}
+
+/* ── Confirmation modal (delete a task) ── */
+
+.opentodo-confirm-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}

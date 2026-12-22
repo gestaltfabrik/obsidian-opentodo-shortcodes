@@ -5,6 +5,7 @@ import { noticeForError } from "./notices";
 import { NameModal } from "./namemodal";
 import { createTokenEntity } from "./tokencreate";
 import { listNames } from "./autocomplete";
+import { confirmDeleteTask } from "./deletetask";
 import type { SyncEngine, SyncStore } from "./sync";
 import type { Task, DueDate, Project, Label } from "./types";
 
@@ -277,6 +278,11 @@ export class TaskEditorModal extends Modal {
 
     // ── Footer ──
     const footer = el.createDiv({ cls: "opentodo-editor-footer" });
+    const deleteBtn = footer.createEl("button", {
+      type: "button",
+      cls: "mod-warning opentodo-editor-delete",
+      text: t("delete-task"),
+    });
     const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const saveBtn = footer.createEl("button", { cls: "mod-cta", text: t("editor.save") });
 
@@ -310,6 +316,11 @@ export class TaskEditorModal extends Modal {
       }
     };
 
+    // Delete goes through the same confirmation modal as the context menu;
+    // the editor closes itself once the server has accepted the delete.
+    deleteBtn.addEventListener("click", () => {
+      confirmDeleteTask(this.app, this.engine, this.task, () => this.close());
+    });
     cancelBtn.addEventListener("click", () => this.close());
     saveBtn.addEventListener("click", () => void save());
     const saveOnEnter = (input: HTMLInputElement) => {

@@ -112,12 +112,12 @@ Each task shows its title, due date, priority, project and labels, plus a badge 
 
 **Right-click (context menu)** on a task for quick actions:
 
-- **Edit task**: full editor in a modal: title, due date in natural language (same grammar as quick-add: `tomorrow 15h30`, `in 3 days`, `15/01/2027`) or picked in a calendar (the calendar button next to the field, the current date is highlighted), priority, project, labels and description; works the same on desktop and mobile. A new project or label can be created from there (last entry of the project list, `+ New label…` chip) without leaving the dialog
+- **Edit task**: full editor in a modal: title, due date in natural language (same grammar as quick-add: `tomorrow 15h30`, `in 3 days`, `15/01/2027`) or picked in a calendar (the calendar button next to the field, the current date is highlighted), priority, project, labels and description; works the same on desktop and mobile. A new project or label can be created from there (last entry of the project list, `+ New label…` chip) without leaving the dialog. The **Delete task** button in its footer removes the task, with the same confirmation as the menu
 - **View on the server**: open the task page in OpenTodo (same as Ctrl/Cmd+click on the title)
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
 - **Add a subtask**: inherits the parent's project and due date
-- **Delete** (with confirmation)
+- **Delete**: asks `Delete "task title"?` in a dialog (Cancel / Delete task), then removes the task on the server
 
 Inline title editing is not in the menu: just click the task (or click it with **Inline editing** switched off to open this dialog). Labels are edited in the **Edit task** dialog.
 

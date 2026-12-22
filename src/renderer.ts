@@ -12,6 +12,7 @@ import { createTokenEntity } from "./tokencreate";
 import { t, tf } from "./i18n";
 import { todayStr, addDays } from "./dates";
 import { TaskEditorModal } from "./taskeditor";
+import { confirmDeleteTask } from "./deletetask";
 import { noticeForError } from "./notices";
 
 const PRIORITY_CSS_VARS: Record<number, string> = {
@@ -817,28 +818,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       item
         .setTitle(t("delete-task"))
         .setIcon("trash-2")
-        .onClick(async () => {
-          // window.confirm is broken on Obsidian mobile webviews — use a
-          // plain Obsidian Menu as the confirmation dialog instead.
-          const confirmMenu = new Menu();
-          confirmMenu.addItem((cItem) =>
-            cItem
-              .setTitle(t("delete-task"))
-              .setIcon("trash-2")
-              .onClick(async () => {
-                try {
-                  await this.engine.pushDeleteTask(task.id);
-                  new Notice(t("task-deleted"));
-                } catch (e: unknown) {
-                  const msg = e instanceof Error ? e.message : String(e);
-                  noticeForError(msg, tf("update-failed")(msg));
-                }
-              }),
-          );
-          confirmMenu.addItem((cItem) =>
-            cItem.setTitle(t("cancel")).setIcon("x").onClick(() => {}),
-          );
-          confirmMenu.showAtMouseEvent(evt);
+        .onClick(() => {
+          // A real modal asks the question; the old two-item Menu did not
+          // read as a confirmation.
+          confirmDeleteTask(this.app, this.engine, task);
         }),
     );
 
