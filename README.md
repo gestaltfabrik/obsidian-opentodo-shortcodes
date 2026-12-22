@@ -286,9 +286,14 @@ Filters and quick-add understand French keywords and date values. The English sy
 | `sous-tâche` | `subtask` |
 | `bloqué` / `débloqué` | `blocked` / `unblocked` |
 | `sans date` / `sans projet` / `sans étiquette` | `no date` / `no project` / `no labels` |
+| `sans heure` / `sans échéance` | `no time` / `no deadline` |
+| `sans estimation` / `sans sous-tâche` / `avec sous-tâche` | `no estimate` / `no subtasks` / `has subtasks` |
 | `matin` / `après-midi` / `soir` | `morning` / `afternoon` / `evening` |
 | `habitude` / `récurrent` | `habit` / `recurring` |
-| `un jour` | `someday` |
+| `un jour` / `un de ces jours` | `someday` |
+| `reporté` / `disponible` | `deferred` / `available` |
+
+Two prefixed filters also take a French name: `assigné:` for `assignee:` (with `aucun`, `personne` for `none` and `quelqu'un` for `any`) and `estimation:` for `estimate`.
 
 ### Date values (after `=`, `<`, `>`, `before`, `after`…)
 
