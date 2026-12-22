@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { tokenAtCaret, formatAcceptedToken } from "../src/autocomplete";
+import {
+  tokenAtCaret,
+  formatAcceptedToken,
+  listNames,
+  createCandidate,
+} from "../src/autocomplete";
+import { MockSyncEngine } from "./helpers";
 
 describe("tokenAtCaret", () => {
   it("detects a #project token at the end of input", () => {
@@ -40,6 +46,48 @@ describe("tokenAtCaret", () => {
     // Inside #"Nom avec espaces": the current word runs to the nearest
     // whitespace around the caret, quotes included.
     expect(tokenAtCaret('Fix #"Nom av', 8)).toEqual({ token: '#"Nom', start: 4 });
+  });
+});
+
+describe("listNames", () => {
+  const engine = () => {
+    const e = new MockSyncEngine();
+    e.projects.set("p1", { id: "p1", name: "Villa", parent_id: null, deleted_at: null });
+    e.projects.set("p2", { id: "p2", name: "Archive", parent_id: null, archived: true, deleted_at: null });
+    e.projects.set("p3", { id: "p3", name: "Corbeille", parent_id: null, deleted_at: 123 });
+    e.projects.set("p4", { id: "p4", name: "bureau", parent_id: null, deleted_at: null });
+    e.labels.set("l1", { id: "l1", name: "urgent", deleted_at: null });
+    e.labels.set("l2", { id: "l2", name: "vieux", deleted_at: 5 });
+    return e;
+  };
+
+  it("lists live project names, sorted", () => {
+    expect(listNames(engine(), "#")).toEqual(["bureau", "Villa"]);
+  });
+
+  it("lists live label names", () => {
+    expect(listNames(engine(), "@")).toEqual(["urgent"]);
+  });
+});
+
+describe("createCandidate", () => {
+  it("offers the trimmed name when nothing matches it", () => {
+    expect(createCandidate("  Jardin ", ["Villa"])).toBe("Jardin");
+  });
+
+  it("offers nothing under 2 characters (after trim)", () => {
+    expect(createCandidate("J", ["Villa"])).toBeNull();
+    expect(createCandidate(" J ", ["Villa"])).toBeNull();
+    expect(createCandidate("", ["Villa"])).toBeNull();
+  });
+
+  it("offers nothing when an existing name matches, ignoring case", () => {
+    expect(createCandidate("villa", ["Villa"])).toBeNull();
+    expect(createCandidate("URGENT", ["urgent"])).toBeNull();
+  });
+
+  it("still offers when only a longer name contains the text", () => {
+    expect(createCandidate("Vil", ["Villa"])).toBe("Vil");
   });
 });
 

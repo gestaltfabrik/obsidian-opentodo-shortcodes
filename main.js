@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => OpenTodoShortcodesPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian8 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_SETTINGS = {
@@ -129,6 +129,23 @@ var OpenTodoAPI = class {
       method: "POST",
       body: JSON.stringify(task),
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : void 0
+    });
+  }
+  /** POST /api/v1/projects — a name is all the server needs (201). */
+  async createProject(name) {
+    return this.request("/api/v1/projects", {
+      method: "POST",
+      body: JSON.stringify({ name })
+    });
+  }
+  /**
+   * POST /api/v1/labels — a name is all the server needs. An existing label
+   * of the same name in the workspace is returned as is (200, not 201).
+   */
+  async createLabel(name) {
+    return this.request("/api/v1/labels", {
+      method: "POST",
+      body: JSON.stringify({ name })
     });
   }
   async updateTask(id, patch) {
@@ -591,6 +608,22 @@ var SyncEngine = class {
   async pushCreateTask(task) {
     return this.createOrQueue(task);
   }
+  /** Create a project from its name (palette command, autocomplete popup). */
+  async pushCreateProject(name) {
+    const created = await this.api.createProject(name);
+    this.projects.set(created.id, created);
+    this.notifyCacheChange();
+    this.notifyListeners();
+    return created;
+  }
+  /** Create a label from its name (palette command, autocomplete popup). */
+  async pushCreateLabel(name) {
+    const created = await this.api.createLabel(name);
+    this.labels.set(created.id, created);
+    this.notifyCacheChange();
+    this.notifyListeners();
+    return created;
+  }
   async pushCompleteTask(id) {
     const task = this.tasks.get(id);
     if (!task) return;
@@ -663,7 +696,7 @@ var SyncEngine = class {
 };
 
 // src/renderer.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/blockoptions.ts
 function parseBlockOptions(source) {
@@ -898,6 +931,11 @@ var strings = {
   "command.refresh": "Rafra\xEEchir",
   "command.insert-block": "Construire un bloc",
   "command.quick-add": "Ajouter une t\xE2che",
+  "command.create-project": "Cr\xE9er un projet",
+  "command.create-label": "Cr\xE9er une \xE9tiquette",
+  "create-project.placeholder": "Nom du projet",
+  "create-label.placeholder": "Nom de l'\xE9tiquette",
+  "name-modal.hint": "Entr\xE9e pour cr\xE9er \xB7 \xC9chap pour fermer",
   "quickadd.title": "Ajouter une t\xE2che",
   "quickadd.placeholder": "Titre\u2026 (#projet @\xE9tiquette p1 demain accept\xE9s)",
   "quickadd.hint": "Entr\xE9e pour cr\xE9er \xB7 \xC9chap pour fermer. Sans #projet ni date, la t\xE2che va dans la bo\xEEte de r\xE9ception.",
@@ -974,6 +1012,11 @@ var templates = {
   "render-error": (msg) => `Erreur de rendu : ${msg}`,
   "filter-error": (msg) => `Erreur de filtre : ${msg}`,
   "task-created": (title) => `T\xE2che cr\xE9\xE9e : ${title}`,
+  "name-modal.existing": (names) => `Existant : ${names}`,
+  "name-modal.exists": (name) => `\xAB ${name} \xBB existe d\xE9j\xE0`,
+  "autocomplete.create": (name) => `+ Cr\xE9er \xAB ${name} \xBB`,
+  "project-created": (name) => `Projet cr\xE9\xE9 : ${name}`,
+  "label-created": (name) => `\xC9tiquette cr\xE9\xE9e : ${name}`,
   "task-queued": (title) => `Hors ligne : \xAB ${title} \xBB est en attente, elle sera cr\xE9\xE9e au retour de la connexion`,
   "outbox-flushed": (n) => `${n} t\xE2che${n !== 1 ? "s" : ""} en attente cr\xE9\xE9e${n !== 1 ? "s" : ""}`,
   "outbox-dropped": (title, msg) => `T\xE2che en attente abandonn\xE9e : ${title} (${msg})`,
@@ -1050,6 +1093,11 @@ var strings2 = {
   "command.refresh": "Refresh",
   "command.insert-block": "Build a block",
   "command.quick-add": "Add a task",
+  "command.create-project": "Create a project",
+  "command.create-label": "Create a label",
+  "create-project.placeholder": "Project name",
+  "create-label.placeholder": "Label name",
+  "name-modal.hint": "Enter to create \xB7 Esc to close",
   "quickadd.title": "Add a task",
   "quickadd.placeholder": "Title\u2026 (#project @label p1 tomorrow accepted)",
   "quickadd.hint": "Enter to create \xB7 Esc to close. Without #project or a date, the task goes to the inbox.",
@@ -1126,6 +1174,11 @@ var templates2 = {
   "render-error": (msg) => `Render error: ${msg}`,
   "filter-error": (msg) => `Filter error: ${msg}`,
   "task-created": (title) => `Task created: ${title}`,
+  "name-modal.existing": (names) => `Existing: ${names}`,
+  "name-modal.exists": (name) => `"${name}" already exists`,
+  "autocomplete.create": (name) => `+ Create \u201C${name}\u201D`,
+  "project-created": (name) => `Project created: ${name}`,
+  "label-created": (name) => `Label created: ${name}`,
   "task-queued": (title) => `Offline: "${title}" is queued, it will be created when the connection is back`,
   "outbox-flushed": (n) => `${n} queued task${n !== 1 ? "s" : ""} created`,
   "outbox-dropped": (title, msg) => `Queued task dropped: ${title} (${msg})`,
@@ -1201,6 +1254,11 @@ var strings3 = {
   "command.refresh": "Aktualisieren",
   "command.insert-block": "Block erstellen",
   "command.quick-add": "Aufgabe hinzuf\xFCgen",
+  "command.create-project": "Projekt erstellen",
+  "command.create-label": "Label erstellen",
+  "create-project.placeholder": "Projektname",
+  "create-label.placeholder": "Labelname",
+  "name-modal.hint": "Enter zum Erstellen \xB7 Esc zum Schlie\xDFen",
   "quickadd.title": "Aufgabe hinzuf\xFCgen",
   "quickadd.placeholder": "Titel\u2026 (#Projekt @Label p1 morgen m\xF6glich)",
   "quickadd.hint": "Enter zum Erstellen \xB7 Esc zum Schlie\xDFen. Ohne #Projekt oder Datum landet die Aufgabe im Eingang.",
@@ -1277,6 +1335,11 @@ var templates3 = {
   "render-error": (msg) => `Darstellungsfehler: ${msg}`,
   "filter-error": (msg) => `Filterfehler: ${msg}`,
   "task-created": (title) => `Aufgabe erstellt: ${title}`,
+  "name-modal.existing": (names) => `Vorhanden: ${names}`,
+  "name-modal.exists": (name) => `\u201E${name}\u201C existiert bereits`,
+  "autocomplete.create": (name) => `+ \u201E${name}\u201C erstellen`,
+  "project-created": (name) => `Projekt erstellt: ${name}`,
+  "label-created": (name) => `Label erstellt: ${name}`,
   "task-queued": (title) => `Offline: \u201E${title}\u201C wartet und wird erstellt, sobald die Verbindung wieder da ist`,
   "outbox-flushed": (n) => `${n} ausstehende Aufgabe${n !== 1 ? "n" : ""} erstellt`,
   "outbox-dropped": (title, msg) => `Ausstehende Aufgabe verworfen: ${title} (${msg})`,
@@ -1352,6 +1415,11 @@ var strings4 = {
   "command.refresh": "Actualizar",
   "command.insert-block": "Crear un bloque",
   "command.quick-add": "A\xF1adir una tarea",
+  "command.create-project": "Crear un proyecto",
+  "command.create-label": "Crear una etiqueta",
+  "create-project.placeholder": "Nombre del proyecto",
+  "create-label.placeholder": "Nombre de la etiqueta",
+  "name-modal.hint": "Enter para crear \xB7 Esc para cerrar",
   "quickadd.title": "A\xF1adir una tarea",
   "quickadd.placeholder": "T\xEDtulo\u2026 (#proyecto @etiqueta p1 ma\xF1ana aceptados)",
   "quickadd.hint": "Enter para crear \xB7 Esc para cerrar. Sin #proyecto ni fecha, la tarea va a la bandeja de entrada.",
@@ -1428,6 +1496,11 @@ var templates4 = {
   "render-error": (msg) => `Error de renderizado: ${msg}`,
   "filter-error": (msg) => `Error de filtro: ${msg}`,
   "task-created": (title) => `Tarea creada: ${title}`,
+  "name-modal.existing": (names) => `Existentes: ${names}`,
+  "name-modal.exists": (name) => `"${name}" ya existe`,
+  "autocomplete.create": (name) => `+ Crear "${name}"`,
+  "project-created": (name) => `Proyecto creado: ${name}`,
+  "label-created": (name) => `Etiqueta creada: ${name}`,
   "task-queued": (title) => `Sin conexi\xF3n: "${title}" est\xE1 en cola, se crear\xE1 cuando vuelva la conexi\xF3n`,
   "outbox-flushed": (n) => `${n} tarea${n !== 1 ? "s" : ""} en cola creada${n !== 1 ? "s" : ""}`,
   "outbox-dropped": (title, msg) => `Tarea en cola descartada: ${title} (${msg})`,
@@ -1503,6 +1576,11 @@ var strings5 = {
   "command.refresh": "Aggiorna",
   "command.insert-block": "Crea un blocco",
   "command.quick-add": "Aggiungi un'attivit\xE0",
+  "command.create-project": "Crea un progetto",
+  "command.create-label": "Crea un'etichetta",
+  "create-project.placeholder": "Nome del progetto",
+  "create-label.placeholder": "Nome dell'etichetta",
+  "name-modal.hint": "Invio per creare \xB7 Esc per chiudere",
   "quickadd.title": "Aggiungi un'attivit\xE0",
   "quickadd.placeholder": "Titolo\u2026 (#progetto @etichetta p1 domani accettati)",
   "quickadd.hint": "Invio per creare \xB7 Esc per chiudere. Senza #progetto o data, l'attivit\xE0 va in arrivo.",
@@ -1579,6 +1657,11 @@ var templates5 = {
   "render-error": (msg) => `Errore di rendering: ${msg}`,
   "filter-error": (msg) => `Errore di filtro: ${msg}`,
   "task-created": (title) => `Attivit\xE0 creata: ${title}`,
+  "name-modal.existing": (names) => `Esistenti: ${names}`,
+  "name-modal.exists": (name) => `"${name}" esiste gi\xE0`,
+  "autocomplete.create": (name) => `+ Crea "${name}"`,
+  "project-created": (name) => `Progetto creato: ${name}`,
+  "label-created": (name) => `Etichetta creata: ${name}`,
   "task-queued": (title) => `Offline: "${title}" \xE8 in coda, verr\xE0 creata quando torna la connessione`,
   "outbox-flushed": (n) => `${n} attivit\xE0 in coda creat${n !== 1 ? "e" : ""}`,
   "outbox-dropped": (title, msg) => `Attivit\xE0 in coda scartata: ${title} (${msg})`,
@@ -1654,6 +1737,11 @@ var strings6 = {
   "command.refresh": "Vernieuwen",
   "command.insert-block": "Bouw een blok",
   "command.quick-add": "Taak toevoegen",
+  "command.create-project": "Project aanmaken",
+  "command.create-label": "Label aanmaken",
+  "create-project.placeholder": "Projectnaam",
+  "create-label.placeholder": "Labelnaam",
+  "name-modal.hint": "Enter om aan te maken \xB7 Esc om te sluiten",
   "quickadd.title": "Taak toevoegen",
   "quickadd.placeholder": "Titel\u2026 (#project @label p1 morgen toegestaan)",
   "quickadd.hint": "Enter om aan te maken \xB7 Esc om te sluiten. Zonder #project of datum gaat de taak naar de inbox.",
@@ -1730,6 +1818,11 @@ var templates6 = {
   "render-error": (msg) => `Weergavefout: ${msg}`,
   "filter-error": (msg) => `Filterfout: ${msg}`,
   "task-created": (title) => `Taak aangemaakt: ${title}`,
+  "name-modal.existing": (names) => `Bestaand: ${names}`,
+  "name-modal.exists": (name) => `"${name}" bestaat al`,
+  "autocomplete.create": (name) => `+ "${name}" aanmaken`,
+  "project-created": (name) => `Project aangemaakt: ${name}`,
+  "label-created": (name) => `Label aangemaakt: ${name}`,
   "task-queued": (title) => `Offline: "${title}" staat in de wachtrij en wordt aangemaakt zodra de verbinding terug is`,
   "outbox-flushed": (n) => `${n} taak${n !== 1 ? "en" : ""} uit de wachtrij aangemaakt`,
   "outbox-dropped": (title, msg) => `Taak uit de wachtrij verwijderd: ${title} (${msg})`,
@@ -1805,6 +1898,11 @@ var strings7 = {
   "command.refresh": "Od\u015Bwie\u017C",
   "command.insert-block": "Utw\xF3rz blok",
   "command.quick-add": "Dodaj zadanie",
+  "command.create-project": "Utw\xF3rz projekt",
+  "command.create-label": "Utw\xF3rz etykiet\u0119",
+  "create-project.placeholder": "Nazwa projektu",
+  "create-label.placeholder": "Nazwa etykiety",
+  "name-modal.hint": "Enter, aby utworzy\u0107 \xB7 Esc, aby zamkn\u0105\u0107",
   "quickadd.title": "Dodaj zadanie",
   "quickadd.placeholder": "Tytu\u0142\u2026 (#projekt @etykieta p1 jutro dopuszczalne)",
   "quickadd.hint": "Enter, aby utworzy\u0107 \xB7 Esc, aby zamkn\u0105\u0107. Bez #projektu i daty zadanie trafi do skrzynki odbiorczej.",
@@ -1881,6 +1979,11 @@ var templates7 = {
   "render-error": (msg) => `B\u0142\u0105d renderowania: ${msg}`,
   "filter-error": (msg) => `B\u0142\u0105d filtra: ${msg}`,
   "task-created": (title) => `Zadanie utworzone: ${title}`,
+  "name-modal.existing": (names) => `Istniej\u0105ce: ${names}`,
+  "name-modal.exists": (name) => `\u201E${name}\u201D ju\u017C istnieje`,
+  "autocomplete.create": (name) => `+ Utw\xF3rz \u201E${name}\u201D`,
+  "project-created": (name) => `Projekt utworzony: ${name}`,
+  "label-created": (name) => `Etykieta utworzona: ${name}`,
   "task-queued": (title) => `Offline: \u201E${title}\u201D czeka w kolejce i zostanie utworzone po powrocie po\u0142\u0105czenia`,
   "outbox-flushed": (n) => `Z kolejki utworzono: ${n}`,
   "outbox-dropped": (title, msg) => `Odrzucono zadanie z kolejki: ${title} (${msg})`,
@@ -1956,6 +2059,11 @@ var strings8 = {
   "command.refresh": "Atualizar",
   "command.insert-block": "Criar um bloco",
   "command.quick-add": "Adicionar uma tarefa",
+  "command.create-project": "Criar um projeto",
+  "command.create-label": "Criar uma etiqueta",
+  "create-project.placeholder": "Nome do projeto",
+  "create-label.placeholder": "Nome da etiqueta",
+  "name-modal.hint": "Enter para criar \xB7 Esc para fechar",
   "quickadd.title": "Adicionar uma tarefa",
   "quickadd.placeholder": "T\xEDtulo\u2026 (#projeto @etiqueta p1 amanh\xE3 aceites)",
   "quickadd.hint": "Enter para criar \xB7 Esc para fechar. Sem #projeto nem data, a tarefa vai para a caixa de entrada.",
@@ -2032,6 +2140,11 @@ var templates8 = {
   "render-error": (msg) => `Erro de renderiza\xE7\xE3o: ${msg}`,
   "filter-error": (msg) => `Erro de filtro: ${msg}`,
   "task-created": (title) => `Tarefa criada: ${title}`,
+  "name-modal.existing": (names) => `Existentes: ${names}`,
+  "name-modal.exists": (name) => `"${name}" j\xE1 existe`,
+  "autocomplete.create": (name) => `+ Criar "${name}"`,
+  "project-created": (name) => `Projeto criado: ${name}`,
+  "label-created": (name) => `Etiqueta criada: ${name}`,
   "task-queued": (title) => `Offline: "${title}" est\xE1 na fila, ser\xE1 criada quando a conex\xE3o voltar`,
   "outbox-flushed": (n) => `${n} tarefa${n !== 1 ? "s" : ""} da fila criada${n !== 1 ? "s" : ""}`,
   "outbox-dropped": (title, msg) => `Tarefa da fila descartada: ${title} (${msg})`,
@@ -2107,6 +2220,11 @@ var strings9 = {
   "command.refresh": "Yenile",
   "command.insert-block": "Blok olu\u015Ftur",
   "command.quick-add": "G\xF6rev ekle",
+  "command.create-project": "Proje olu\u015Ftur",
+  "command.create-label": "Etiket olu\u015Ftur",
+  "create-project.placeholder": "Proje ad\u0131",
+  "create-label.placeholder": "Etiket ad\u0131",
+  "name-modal.hint": "Olu\u015Fturmak i\xE7in Enter \xB7 kapatmak i\xE7in Esc",
   "quickadd.title": "G\xF6rev ekle",
   "quickadd.placeholder": "Ba\u015Fl\u0131k\u2026 (#proje @etiket p1 yar\u0131n kabul edilir)",
   "quickadd.hint": "Olu\u015Fturmak i\xE7in Enter \xB7 kapatmak i\xE7in Esc. #Proje veya tarih yoksa g\xF6rev gelen kutusuna gider.",
@@ -2183,6 +2301,11 @@ var templates9 = {
   "render-error": (msg) => `G\xF6r\xFCnt\xFCleme hatas\u0131: ${msg}`,
   "filter-error": (msg) => `Filtre hatas\u0131: ${msg}`,
   "task-created": (title) => `G\xF6rev olu\u015Fturuldu: ${title}`,
+  "name-modal.existing": (names) => `Mevcut: ${names}`,
+  "name-modal.exists": (name) => `"${name}" zaten var`,
+  "autocomplete.create": (name) => `+ "${name}" olu\u015Ftur`,
+  "project-created": (name) => `Proje olu\u015Fturuldu: ${name}`,
+  "label-created": (name) => `Etiket olu\u015Fturuldu: ${name}`,
   "task-queued": (title) => `\xC7evrimd\u0131\u015F\u0131: "${title}" kuyrukta, ba\u011Flant\u0131 geri geldi\u011Finde olu\u015Fturulacak`,
   "outbox-flushed": (n) => `Kuyruktan ${n} g\xF6rev olu\u015Fturuldu`,
   "outbox-dropped": (title, msg) => `Kuyruktaki g\xF6rev at\u0131ld\u0131: ${title} (${msg})`,
@@ -2258,6 +2381,11 @@ var strings10 = {
   "command.refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
   "command.insert-block": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u043B\u043E\u043A",
   "command.quick-add": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
+  "command.create-project": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043F\u0440\u043E\u0435\u043A\u0442",
+  "command.create-label": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043C\u0435\u0442\u043A\u0443",
+  "create-project.placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u0430",
+  "create-label.placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043C\u0435\u0442\u043A\u0438",
+  "name-modal.hint": "Enter - \u0441\u043E\u0437\u0434\u0430\u0442\u044C \xB7 Esc - \u0437\u0430\u043A\u0440\u044B\u0442\u044C",
   "quickadd.title": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
   "quickadd.placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u2026 (#\u043F\u0440\u043E\u0435\u043A\u0442 @\u043C\u0435\u0442\u043A\u0430 p1 \u0437\u0430\u0432\u0442\u0440\u0430 \u0434\u043E\u043F\u0443\u0441\u043A\u0430\u044E\u0442\u0441\u044F)",
   "quickadd.hint": "Enter \u2014 \u0441\u043E\u0437\u0434\u0430\u0442\u044C \xB7 Esc \u2014 \u0437\u0430\u043A\u0440\u044B\u0442\u044C. \u0411\u0435\u0437 #\u043F\u0440\u043E\u0435\u043A\u0442\u0430 \u0438 \u0434\u0430\u0442\u044B \u0437\u0430\u0434\u0430\u0447\u0430 \u043F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432\u043E \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0435.",
@@ -2343,6 +2471,11 @@ var templates10 = {
   "render-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F: ${msg}`,
   "filter-error": (msg) => `\u041E\u0448\u0438\u0431\u043A\u0430 \u0444\u0438\u043B\u044C\u0442\u0440\u0430: ${msg}`,
   "task-created": (title) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430: ${title}`,
+  "name-modal.existing": (names) => `\u0421\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0435: ${names}`,
+  "name-modal.exists": (name) => `\xAB${name}\xBB \u0443\u0436\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u0435\u0442`,
+  "autocomplete.create": (name) => `+ \u0421\u043E\u0437\u0434\u0430\u0442\u044C \xAB${name}\xBB`,
+  "project-created": (name) => `\u041F\u0440\u043E\u0435\u043A\u0442 \u0441\u043E\u0437\u0434\u0430\u043D: ${name}`,
+  "label-created": (name) => `\u041C\u0435\u0442\u043A\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430: ${name}`,
   "task-queued": (title) => `\u041D\u0435\u0442 \u0441\u0435\u0442\u0438: \xAB${title}\xBB \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438, \u0437\u0430\u0434\u0430\u0447\u0430 \u0431\u0443\u0434\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u0430, \u043A\u043E\u0433\u0434\u0430 \u0441\u0432\u044F\u0437\u044C \u0432\u0435\u0440\u043D\u0451\u0442\u0441\u044F`,
   "outbox-flushed": (n) => `\u0421\u043E\u0437\u0434\u0430\u043D\u043E \u0437\u0430\u0434\u0430\u0447 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438: ${n}`,
   "outbox-dropped": (title, msg) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043E\u0442\u0431\u0440\u043E\u0448\u0435\u043D\u0430: ${title} (${msg})`,
@@ -2418,6 +2551,11 @@ var strings11 = {
   "command.refresh": "Re\xEEmprosp\u0103teaz\u0103",
   "command.insert-block": "Creeaz\u0103 un bloc",
   "command.quick-add": "Adaug\u0103 o sarcin\u0103",
+  "command.create-project": "Creeaz\u0103 un proiect",
+  "command.create-label": "Creeaz\u0103 o etichet\u0103",
+  "create-project.placeholder": "Numele proiectului",
+  "create-label.placeholder": "Numele etichetei",
+  "name-modal.hint": "Enter pentru a crea \xB7 Esc pentru a \xEEnchide",
   "quickadd.title": "Adaug\u0103 o sarcin\u0103",
   "quickadd.placeholder": "Titlu\u2026 (#proiect @etichet\u0103 p1 m\xE2ine acceptate)",
   "quickadd.hint": "Enter pentru a crea \xB7 Esc pentru a \xEEnchide. F\u0103r\u0103 #proiect sau dat\u0103, sarcina merge \xEEn inbox.",
@@ -2500,6 +2638,11 @@ var templates11 = {
   "render-error": (msg) => `Eroare de afi\u0219are: ${msg}`,
   "filter-error": (msg) => `Eroare de filtru: ${msg}`,
   "task-created": (title) => `Sarcin\u0103 creat\u0103: ${title}`,
+  "name-modal.existing": (names) => `Existente: ${names}`,
+  "name-modal.exists": (name) => `\u201E${name}\u201D exist\u0103 deja`,
+  "autocomplete.create": (name) => `+ Creeaz\u0103 \u201E${name}\u201D`,
+  "project-created": (name) => `Proiect creat: ${name}`,
+  "label-created": (name) => `Etichet\u0103 creat\u0103: ${name}`,
   "task-queued": (title) => `Offline: \u201E${title}\u201D este \xEEn coad\u0103 \u0219i va fi creat\u0103 c\xE2nd revine conexiunea`,
   "outbox-flushed": (n) => `${n} sarcini din coad\u0103 create`,
   "outbox-dropped": (title, msg) => `Sarcin\u0103 din coad\u0103 abandonat\u0103: ${title} (${msg})`,
@@ -2575,6 +2718,11 @@ var strings12 = {
   "command.refresh": "\u66F4\u65B0",
   "command.insert-block": "\u30D6\u30ED\u30C3\u30AF\u3092\u4F5C\u6210",
   "command.quick-add": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
+  "command.create-project": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u4F5C\u6210",
+  "command.create-label": "\u30E9\u30D9\u30EB\u3092\u4F5C\u6210",
+  "create-project.placeholder": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u540D",
+  "create-label.placeholder": "\u30E9\u30D9\u30EB\u540D",
+  "name-modal.hint": "Enter \u3067\u4F5C\u6210 \xB7 Esc \u3067\u9589\u3058\u308B",
   "quickadd.title": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
   "quickadd.placeholder": "\u30BF\u30A4\u30C8\u30EB\u2026\uFF08#\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8 @\u30E9\u30D9\u30EB p1 \u660E\u65E5 \u5165\u529B\u53EF\uFF09",
   "quickadd.hint": "Enter \u3067\u4F5C\u6210 \xB7 Esc \u3067\u9589\u3058\u308B\u3002#\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3082\u65E5\u4ED8\u3082\u306A\u3044\u5834\u5408\u3001\u30BF\u30B9\u30AF\u306F\u53D7\u4FE1\u7BB1\u306B\u5165\u308A\u307E\u3059\u3002",
@@ -2651,6 +2799,11 @@ var templates12 = {
   "render-error": (msg) => `\u8868\u793A\u30A8\u30E9\u30FC\uFF1A${msg}`,
   "filter-error": (msg) => `\u30D5\u30A3\u30EB\u30BF\u30FC\u30A8\u30E9\u30FC\uFF1A${msg}`,
   "task-created": (title) => `\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${title}`,
+  "name-modal.existing": (names) => `\u65E2\u5B58: ${names}`,
+  "name-modal.exists": (name) => `\u300C${name}\u300D\u306F\u65E2\u306B\u3042\u308A\u307E\u3059`,
+  "autocomplete.create": (name) => `+ \u300C${name}\u300D\u3092\u4F5C\u6210`,
+  "project-created": (name) => `\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${name}`,
+  "label-created": (name) => `\u30E9\u30D9\u30EB\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${name}`,
   "task-queued": (title) => `\u30AA\u30D5\u30E9\u30A4\u30F3\uFF1A${title} \u306F\u30AD\u30E5\u30FC\u306B\u5165\u308A\u307E\u3057\u305F\u3002\u63A5\u7D9A\u304C\u623B\u308B\u3068\u4F5C\u6210\u3055\u308C\u307E\u3059`,
   "outbox-flushed": (n) => `\u30AD\u30E5\u30FC\u306E ${n} \u4EF6\u306E\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F`,
   "outbox-dropped": (title, msg) => `\u30AD\u30E5\u30FC\u306E\u30BF\u30B9\u30AF\u3092\u7834\u68C4\u3057\u307E\u3057\u305F\uFF1A${title} (${msg})`,
@@ -2726,6 +2879,11 @@ var strings13 = {
   "command.refresh": "\u91CD\u65B0\u6574\u7406",
   "command.insert-block": "\u5EFA\u7ACB\u5340\u584A",
   "command.quick-add": "\u65B0\u589E\u4EFB\u52D9",
+  "command.create-project": "\u5EFA\u7ACB\u5C08\u6848",
+  "command.create-label": "\u5EFA\u7ACB\u6A19\u7C64",
+  "create-project.placeholder": "\u5C08\u6848\u540D\u7A31",
+  "create-label.placeholder": "\u6A19\u7C64\u540D\u7A31",
+  "name-modal.hint": "Enter \u5EFA\u7ACB \xB7 Esc \u95DC\u9589",
   "quickadd.title": "\u65B0\u589E\u4EFB\u52D9",
   "quickadd.placeholder": "\u6A19\u984C\u2026\uFF08\u53EF\u8F38\u5165 #\u5C08\u6848 @\u6A19\u7C64 p1 \u660E\u5929\uFF09",
   "quickadd.hint": "Enter \u5EFA\u7ACB \xB7 Esc \u95DC\u9589\u3002\u6C92\u6709 #\u5C08\u6848\u6216\u65E5\u671F\u6642\uFF0C\u4EFB\u52D9\u6703\u9032\u5230\u6536\u4EF6\u5323\u3002",
@@ -2802,6 +2960,11 @@ var templates13 = {
   "render-error": (msg) => `\u986F\u793A\u932F\u8AA4\uFF1A${msg}`,
   "filter-error": (msg) => `\u7BE9\u9078\u932F\u8AA4\uFF1A${msg}`,
   "task-created": (title) => `\u5DF2\u5EFA\u7ACB\u4EFB\u52D9\uFF1A${title}`,
+  "name-modal.existing": (names) => `\u73FE\u6709\uFF1A${names}`,
+  "name-modal.exists": (name) => `\u300C${name}\u300D\u5DF2\u5B58\u5728`,
+  "autocomplete.create": (name) => `+ \u5EFA\u7ACB\u300C${name}\u300D`,
+  "project-created": (name) => `\u5DF2\u5EFA\u7ACB\u5C08\u6848\uFF1A${name}`,
+  "label-created": (name) => `\u5DF2\u5EFA\u7ACB\u6A19\u7C64\uFF1A${name}`,
   "task-queued": (title) => `\u96E2\u7DDA\uFF1A\u5DF2\u5C07 ${title} \u52A0\u5165\u4F47\u5217\uFF0C\u9023\u7DDA\u6062\u5FA9\u5F8C\u6703\u5EFA\u7ACB`,
   "outbox-flushed": (n) => `\u5DF2\u5EFA\u7ACB\u4F47\u5217\u4E2D\u7684 ${n} \u500B\u4EFB\u52D9`,
   "outbox-dropped": (title, msg) => `\u5DF2\u6368\u68C4\u4F47\u5217\u4E2D\u7684\u4EFB\u52D9\uFF1A${title} (${msg})`,
@@ -3851,13 +4014,19 @@ function tokenAtCaret(value, caret) {
 function formatAcceptedToken(prefix, name) {
   return /\s/.test(name) ? `${prefix}"${name}"` : prefix + name;
 }
+function listNames(engine, prefix) {
+  const source = prefix === "#" ? [...engine.projects.values()].filter((p) => !p.deleted_at && !p.archived) : [...engine.labels.values()].filter((l) => !l.deleted_at);
+  return source.map((x) => x.name).sort((a, b) => a.localeCompare(b));
+}
+function createCandidate(typed, matches) {
+  const name = typed.trim();
+  if (name.length < 2) return null;
+  const lower = name.toLowerCase();
+  return matches.some((n) => n.toLowerCase() === lower) ? null : name;
+}
 function attachAutocomplete(input, engine, opts) {
   let popup = null;
   let suppressNextShow = false;
-  const listNames = (prefix) => {
-    const source = prefix === "#" ? [...engine.projects.values()].filter((p) => !p.deleted_at && !p.archived) : [...engine.labels.values()].filter((l) => !l.deleted_at);
-    return source.map((x) => x.name).sort((a, b) => a.localeCompare(b));
-  };
   const currentToken = () => tokenAtCaret(input.value, input.selectionStart ?? input.value.length);
   const dismiss = () => {
     if (popup) {
@@ -3868,36 +4037,47 @@ function attachAutocomplete(input, engine, opts) {
   const show = (token, start) => {
     const prefix = token[0];
     const query = token.slice(1).toLowerCase();
-    const matches = listNames(prefix).filter(
+    const matches = listNames(engine, prefix).filter(
       (name) => name.toLowerCase().includes(query)
     );
-    if (matches.length === 0) {
+    const createName = opts?.onCreate ? createCandidate(token.slice(1), matches) : null;
+    if (matches.length === 0 && !createName) {
       dismiss();
       return;
     }
+    const max = 8;
+    const room = createName ? max - 1 : max;
+    const rows = matches.slice(0, room).map((name) => ({ kind: "name", name }));
+    if (createName) rows.push({ kind: "create", name: createName });
     if (!popup) {
       const el = createDiv({ cls: "ot-autocomplete" });
       (opts?.host ?? activeDocument.body).appendChild(el);
-      popup = { el, items: matches, selected: 0, token, start };
+      popup = { el, rows, selected: 0, token, start };
     } else {
-      popup.items = matches;
+      popup.rows = rows;
       popup.selected = 0;
       popup.token = token;
       popup.start = start;
     }
     popup.el.empty();
-    const max = 8;
-    popup.items.slice(0, max).forEach((name, i) => {
-      const item = popup.el.createDiv({
-        cls: "ot-autocomplete-item" + (i === popup.selected ? " is-active" : "")
-      });
+    popup.rows.forEach((row, i) => {
+      const active = i === popup.selected ? " is-active" : "";
+      if (row.kind === "create") {
+        const item2 = popup.el.createDiv({
+          cls: "ot-autocomplete-item ot-autocomplete-create" + active
+        });
+        item2.createSpan({ cls: "ot-autocomplete-create-text", text: tf("autocomplete.create")(row.name) });
+        item2.onclick = () => void acceptCreate(row.name);
+        return;
+      }
+      const item = popup.el.createDiv({ cls: "ot-autocomplete-item" + active });
       item.createSpan({ cls: "ot-autocomplete-prefix", text: prefix });
-      item.createSpan({ text: name });
+      item.createSpan({ text: row.name });
       item.onclick = () => {
-        accept(name);
+        accept(row.name);
       };
     });
-    if (matches.length > max) {
+    if (matches.length > room) {
       popup.el.createDiv({ cls: "ot-autocomplete-more" });
     }
     position();
@@ -3911,10 +4091,8 @@ function attachAutocomplete(input, engine, opts) {
       width: `${Math.max(rect.width, 220)}px`
     });
   };
-  const accept = (name) => {
-    if (!popup) return;
-    const { token, start } = popup;
-    const quoted = formatAcceptedToken(token[0], name);
+  const completeToken = (prefix, name, token, start) => {
+    const quoted = formatAcceptedToken(prefix, name);
     input.value = input.value.slice(0, start) + quoted + input.value.slice(start + token.length);
     const caret = start + quoted.length;
     input.setSelectionRange(caret, caret);
@@ -3923,6 +4101,23 @@ function attachAutocomplete(input, engine, opts) {
     suppressNextShow = true;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
+  const accept = (name) => {
+    if (!popup) return;
+    completeToken(popup.token[0], name, popup.token, popup.start);
+  };
+  const acceptCreate = async (name) => {
+    const p = popup;
+    if (!p || !opts?.onCreate) return;
+    const { token, start } = p;
+    const prefix = token[0];
+    dismiss();
+    const ok = await opts.onCreate(prefix, name);
+    if (!ok) {
+      input.focus();
+      return;
+    }
+    completeToken(prefix, name, token, start);
+  };
   const onKeyDown = (e) => {
     const p = popup;
     if (!p) return;
@@ -3930,7 +4125,7 @@ function attachAutocomplete(input, engine, opts) {
       e.preventDefault();
       e.stopPropagation();
       const delta = e.key === "ArrowDown" ? 1 : -1;
-      const visible = Math.min(p.items.length, 8);
+      const visible = p.rows.length;
       p.selected = (p.selected + delta + visible) % visible;
       const items = p.el.querySelectorAll(".ot-autocomplete-item");
       items.forEach((item, i) => {
@@ -3939,8 +4134,10 @@ function attachAutocomplete(input, engine, opts) {
     } else if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
       e.stopPropagation();
-      const name = p.items[p.selected];
-      if (name) accept(name);
+      const row = p.rows[p.selected];
+      if (!row) return;
+      if (row.kind === "create") void acceptCreate(row.name);
+      else accept(row.name);
     } else if (e.key === "Escape") {
       e.stopPropagation();
       dismiss();
@@ -3972,7 +4169,7 @@ function attachAutocomplete(input, engine, opts) {
   };
 }
 
-// src/taskeditor.ts
+// src/tokencreate.ts
 var import_obsidian4 = require("obsidian");
 
 // src/notices.ts
@@ -3985,7 +4182,26 @@ function noticeForError(msg, fallback) {
   }
 }
 
+// src/tokencreate.ts
+async function createTokenEntity(engine, prefix, name) {
+  try {
+    if (prefix === "#") {
+      const project = await engine.pushCreateProject(name);
+      new import_obsidian4.Notice(tf("project-created")(project.name));
+    } else {
+      const label = await engine.pushCreateLabel(name);
+      new import_obsidian4.Notice(tf("label-created")(label.name));
+    }
+    return true;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    noticeForError(msg, tf("create-failed")(msg));
+    return false;
+  }
+}
+
 // src/taskeditor.ts
+var import_obsidian5 = require("obsidian");
 function parseDueText(text, engine) {
   const trimmed = text.trim();
   if (!trimmed) return null;
@@ -4017,7 +4233,7 @@ function dueToText(due) {
   if (!due) return "";
   return due.time ? `${due.date} ${due.time}` : due.date;
 }
-var TaskEditorModal = class extends import_obsidian4.Modal {
+var TaskEditorModal = class extends import_obsidian5.Modal {
   constructor(app, engine, task) {
     super(app);
     this.engine = engine;
@@ -4133,7 +4349,7 @@ var TaskEditorModal = class extends import_obsidian4.Modal {
       saveBtn.setAttribute("disabled", "true");
       try {
         await this.engine.pushUpdateTask(this.task.id, patch);
-        new import_obsidian4.Notice(t("task-saved"));
+        new import_obsidian5.Notice(t("task-saved"));
         this.close();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -4197,7 +4413,7 @@ function formatDueLabel(dateStr) {
   const today = todayStr();
   const tomorrowStr = addDays(today, 1);
   const yesterdayStr = addDays(today, -1);
-  const lang = import_obsidian5.moment.locale() || "fr-FR";
+  const lang = import_obsidian6.moment.locale() || "fr-FR";
   if (dateStr === today) {
     return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
   }
@@ -4215,7 +4431,7 @@ function formatDueLabel(dateStr) {
   }
   return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
 }
-var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
+var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
   constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName, app, display) {
     super(containerEl);
     this.source = source;
@@ -4337,7 +4553,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     countEl.setText(tf("task-count")(openCount, doneCount));
     header.createSpan({ cls: "ot-header-sep", text: "\xB7" });
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
-    (0, import_obsidian5.setIcon)(refreshBtn, "refresh-cw");
+    (0, import_obsidian6.setIcon)(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
     refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
@@ -4589,7 +4805,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     if (canEdit) {
       const checkBtn = checkWrap.createEl("button", { cls: markCls });
       checkBtn.style.setProperty("--ot-prio-color", color);
-      if (task.completed_at) (0, import_obsidian5.setIcon)(checkBtn, "check");
+      if (task.completed_at) (0, import_obsidian6.setIcon)(checkBtn, "check");
       checkBtn.addEventListener("click", () => {
         checkBtn.setAttribute("disabled", "true");
         const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
@@ -4602,7 +4818,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     } else {
       const checkMark = checkWrap.createDiv({ cls: markCls + " ot-check--static" });
       checkMark.style.setProperty("--ot-prio-color", color);
-      if (task.completed_at) (0, import_obsidian5.setIcon)(checkMark, "check");
+      if (task.completed_at) (0, import_obsidian6.setIcon)(checkMark, "check");
     }
     const body = row.createDiv({ cls: "ot-task-body" });
     const titleRow = body.createDiv({ cls: "ot-title-row" });
@@ -4618,7 +4834,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     }
     if (canEdit) {
       const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
-      (0, import_obsidian5.setIcon)(addSubBtn, "plus");
+      (0, import_obsidian6.setIcon)(addSubBtn, "plus");
       addSubBtn.setAttribute("aria-label", t("add-subtask"));
       addSubBtn.setAttribute("title", t("add-subtask"));
       addSubBtn.addEventListener("click", (e) => {
@@ -4631,7 +4847,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
         cls: "ot-open-btn",
         href: `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`
       });
-      (0, import_obsidian5.setIcon)(openBtn, "external-link");
+      (0, import_obsidian6.setIcon)(openBtn, "external-link");
       openBtn.setAttribute("target", "_blank");
       openBtn.setAttribute("rel", "noopener");
       openBtn.setAttribute("aria-label", t("open-in-opentodo"));
@@ -4681,14 +4897,14 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
           dueEl.addClass("ot-due--overdue");
         }
         const icon = dueEl.createSpan({ cls: "ot-due-icon" });
-        (0, import_obsidian5.setIcon)(icon, "calendar");
+        (0, import_obsidian6.setIcon)(icon, "calendar");
         const label = formatDueLabel(task.due.date);
         dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
       }
       if (prio < 4) {
         const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
         const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
-        (0, import_obsidian5.setIcon)(prioIcon, "bar-chart-2");
+        (0, import_obsidian6.setIcon)(prioIcon, "bar-chart-2");
         prioEl.createSpan({ text: `P${prio}` });
       }
       if (task.project_id) {
@@ -4696,20 +4912,20 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
         if (projName) {
           const projEl = meta.createSpan({ cls: "ot-project" });
           const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
-          (0, import_obsidian5.setIcon)(projIcon, "folder");
+          (0, import_obsidian6.setIcon)(projIcon, "folder");
           projEl.createSpan({ text: projName });
         }
       }
       if (task.recurrence) {
         const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
         const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
-        (0, import_obsidian5.setIcon)(recIcon, "repeat");
+        (0, import_obsidian6.setIcon)(recIcon, "repeat");
         recEl.createSpan({ text: t("badge.recurring") });
       }
       if (task.habit) {
         const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
         const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
-        (0, import_obsidian5.setIcon)(habitIcon, "flame");
+        (0, import_obsidian6.setIcon)(habitIcon, "flame");
         habitEl.createSpan({ text: t("badge.habit") });
       }
       if (hasChildren) {
@@ -4717,7 +4933,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
         const total = children.length;
         const subEl = meta.createSpan({ cls: "ot-subtask-count" });
         const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
-        (0, import_obsidian5.setIcon)(subIcon, "git-merge");
+        (0, import_obsidian6.setIcon)(subIcon, "git-merge");
         subEl.createSpan({ text: `${done}/${total}` });
       }
       for (const lid of task.labels ?? []) {
@@ -4730,7 +4946,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
   }
   /** Context menu: quick date/priority edits, title, subtask, delete. */
   openTaskMenu(evt, task) {
-    const menu = new import_obsidian5.Menu();
+    const menu = new import_obsidian6.Menu();
     menu.addItem(
       (item) => item.setTitle(t("due-today")).setIcon("calendar-check").onClick(async () => {
         await this.updateTaskSafe(task.id, { due: { date: todayStr() } });
@@ -4793,12 +5009,12 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     );
     menu.addItem(
       (item) => item.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
-        const confirmMenu = new import_obsidian5.Menu();
+        const confirmMenu = new import_obsidian6.Menu();
         confirmMenu.addItem(
           (cItem) => cItem.setTitle(t("delete-task")).setIcon("trash-2").onClick(async () => {
             try {
               await this.engine.pushDeleteTask(task.id);
-              new import_obsidian5.Notice(t("task-deleted"));
+              new import_obsidian6.Notice(t("task-deleted"));
             } catch (e) {
               const msg = e instanceof Error ? e.message : String(e);
               noticeForError(msg, tf("update-failed")(msg));
@@ -4837,7 +5053,9 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     titleEl.replaceWith(input);
     input.focus();
     input.select();
-    const autocomplete = attachAutocomplete(input, this.engine);
+    const autocomplete = attachAutocomplete(input, this.engine, {
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
+    });
     this.onunloadCleanup.push(() => autocomplete.destroy());
     let settled = false;
     const save = async () => {
@@ -4853,7 +5071,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
         if (qa.labels.length > 0) patch.labels = qa.labels;
         if (qa.projectId) patch.project_id = qa.projectId;
         await this.updateTaskSafe(task.id, patch);
-        new import_obsidian5.Notice(t("title-saved"));
+        new import_obsidian6.Notice(t("title-saved"));
       } else {
         this.render();
       }
@@ -4893,7 +5111,10 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
     const btns = box.createDiv({ cls: "ot-modal-btns" });
     const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
-    const autocomplete = attachAutocomplete(input, this.engine, { host: box });
+    const autocomplete = attachAutocomplete(input, this.engine, {
+      host: box,
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
+    });
     const close = () => {
       autocomplete.destroy();
       overlay.remove();
@@ -4911,7 +5132,7 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
           // date-filtered blocks (e.g. "due = today")
           due: qa.due ?? parent.due
         });
-        new import_obsidian5.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
+        new import_obsidian6.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         close();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -4934,13 +5155,16 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
   renderNewTaskInput(el) {
     const row = el.createDiv({ cls: "ot-new-task" });
     const plusIcon = row.createSpan({ cls: "ot-new-plus" });
-    (0, import_obsidian5.setIcon)(plusIcon, "plus");
+    (0, import_obsidian6.setIcon)(plusIcon, "plus");
     const input = row.createEl("input", {
       type: "text",
       cls: "ot-new-input",
       placeholder: t("add-task")
     });
-    const autocomplete = attachAutocomplete(input, this.engine, { host: row });
+    const autocomplete = attachAutocomplete(input, this.engine, {
+      host: row,
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
+    });
     this.onunloadCleanup.push(() => autocomplete.destroy());
     input.addEventListener("keydown", (e) => {
       if (autocomplete.isOpen()) return;
@@ -4968,10 +5192,10 @@ var ShortcodeRenderer = class extends import_obsidian5.MarkdownRenderChild {
 };
 
 // src/blockbuilder.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 var DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
 var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
-var BlockBuilderModal = class extends import_obsidian6.Modal {
+var BlockBuilderModal = class extends import_obsidian7.Modal {
   constructor(app, engine, onInsert, activeEditor) {
     super(app);
     this.engine = engine;
@@ -5023,7 +5247,7 @@ var BlockBuilderModal = class extends import_obsidian6.Modal {
     });
     copyBtn.onclick = async () => {
       await navigator.clipboard.writeText(this.buildCode());
-      new import_obsidian6.Notice(t("builder.copied"));
+      new import_obsidian7.Notice(t("builder.copied"));
     };
     el.appendChild(copyBtn);
     el.createEl("h3", { text: t("builder.task-preview") });
@@ -5392,8 +5616,8 @@ function createBuilderSelect(host, options, current, onChange) {
 }
 
 // src/quickaddmodal.ts
-var import_obsidian7 = require("obsidian");
-var QuickAddModal = class extends import_obsidian7.Modal {
+var import_obsidian8 = require("obsidian");
+var QuickAddModal = class extends import_obsidian8.Modal {
   constructor(app, engine, onCreateTask, sourcePath) {
     super(app);
     this.engine = engine;
@@ -5423,7 +5647,10 @@ var QuickAddModal = class extends import_obsidian7.Modal {
         this.close();
       }
     });
-    this.autocomplete = attachAutocomplete(input, this.engine, { host: this.modalEl });
+    this.autocomplete = attachAutocomplete(input, this.engine, {
+      host: this.modalEl,
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
+    });
     window.setTimeout(() => input.focus(), 10);
   }
   onClose() {
@@ -5493,6 +5720,82 @@ var QuickAddModal = class extends import_obsidian7.Modal {
   }
 };
 
+// src/namemodal.ts
+var import_obsidian9 = require("obsidian");
+var NameModal = class extends import_obsidian9.Modal {
+  constructor(app, opts) {
+    super(app);
+    this.opts = opts;
+  }
+  busy = false;
+  onOpen() {
+    const el = this.contentEl;
+    el.addClass("opentodo-name-modal");
+    this.titleEl.setText(this.opts.title);
+    const input = el.createEl("input", { type: "text", cls: "opentodo-name-input" });
+    input.placeholder = this.opts.placeholder;
+    const hints = el.createDiv({ cls: "opentodo-name-hints" });
+    el.createDiv({ cls: "opentodo-quickadd-hint", text: t("name-modal.hint") });
+    const footer = el.createDiv({ cls: "opentodo-name-footer" });
+    const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
+    const okBtn = footer.createEl("button", { cls: "mod-cta", text: t("create") });
+    const trimmed = () => input.value.trim();
+    const duplicate = () => {
+      const name = trimmed().toLowerCase();
+      if (!name) return null;
+      return this.opts.existing().find((n) => n.toLowerCase() === name) ?? null;
+    };
+    const refresh = () => {
+      hints.empty();
+      const name = trimmed();
+      okBtn.disabled = name.length === 0;
+      if (!name) return;
+      const dup = duplicate();
+      if (dup) hints.createDiv({ cls: "opentodo-name-exists", text: tf("name-modal.exists")(dup) });
+      const lower = name.toLowerCase();
+      const matches = this.opts.existing().filter((n) => n.toLowerCase().includes(lower));
+      if (matches.length > 0) {
+        hints.createDiv({
+          cls: "opentodo-name-suggestions",
+          text: tf("name-modal.existing")(matches.slice(0, 6).join(", "))
+        });
+      }
+    };
+    const submit = async () => {
+      if (this.busy) return;
+      const name = trimmed();
+      if (!name) return;
+      if (duplicate()) {
+        refresh();
+        input.focus();
+        return;
+      }
+      this.busy = true;
+      okBtn.disabled = true;
+      input.disabled = true;
+      const ok = await this.opts.onSubmit(name);
+      this.busy = false;
+      input.disabled = false;
+      okBtn.disabled = false;
+      if (ok) this.close();
+      else input.focus();
+    };
+    input.addEventListener("input", refresh);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void submit();
+      } else if (e.key === "Escape") {
+        this.close();
+      }
+    });
+    okBtn.addEventListener("click", () => void submit());
+    cancelBtn.addEventListener("click", () => this.close());
+    refresh();
+    window.setTimeout(() => input.focus(), 10);
+  }
+};
+
 // src/secrets.ts
 function resolveApiToken(storage, value) {
   const raw = (value ?? "").trim();
@@ -5502,7 +5805,7 @@ function resolveApiToken(storage, value) {
 
 // src/main.ts
 var REPO_URL = "https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes";
-var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
+var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
   settings = { ...DEFAULT_SETTINGS };
   api;
   sync;
@@ -5539,7 +5842,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
       name: t("command.refresh"),
       callback: async () => {
         if (!this.api.configured) {
-          new import_obsidian8.Notice(t("command.not-configured"));
+          new import_obsidian10.Notice(t("command.not-configured"));
           return;
         }
         try {
@@ -5566,7 +5869,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
       name: t("command.quick-add"),
       callback: () => {
         if (!this.api.configured) {
-          new import_obsidian8.Notice(t("command.not-configured"));
+          new import_obsidian10.Notice(t("command.not-configured"));
           return;
         }
         const file = this.app.workspace.getActiveFile();
@@ -5577,6 +5880,16 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
           file?.path ?? null
         ).open();
       }
+    });
+    this.addCommand({
+      id: "create-project",
+      name: t("command.create-project"),
+      callback: () => this.openCreateModal("#")
+    });
+    this.addCommand({
+      id: "create-label",
+      name: t("command.create-label"),
+      callback: () => this.openCreateModal("@")
     });
     if (this.api.configured) {
       void this.startSync();
@@ -5600,12 +5913,29 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
       await this.sync.start();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian8.Notice(tf("sync-failed")(msg));
+      new import_obsidian10.Notice(tf("sync-failed")(msg));
       this.started = false;
     }
     if (this.sync.loadError) {
       this.started = false;
     }
+  }
+  /**
+   * "Create a project" / "Create a label": ask for a name (the modal lists
+   * the close existing names and refuses an exact match) then post it.
+   * Like "Add a task", no editor is required, so a global hotkey works.
+   */
+  openCreateModal(prefix) {
+    if (!this.api.configured) {
+      new import_obsidian10.Notice(t("command.not-configured"));
+      return;
+    }
+    new NameModal(this.app, {
+      title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
+      placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
+      existing: () => listNames(this.sync, prefix),
+      onSubmit: (name) => createTokenEntity(this.sync, prefix, name)
+    }).open();
   }
   /**
    * Builds a SyncEngine wired to the persisted cursor/generation/deviceId
@@ -5625,10 +5955,10 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
         this.saveSettingsDebounced();
       },
       onOutboxError: (item, msg) => {
-        new import_obsidian8.Notice(tf("outbox-dropped")(item.payload.title, msg));
+        new import_obsidian10.Notice(tf("outbox-dropped")(item.payload.title, msg));
       },
       onOutboxSent: (count) => {
-        new import_obsidian8.Notice(tf("outbox-flushed")(count));
+        new import_obsidian10.Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
         this.settings.syncCursor = state.cursor;
@@ -5710,7 +6040,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new import_obsidian8.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
+      new import_obsidian10.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
       return task;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -5757,7 +6087,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian8.Plugin {
     await this.saveData(this.settings);
   }
 };
-var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
+var OpenTodoSettingsTab = class extends import_obsidian10.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
     super(app, plugin);
@@ -5915,12 +6245,12 @@ var OpenTodoSettingsTab = class extends import_obsidian8.PluginSettingTab {
       const rawVersion = String(health.version);
       this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
       await this.plugin.saveSettings();
-      new import_obsidian8.Notice(tf("connected")(health.version));
+      new import_obsidian10.Notice(tf("connected")(health.version));
       await this.plugin.restartSync();
       this.update();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian8.Notice(tf("connect-failed")(msg));
+      new import_obsidian10.Notice(tf("connect-failed")(msg));
     }
   }
   /** Credits: plugin info + support links, rendered into the given element. */

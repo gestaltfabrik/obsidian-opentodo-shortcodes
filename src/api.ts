@@ -105,6 +105,25 @@ export class OpenTodoAPI {
     });
   }
 
+  /** POST /api/v1/projects — a name is all the server needs (201). */
+  async createProject(name: string): Promise<Project> {
+    return this.request<Project>("/api/v1/projects", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+  }
+
+  /**
+   * POST /api/v1/labels — a name is all the server needs. An existing label
+   * of the same name in the workspace is returned as is (200, not 201).
+   */
+  async createLabel(name: string): Promise<Label> {
+    return this.request<Label>("/api/v1/labels", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+  }
+
   async updateTask(id: string, patch: Partial<Task>): Promise<Task> {
     return this.request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}`, {
       method: "PATCH",

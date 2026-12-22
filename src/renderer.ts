@@ -8,6 +8,7 @@ import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
 import { parseQuickAdd } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
+import { createTokenEntity } from "./tokencreate";
 import { t, tf } from "./i18n";
 import { todayStr, addDays } from "./dates";
 import { TaskEditorModal } from "./taskeditor";
@@ -832,7 +833,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     input.focus();
     input.select();
 
-    const autocomplete = attachAutocomplete(input, this.engine);
+    const autocomplete = attachAutocomplete(input, this.engine, {
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+    });
     this.onunloadCleanup.push(() => autocomplete.destroy());
 
     let settled = false; // guards against double save (Enter + blur) and
@@ -896,7 +899,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
 
-    const autocomplete = attachAutocomplete(input, this.engine, { host: box });
+    const autocomplete = attachAutocomplete(input, this.engine, {
+      host: box,
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+    });
     const close = () => {
       autocomplete.destroy();
       overlay.remove();
@@ -951,7 +957,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       placeholder: t("add-task"),
     });
 
-    const autocomplete = attachAutocomplete(input, this.engine, { host: row });
+    const autocomplete = attachAutocomplete(input, this.engine, {
+      host: row,
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+    });
     this.onunloadCleanup.push(() => autocomplete.destroy());
 
     input.addEventListener("keydown", (e: KeyboardEvent) => {

@@ -90,13 +90,14 @@ due = today
 ```
 ````
 
-Three commands are available from the command palette (Ctrl/Cmd+P):
+Five commands are available from the command palette (Ctrl/Cmd+P):
 
 - **Refresh** - force a sync exchange;
 - **Build a block** - open a visual block builder: stack filter conditions (project, label, priority, dates, keywords…), combine them with AND/OR, pick block options (sort, limit, subtasks…), preview the generated code and the matching tasks live, then **insert it at the cursor or copy it to the clipboard**;
 - **Add a task** - quick capture from anywhere in Obsidian (assign it a hotkey in Settings → Hotkeys): type a title and the quick-add syntax is parsed live (`@label`, `#project`, `p1`–`p4`, dates…), with a preview of what will be applied. Without a `#project` or a date, the task lands in the inbox.
+- **Create a project** and **Create a label** - ask for a name and create it on the server (no note or block needed, so a hotkey works). The dialog lists the close existing names while you type and refuses a name that already exists.
 
-While typing a `#project` or `@label` token in the task input fields (block input, quick capture, subtask modal, inline title editing), a suggestion popup lists matching existing names: navigate with the arrow keys, accept with Enter/Tab. Names with spaces are quoted automatically; unknown names are never created.
+While typing a `#project` or `@label` token in the task input fields (block input, quick capture, subtask modal, inline title editing), a suggestion popup lists matching existing names: navigate with the arrow keys, accept with Enter/Tab. Names with spaces are quoted automatically. When the typed name matches nothing exactly (2 characters minimum), the last row of the popup offers **+ Create "name"**: accepting it creates the project or label on the server and completes the token.
 
 The block displays:
 
@@ -260,7 +261,7 @@ The input field at the top of the block lets you create tasks with a quick synta
 | `05/12/2026` | Absolute date DD/MM/YYYY |
 | `2026-12-05` | Absolute date YYYY-MM-DD |
 
-Recognized elements are removed from the task title. If a `#project` or `@label` doesn't exist in OpenTodo, the text stays in the title. If several dates are typed, the **first one wins** and the others stay in the title.
+Recognized elements are removed from the task title. If a `#project` or `@label` doesn't exist in OpenTodo, the text stays in the title (use the **+ Create** row of the suggestion popup, or the *Create a project* / *Create a label* commands, to add it). If several dates are typed, the **first one wins** and the others stay in the title.
 
 Entered values take priority over defaults extracted from the filter. For example, in a block filtered by `#Work & due = today`, a task created without `#` or a date will inherit the "Work" project and today's date.
 
@@ -357,6 +358,7 @@ The plugin talks to **your OpenTodo server only** and sends nothing anywhere els
 | `GET /api/v1/tasks`, `/api/v1/projects`, `/api/v1/labels`, `/api/v1/sections` | startup (initial load) |
 | `POST /api/v1/sync` | incremental sync: at startup, at every poll, and when you press Refresh |
 | `POST /api/v1/tasks` | creating a task or a subtask, and replaying a queued creation (with an `Idempotency-Key` header) |
+| `POST /api/v1/projects`, `POST /api/v1/labels` | creating a project or a label (palette command, or the **+ Create** row of the suggestion popup) |
 | `PATCH /api/v1/tasks/{id}` | editing a task: inline title, editor modal, completion, reopen, context-menu edits |
 | `DELETE /api/v1/tasks/{id}` | deleting a task |
 

@@ -7,6 +7,9 @@ import { SyncEngine } from "./sync";
 import { ShortcodeRenderer } from "./renderer";
 import { BlockBuilderModal } from "./blockbuilder";
 import { QuickAddModal } from "./quickaddmodal";
+import { NameModal } from "./namemodal";
+import { listNames } from "./autocomplete";
+import { createTokenEntity } from "./tokencreate";
 import { t, tf, setLocale } from "./i18n";
 import { noticeForError } from "./notices";
 import { resolveApiToken } from "./secrets";
@@ -101,6 +104,18 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "create-project",
+      name: t("command.create-project"),
+      callback: () => this.openCreateModal("#"),
+    });
+
+    this.addCommand({
+      id: "create-label",
+      name: t("command.create-label"),
+      callback: () => this.openCreateModal("@"),
+    });
+
     if (this.api.configured) {
       void this.startSync();
       // If the server was unreachable at startup, retry when the app
@@ -137,6 +152,24 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     if (this.sync.loadError) {
       this.started = false;
     }
+  }
+
+  /**
+   * "Create a project" / "Create a label": ask for a name (the modal lists
+   * the close existing names and refuses an exact match) then post it.
+   * Like "Add a task", no editor is required, so a global hotkey works.
+   */
+  private openCreateModal(prefix: "#" | "@") {
+    if (!this.api.configured) {
+      new Notice(t("command.not-configured"));
+      return;
+    }
+    new NameModal(this.app, {
+      title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
+      placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
+      existing: () => listNames(this.sync, prefix),
+      onSubmit: (name) => createTokenEntity(this.sync, prefix, name),
+    }).open();
   }
 
   /**

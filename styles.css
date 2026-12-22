@@ -870,7 +870,8 @@ body.theme-dark {
 
 /* ── Quick-add modal ── */
 
-.opentodo-quickadd-input {
+.opentodo-quickadd-input,
+.opentodo-name-input {
   width: 100%;
   background: var(--background-modifier-form-field);
   border: 1px solid var(--background-modifier-border);
@@ -881,8 +882,32 @@ body.theme-dark {
   outline: none;
 }
 
-.opentodo-quickadd-input:focus {
+.opentodo-quickadd-input:focus,
+.opentodo-name-input:focus {
   border-color: var(--text-accent);
+}
+
+/* "Create a project" / "Create a label" modal */
+.opentodo-name-hints {
+  margin-top: 10px;
+  min-height: 18px;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.opentodo-name-suggestions {
+  color: var(--text-muted);
+}
+
+.opentodo-name-exists {
+  color: var(--text-error);
+}
+
+.opentodo-name-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .opentodo-quickadd-preview {
@@ -968,6 +993,17 @@ body.theme-dark {
 .ot-autocomplete-prefix {
   color: var(--text-accent);
   font-weight: 700;
+}
+
+/* "+ Create « name »" row (inline creation when nothing matches) */
+.ot-autocomplete-create {
+  border-top: 1px dashed var(--background-modifier-border);
+  border-radius: 0 0 4px 4px;
+}
+
+.ot-autocomplete-create-text {
+  color: var(--text-muted);
+  font-style: italic;
 }
 
 .ot-autocomplete-more {

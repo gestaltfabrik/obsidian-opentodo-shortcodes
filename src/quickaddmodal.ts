@@ -2,8 +2,9 @@ import { Modal, App } from "obsidian";
 import { t } from "./i18n";
 import { parseQuickAdd } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
+import { createTokenEntity } from "./tokencreate";
 import type { AutocompleteHandle } from "./autocomplete";
-import type { SyncStore } from "./sync";
+import type { SyncEngine } from "./sync";
 import type { Task, DueDate } from "./types";
 
 /**
@@ -19,7 +20,7 @@ export class QuickAddModal extends Modal {
 
   constructor(
     app: App,
-    private engine: SyncStore,
+    private engine: SyncEngine,
     private onCreateTask: (title: string, defaults: { projectId: string | null; due: DueDate | null; sourcePath?: string }, labels?: string[], priority?: number | null) => Promise<Task | null>,
     private sourcePath: string | null,
   ) {
@@ -55,7 +56,10 @@ export class QuickAddModal extends Modal {
       }
     });
 
-    this.autocomplete = attachAutocomplete(input, this.engine, { host: this.modalEl });
+    this.autocomplete = attachAutocomplete(input, this.engine, {
+      host: this.modalEl,
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+    });
 
     window.setTimeout(() => input.focus(), 10);
   }

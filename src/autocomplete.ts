@@ -1,4 +1,5 @@
 import type { SyncStore } from "./sync";
+import { tf } from "./i18n";
 
 /**
  * Reusable token autocompletion for quick-add inputs.
@@ -7,8 +8,9 @@ import type { SyncStore } from "./sync";
  * (label), a suggestion popup lists matching names from the synced
  * store. Arrow keys navigate, Enter/Tab accept (replacing the partial
  * token with the exact name — quoted when it contains spaces), Escape
- * or moving the caret out dismisses. Unknown tokens are never
- * suggested: only existing projects/labels appear, per design.
+ * or moving the caret out dismisses. When `onCreate` is wired and the
+ * typed name matches nothing exactly (2 characters minimum), a last row
+ * offers to create it on the server.
  */
 
 /** The word (token) containing the caret, if it starts with # or @.
@@ -33,6 +35,29 @@ export function formatAcceptedToken(prefix: "#" | "@", name: string): string {
   return /\s/.test(name) ? `${prefix}"${name}"` : prefix + name;
 }
 
+/** Existing names of one kind (# project, @ label), sorted, live ones only.
+ * Shared with the "create" modals' duplicate check. */
+export function listNames(engine: SyncStore, prefix: "#" | "@"): string[] {
+  const source =
+    prefix === "#"
+      ? [...engine.projects.values()].filter((p) => !p.deleted_at && !p.archived)
+      : [...engine.labels.values()].filter((l) => !l.deleted_at);
+  return source.map((x) => x.name).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * The name the popup may offer to create, or null when it must not be
+ * offered: too short (2 characters minimum, trimmed) or an existing name
+ * already matches it (ignoring case — creating it would only add a
+ * look-alike). Pure function — unit-tested directly.
+ */
+export function createCandidate(typed: string, matches: string[]): string | null {
+  const name = typed.trim();
+  if (name.length < 2) return null;
+  const lower = name.toLowerCase();
+  return matches.some((n) => n.toLowerCase() === lower) ? null : name;
+}
+
 export interface AutocompleteHandle {
   /** Remove listeners and dismiss any open popup. Call on unload. */
   destroy(): void;
@@ -41,9 +66,12 @@ export interface AutocompleteHandle {
   isOpen(): boolean;
 }
 
+/** One row of the popup: an existing name, or the "create it" offer. */
+type Row = { kind: "name"; name: string } | { kind: "create"; name: string };
+
 interface PopupState {
   el: HTMLElement;
-  items: string[];
+  rows: Row[];
   selected: number;
   /** The input word being completed, including its #/@ prefix. */
   token: string;
@@ -54,22 +82,18 @@ interface PopupState {
 export function attachAutocomplete(
   input: HTMLInputElement,
   engine: SyncStore,
-  opts?: { /** Custom positioning host (defaults to document.body). */
-    host?: HTMLElement },
+  opts?: {
+    /** Custom positioning host (defaults to document.body). */
+    host?: HTMLElement;
+    /** Create a project/label; true when it now exists (token completed). */
+    onCreate?: (prefix: "#" | "@", name: string) => Promise<boolean>;
+  },
 ): AutocompleteHandle {
   let popup: PopupState | null = null;
   // Set while accepting a suggestion: the synthetic input event we
   // dispatch would otherwise re-open the popup for the just-completed
   // token, forcing the user to Escape after every accept.
   let suppressNextShow = false;
-
-  const listNames = (prefix: "#" | "@"): string[] => {
-    const source =
-      prefix === "#"
-        ? [...engine.projects.values()].filter((p) => !p.deleted_at && !p.archived)
-        : [...engine.labels.values()].filter((l) => !l.deleted_at);
-    return source.map((x) => x.name).sort((a, b) => a.localeCompare(b));
-  };
 
   /** The word (token) containing the caret, if it starts with # or @. */
   const currentToken = () =>
@@ -85,40 +109,52 @@ export function attachAutocomplete(
   const show = (token: string, start: number) => {
     const prefix = token[0] as "#" | "@";
     const query = token.slice(1).toLowerCase();
-    const matches = listNames(prefix).filter(
+    const matches = listNames(engine, prefix).filter(
       (name) => name.toLowerCase().includes(query),
     );
-    if (matches.length === 0) {
+    const createName = opts?.onCreate ? createCandidate(token.slice(1), matches) : null;
+    if (matches.length === 0 && !createName) {
       dismiss();
       return;
     }
+
+    const max = 8;
+    const room = createName ? max - 1 : max;
+    const rows: Row[] = matches.slice(0, room).map((name) => ({ kind: "name" as const, name }));
+    if (createName) rows.push({ kind: "create", name: createName });
 
     if (!popup) {
       const el = createDiv({ cls: "ot-autocomplete" });
       // activeDocument (Obsidian global) — correct document even in
       // popout windows.
       (opts?.host ?? activeDocument.body).appendChild(el);
-      popup = { el, items: matches, selected: 0, token, start };
+      popup = { el, rows, selected: 0, token, start };
     } else {
-      popup.items = matches;
+      popup.rows = rows;
       popup.selected = 0;
       popup.token = token;
       popup.start = start;
     }
 
     popup.el.empty();
-    const max = 8;
-    popup.items.slice(0, max).forEach((name, i) => {
-      const item = popup!.el.createDiv({
-        cls: "ot-autocomplete-item" + (i === popup!.selected ? " is-active" : ""),
-      });
+    popup.rows.forEach((row, i) => {
+      const active = i === popup!.selected ? " is-active" : "";
+      if (row.kind === "create") {
+        const item = popup!.el.createDiv({
+          cls: "ot-autocomplete-item ot-autocomplete-create" + active,
+        });
+        item.createSpan({ cls: "ot-autocomplete-create-text", text: tf("autocomplete.create")(row.name) });
+        item.onclick = () => void acceptCreate(row.name);
+        return;
+      }
+      const item = popup!.el.createDiv({ cls: "ot-autocomplete-item" + active });
       item.createSpan({ cls: "ot-autocomplete-prefix", text: prefix });
-      item.createSpan({ text: name });
+      item.createSpan({ text: row.name });
       item.onclick = () => {
-        accept(name);
+        accept(row.name);
       };
     });
-    if (matches.length > max) {
+    if (matches.length > room) {
       popup.el.createDiv({ cls: "ot-autocomplete-more" });
     }
     position();
@@ -139,10 +175,9 @@ export function attachAutocomplete(
     });
   };
 
-  const accept = (name: string) => {
-    if (!popup) return;
-    const { token, start } = popup;
-    const quoted = formatAcceptedToken(token[0] as "#" | "@", name);
+  /** Replace the token being completed with `quoted`, caret after it. */
+  const completeToken = (prefix: "#" | "@", name: string, token: string, start: number) => {
+    const quoted = formatAcceptedToken(prefix, name);
     input.value =
       input.value.slice(0, start) + quoted + input.value.slice(start + token.length);
     const caret = start + quoted.length;
@@ -153,6 +188,28 @@ export function attachAutocomplete(
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
 
+  const accept = (name: string) => {
+    if (!popup) return;
+    completeToken(popup.token[0] as "#" | "@", name, popup.token, popup.start);
+  };
+
+  /** Create the typed name on the server, then complete the token. */
+  const acceptCreate = async (name: string) => {
+    const p = popup;
+    if (!p || !opts?.onCreate) return;
+    const { token, start } = p;
+    const prefix = token[0] as "#" | "@";
+    dismiss();
+    const ok = await opts.onCreate(prefix, name);
+    if (!ok) {
+      // The failure notice already explained what went wrong; the text
+      // stays in the field so nothing is lost.
+      input.focus();
+      return;
+    }
+    completeToken(prefix, name, token, start);
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     const p = popup;
     if (!p) return;
@@ -160,7 +217,7 @@ export function attachAutocomplete(
       e.preventDefault();
       e.stopPropagation();
       const delta = e.key === "ArrowDown" ? 1 : -1;
-      const visible = Math.min(p.items.length, 8);
+      const visible = p.rows.length;
       p.selected = (p.selected + delta + visible) % visible;
       const items = p.el.querySelectorAll(".ot-autocomplete-item");
       items.forEach((item, i) => {
@@ -169,8 +226,10 @@ export function attachAutocomplete(
     } else if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
       e.stopPropagation();
-      const name = p.items[p.selected];
-      if (name) accept(name);
+      const row = p.rows[p.selected];
+      if (!row) return;
+      if (row.kind === "create") void acceptCreate(row.name);
+      else accept(row.name);
     } else if (e.key === "Escape") {
       e.stopPropagation();
       dismiss();

@@ -491,6 +491,24 @@ export class SyncEngine implements SyncStore {
     return this.createOrQueue(task);
   }
 
+  /** Create a project from its name (palette command, autocomplete popup). */
+  async pushCreateProject(name: string): Promise<Project> {
+    const created = await this.api.createProject(name);
+    this.projects.set(created.id, created);
+    this.notifyCacheChange();
+    this.notifyListeners();
+    return created;
+  }
+
+  /** Create a label from its name (palette command, autocomplete popup). */
+  async pushCreateLabel(name: string): Promise<Label> {
+    const created = await this.api.createLabel(name);
+    this.labels.set(created.id, created);
+    this.notifyCacheChange();
+    this.notifyListeners();
+    return created;
+  }
+
   async pushCompleteTask(id: string): Promise<void> {
     const task = this.tasks.get(id);
     if (!task) return;
