@@ -84,6 +84,20 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   private noMeta = false;
   private visibleCount = 0;
   private sectionVisibleCounts: Map<string, number> = new Map();
+  /**
+   * Text typed in the block's "add a task" field, kept across renders: a
+   * poll, or creating a project/label, notifies the store and redraws the
+   * block — the field must not lose what is being typed.
+   */
+  private newTaskDraft = "";
+  /** The live "add a task" field of the current render, if any. */
+  private newTaskInput: HTMLInputElement | null = null;
+  /**
+   * True while an inline title editor is open. Rendering then would destroy
+   * the field (blurring it, which saves the half-typed text), so renders
+   * are postponed until the editor closes.
+   */
+  private inlineEditOpen = false;
   /** Per-render cleanables (autocomplete popups) — flushed onunload
    * and before each full re-render via `cleanupTransient()`. */
   private onunloadCleanup: Array<() => void> = [];
@@ -148,11 +162,18 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   }
 
   private render() {
+    // An inline title editor owns part of this DOM: redrawing now would
+    // replace the field and save what is typed so far. The editor renders
+    // when it closes.
+    if (this.inlineEditOpen) return;
     const el = this.containerEl;
+    const hadFocus = this.newTaskInput !== null
+      && el.ownerDocument.activeElement === this.newTaskInput;
     // Popups from the previous render reference removed DOM nodes —
     // destroy them before rebuilding.
     for (const fn of this.onunloadCleanup) fn();
     this.onunloadCleanup = [];
+    this.newTaskInput = null;
     el.empty();
     el.addClass("opentodo-shortcode");
     try {
@@ -161,6 +182,20 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       const msg = e instanceof Error ? e.message : String(e);
       el.createDiv({ cls: "opentodo-error", text: tf("render-error")(msg) });
     }
+    // The field was being typed in when the store notified: put the caret
+    // back where the user left it (restored draft, end of text).
+    // Through a method: TS cannot see renderInner assigning the property.
+    const live = this.liveNewTaskInput();
+    if (hadFocus && live) {
+      live.focus();
+      const end = live.value.length;
+      live.setSelectionRange(end, end);
+    }
+  }
+
+  /** The "add a task" field of the current DOM, if it was rendered. */
+  private liveNewTaskInput(): HTMLInputElement | null {
+    return this.newTaskInput;
   }
 
   private renderInner(el: HTMLElement) {
@@ -833,6 +868,11 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     input.focus();
     input.select();
 
+    // Renders are postponed while the editor is open (see render()): a
+    // store notification — a poll, or the project/label the user is
+    // creating from the popup — must not replace the field mid-edit.
+    this.inlineEditOpen = true;
+
     const autocomplete = attachAutocomplete(input, this.engine, {
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
     });
@@ -844,6 +884,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const save = async () => {
       if (settled) return;
       settled = true;
+      this.inlineEditOpen = false;
       autocomplete.destroy();
       const raw = input.value.trim();
       if (raw && raw !== task.title) {
@@ -856,13 +897,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         if (qa.projectId) patch.project_id = qa.projectId;
         await this.updateTaskSafe(task.id, patch);
         new Notice(t("title-saved"));
-      } else {
-        this.render(); // restore
       }
+      // Redraw (the update notified the store already, but a failed PATCH
+      // does not: this also restores the row in that case).
+      this.render();
     };
 
     const cancel = () => {
       settled = true;
+      this.inlineEditOpen = false;
       autocomplete.destroy();
       this.render();
     };
@@ -877,7 +920,17 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       }
     });
     input.addEventListener("blur", () => {
-      if (!settled) void save();
+      if (settled) return;
+      // A click on a suggestion keeps the focus in the field (the popup
+      // prevents the focus change) and a "+ Create" runs a POST before
+      // completing the token: give both the time to land before deciding
+      // that the editor was really left.
+      window.setTimeout(() => {
+        if (settled) return;
+        if (autocomplete.isOpen() || autocomplete.isBusy()) return;
+        if (input.ownerDocument.activeElement === input) return;
+        void save();
+      }, 250);
     });
   }
 
@@ -956,10 +1009,25 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       cls: "ot-new-input",
       placeholder: t("add-task"),
     });
+    // What was typed before a redraw (see newTaskDraft).
+    input.value = this.newTaskDraft;
+    this.newTaskInput = input;
+    input.addEventListener("input", () => {
+      this.newTaskDraft = input.value;
+    });
 
     const autocomplete = attachAutocomplete(input, this.engine, {
       host: row,
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+      onComplete: (value) => {
+        // Creating a project/label notifies the store, so the field has
+        // probably been rebuilt while the POST was in flight: push the
+        // completed token into the live field and into the draft.
+        this.newTaskDraft = value;
+        if (this.newTaskInput && this.newTaskInput !== input) {
+          this.newTaskInput.value = value;
+        }
+      },
     });
     this.onunloadCleanup.push(() => autocomplete.destroy());
 
@@ -981,15 +1049,21 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
         this.onCreateTask(qa.title, merged, qa.labels, qa.priority)
           .then((created) => {
+            // The creation notified the store: the block was redrawn and
+            // `input` is a detached node by now — always talk to the live
+            // field.
+            const field = this.newTaskInput ?? input;
             if (created) {
-              input.value = "";
+              this.newTaskDraft = "";
+              field.value = "";
             }
-            input.disabled = false;
-            input.focus();
+            field.disabled = false;
+            field.focus();
           })
           .catch(() => {
-            input.disabled = false;
-            input.focus();
+            const field = this.newTaskInput ?? input;
+            field.disabled = false;
+            field.focus();
           });
       }
     });

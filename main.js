@@ -4026,6 +4026,7 @@ function createCandidate(typed, matches) {
 }
 function attachAutocomplete(input, engine, opts) {
   let popup = null;
+  let creating = false;
   let suppressNextShow = false;
   const currentToken = () => tokenAtCaret(input.value, input.selectionStart ?? input.value.length);
   const dismiss = () => {
@@ -4051,6 +4052,7 @@ function attachAutocomplete(input, engine, opts) {
     if (createName) rows.push({ kind: "create", name: createName });
     if (!popup) {
       const el = createDiv({ cls: "ot-autocomplete" });
+      el.addEventListener("mousedown", (e) => e.preventDefault());
       (opts?.host ?? activeDocument.body).appendChild(el);
       popup = { el, rows, selected: 0, token, start };
     } else {
@@ -4100,6 +4102,7 @@ function attachAutocomplete(input, engine, opts) {
     input.focus();
     suppressNextShow = true;
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    opts?.onComplete?.(input.value);
   };
   const accept = (name) => {
     if (!popup) return;
@@ -4111,7 +4114,13 @@ function attachAutocomplete(input, engine, opts) {
     const { token, start } = p;
     const prefix = token[0];
     dismiss();
-    const ok = await opts.onCreate(prefix, name);
+    creating = true;
+    let ok = false;
+    try {
+      ok = await opts.onCreate(prefix, name);
+    } finally {
+      creating = false;
+    }
     if (!ok) {
       input.focus();
       return;
@@ -4165,7 +4174,8 @@ function attachAutocomplete(input, engine, opts) {
       input.removeEventListener("keydown", onKeyDown);
       input.removeEventListener("blur", onBlur);
     },
-    isOpen: () => popup !== null
+    isOpen: () => popup !== null,
+    isBusy: () => creating
   };
 }
 
@@ -4473,6 +4483,20 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
   noMeta = false;
   visibleCount = 0;
   sectionVisibleCounts = /* @__PURE__ */ new Map();
+  /**
+   * Text typed in the block's "add a task" field, kept across renders: a
+   * poll, or creating a project/label, notifies the store and redraws the
+   * block — the field must not lose what is being typed.
+   */
+  newTaskDraft = "";
+  /** The live "add a task" field of the current render, if any. */
+  newTaskInput = null;
+  /**
+   * True while an inline title editor is open. Rendering then would destroy
+   * the field (blurring it, which saves the half-typed text), so renders
+   * are postponed until the editor closes.
+   */
+  inlineEditOpen = false;
   /** Per-render cleanables (autocomplete popups) — flushed onunload
    * and before each full re-render via `cleanupTransient()`. */
   onunloadCleanup = [];
@@ -4502,9 +4526,12 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
     this.onunloadCleanup = [];
   }
   render() {
+    if (this.inlineEditOpen) return;
     const el = this.containerEl;
+    const hadFocus = this.newTaskInput !== null && el.ownerDocument.activeElement === this.newTaskInput;
     for (const fn of this.onunloadCleanup) fn();
     this.onunloadCleanup = [];
+    this.newTaskInput = null;
     el.empty();
     el.addClass("opentodo-shortcode");
     try {
@@ -4513,6 +4540,16 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
       const msg = e instanceof Error ? e.message : String(e);
       el.createDiv({ cls: "opentodo-error", text: tf("render-error")(msg) });
     }
+    const live = this.liveNewTaskInput();
+    if (hadFocus && live) {
+      live.focus();
+      const end = live.value.length;
+      live.setSelectionRange(end, end);
+    }
+  }
+  /** The "add a task" field of the current DOM, if it was rendered. */
+  liveNewTaskInput() {
+    return this.newTaskInput;
   }
   renderInner(el) {
     if (this.parseError) {
@@ -5053,6 +5090,7 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
     titleEl.replaceWith(input);
     input.focus();
     input.select();
+    this.inlineEditOpen = true;
     const autocomplete = attachAutocomplete(input, this.engine, {
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
     });
@@ -5061,6 +5099,7 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
     const save = async () => {
       if (settled) return;
       settled = true;
+      this.inlineEditOpen = false;
       autocomplete.destroy();
       const raw = input.value.trim();
       if (raw && raw !== task.title) {
@@ -5072,12 +5111,12 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
         if (qa.projectId) patch.project_id = qa.projectId;
         await this.updateTaskSafe(task.id, patch);
         new import_obsidian6.Notice(t("title-saved"));
-      } else {
-        this.render();
       }
+      this.render();
     };
     const cancel = () => {
       settled = true;
+      this.inlineEditOpen = false;
       autocomplete.destroy();
       this.render();
     };
@@ -5091,7 +5130,13 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
       }
     });
     input.addEventListener("blur", () => {
-      if (!settled) void save();
+      if (settled) return;
+      window.setTimeout(() => {
+        if (settled) return;
+        if (autocomplete.isOpen() || autocomplete.isBusy()) return;
+        if (input.ownerDocument.activeElement === input) return;
+        void save();
+      }, 250);
     });
   }
   /**
@@ -5161,9 +5206,20 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
       cls: "ot-new-input",
       placeholder: t("add-task")
     });
+    input.value = this.newTaskDraft;
+    this.newTaskInput = input;
+    input.addEventListener("input", () => {
+      this.newTaskDraft = input.value;
+    });
     const autocomplete = attachAutocomplete(input, this.engine, {
       host: row,
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
+      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+      onComplete: (value) => {
+        this.newTaskDraft = value;
+        if (this.newTaskInput && this.newTaskInput !== input) {
+          this.newTaskInput.value = value;
+        }
+      }
     });
     this.onunloadCleanup.push(() => autocomplete.destroy());
     input.addEventListener("keydown", (e) => {
@@ -5177,14 +5233,17 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
           due: qa.due ?? filterDefaults.due
         };
         this.onCreateTask(qa.title, merged, qa.labels, qa.priority).then((created) => {
+          const field = this.newTaskInput ?? input;
           if (created) {
-            input.value = "";
+            this.newTaskDraft = "";
+            field.value = "";
           }
-          input.disabled = false;
-          input.focus();
+          field.disabled = false;
+          field.focus();
         }).catch(() => {
-          input.disabled = false;
-          input.focus();
+          const field = this.newTaskInput ?? input;
+          field.disabled = false;
+          field.focus();
         });
       }
     });

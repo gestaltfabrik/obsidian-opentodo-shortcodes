@@ -64,6 +64,9 @@ export interface AutocompleteHandle {
   /** True while the suggestion popup is open — callers should defer
    * their own Enter/Tab/Escape handling while this is true. */
   isOpen(): boolean;
+  /** True while an entity creation is in flight (the popup is closed, the
+   * POST is running): callers must not treat the field as abandoned. */
+  isBusy(): boolean;
 }
 
 /** One row of the popup: an existing name, or the "create it" offer. */
@@ -87,9 +90,19 @@ export function attachAutocomplete(
     host?: HTMLElement;
     /** Create a project/label; true when it now exists (token completed). */
     onCreate?: (prefix: "#" | "@", name: string) => Promise<boolean>;
+    /**
+     * Called with the whole field value after a token was completed (name
+     * picked or entity created). Lets a caller keep its own copy of the
+     * draft: creating an entity notifies the store, which may redraw — and
+     * so replace — the field while the callback is in flight.
+     */
+    onComplete?: (value: string) => void;
   },
 ): AutocompleteHandle {
   let popup: PopupState | null = null;
+  // Set while a "+ Create" POST runs: the popup is already closed, but the
+  // field is still being worked on (token completion comes next).
+  let creating = false;
   // Set while accepting a suggestion: the synthetic input event we
   // dispatch would otherwise re-open the popup for the just-completed
   // token, forcing the user to Escape after every accept.
@@ -125,6 +138,10 @@ export function attachAutocomplete(
 
     if (!popup) {
       const el = createDiv({ cls: "ot-autocomplete" });
+      // Clicking a row must not move the focus out of the field: the blur
+      // would fire a caller's own blur handler (the inline title editor
+      // saves on blur) and swallow the click.
+      el.addEventListener("mousedown", (e) => e.preventDefault());
       // activeDocument (Obsidian global) — correct document even in
       // popout windows.
       (opts?.host ?? activeDocument.body).appendChild(el);
@@ -186,6 +203,7 @@ export function attachAutocomplete(
     input.focus();
     suppressNextShow = true;
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    opts?.onComplete?.(input.value);
   };
 
   const accept = (name: string) => {
@@ -200,7 +218,13 @@ export function attachAutocomplete(
     const { token, start } = p;
     const prefix = token[0] as "#" | "@";
     dismiss();
-    const ok = await opts.onCreate(prefix, name);
+    creating = true;
+    let ok = false;
+    try {
+      ok = await opts.onCreate(prefix, name);
+    } finally {
+      creating = false;
+    }
     if (!ok) {
       // The failure notice already explained what went wrong; the text
       // stays in the field so nothing is lost.
@@ -263,5 +287,6 @@ export function attachAutocomplete(
       input.removeEventListener("blur", onBlur);
     },
     isOpen: () => popup !== null,
+    isBusy: () => creating,
   };
 }
