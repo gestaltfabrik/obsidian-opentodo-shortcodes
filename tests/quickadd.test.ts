@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { parseQuickAdd } from "../src/quickadd";
+import { parseQuickAdd, buildQuickAddPatch } from "../src/quickadd";
+import type { Task } from "../src/types";
 import { MockSyncEngine, makeProject, makeLabel } from "./helpers";
 
 // Freeze "today" at Saturday 2026-12-05, 12:00 local — fake timers mock
@@ -221,5 +222,73 @@ describe("parseQuickAdd", () => {
     const r = parseQuickAdd("Task 24/12/2026 18:30", engine);
     expect(r.due).toEqual({ date: "2026-12-24", time: "18:30" });
     expect(r.title).toBe("Task");
+  });
+});
+
+describe("buildQuickAddPatch", () => {
+  const { engine, work, urgent } = setup();
+
+  const baseTask = (over: Partial<Task> = {}): Task => ({
+    id: "t1",
+    title: "Plain title",
+    project_id: null,
+    priority: 4,
+    due: null,
+    labels: [],
+    completed_at: null,
+    deleted_at: null,
+    created_at: 1,
+    ...over,
+  });
+
+  const patchOf = (task: Task, text: string) =>
+    buildQuickAddPatch(task, parseQuickAdd(text, engine));
+
+  it("returns nothing when the text changes nothing", () => {
+    expect(patchOf(baseTask(), "Plain title")).toEqual({});
+    expect(patchOf(baseTask({ title: "Rien" }), "Rien")).toEqual({});
+  });
+
+  it("attaches the label and the project of a title that already carries the tokens", () => {
+    // The reported case: the title is literally "#Work @urgent", the names
+    // exist, accepting them in the popup does not change the text.
+    const patch = patchOf(baseTask({ title: "Call #Work @urgent" }), "Call #Work @urgent");
+    expect(patch.title).toBe("Call");
+    expect(patch.project_id).toBe(work.id);
+    expect(patch.labels).toEqual([urgent.id]);
+  });
+
+  it("does not resend a label the task already has", () => {
+    const task = baseTask({ title: "Call", labels: [urgent.id] });
+    expect(patchOf(task, "Call @urgent")).toEqual({});
+  });
+
+  it("does not resend the project the task already has", () => {
+    const task = baseTask({ title: "Call", project_id: work.id });
+    expect(patchOf(task, "Call #Work")).toEqual({});
+  });
+
+  it("never clears a field the text says nothing about", () => {
+    const task = baseTask({ title: "Call", project_id: work.id, labels: [urgent.id], due: { date: "2026-12-05" } });
+    expect(patchOf(task, "Call later")).toEqual({ title: "Call later" });
+  });
+
+  it("ignores an emptied title (only tokens typed)", () => {
+    const patch = patchOf(baseTask({ title: "Call" }), "#Work @urgent");
+    expect(patch.title).toBeUndefined();
+    expect(patch.project_id).toBe(work.id);
+    expect(patch.labels).toEqual([urgent.id]);
+  });
+
+  it("carries due date and priority when they change", () => {
+    const patch = patchOf(baseTask(), "Call p1 tomorrow");
+    expect(patch.title).toBe("Call");
+    expect(patch.priority).toBe(1);
+    expect(patch.due).toEqual({ date: "2026-12-06" });
+  });
+
+  it("does not resend an identical due date or priority", () => {
+    const task = baseTask({ title: "Call", priority: 1, due: { date: "2026-12-06" } });
+    expect(patchOf(task, "Call p1 tomorrow")).toEqual({});
   });
 });

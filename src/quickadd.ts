@@ -1,4 +1,4 @@
-import type { DueDate } from "./types";
+import type { DueDate, Task } from "./types";
 import type { SyncStore } from "./sync";
 import { todayStr, addDays } from "./dates";
 import { WEEKDAY_WORDS, SIMPLE_DATE_KEYWORDS, matchDatePhrase } from "./localized-dates";
@@ -161,4 +161,42 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
     result.due.time = result.time;
   }
   return result;
+}
+
+/**
+ * PATCH payload for an inline title edit: only the fields the typed text
+ * actually changes, compared to the task itself. Comparing the raw text
+ * would be wrong — a title that already carries "@label" or "#project" is
+ * unchanged when the name is picked from the popup, yet the label/project
+ * must still be attached. A field the text says nothing about is never
+ * touched (it cannot clear a value by omission).
+ */
+export function buildQuickAddPatch(task: Task, qa: QuickAddResult): Partial<Task> {
+  const patch: Partial<Task> = {};
+
+  // An emptied title is ignored, not sent: the server refuses empty titles.
+  if (qa.title && qa.title !== task.title) patch.title = qa.title;
+
+  if (qa.due) {
+    const sameDue = task.due?.date === qa.due.date
+      && (task.due?.time ?? null) === (qa.due.time ?? null);
+    if (!sameDue) patch.due = qa.due;
+  }
+
+  if (qa.priority != null && qa.priority !== (task.priority ?? 4)) {
+    patch.priority = qa.priority;
+  }
+
+  if (qa.labels.length > 0) {
+    const current = task.labels ?? [];
+    const sameLabels = qa.labels.length === current.length
+      && qa.labels.every((id) => current.includes(id));
+    if (!sameLabels) patch.labels = qa.labels;
+  }
+
+  if (qa.projectId && qa.projectId !== (task.project_id ?? null)) {
+    patch.project_id = qa.projectId;
+  }
+
+  return patch;
 }

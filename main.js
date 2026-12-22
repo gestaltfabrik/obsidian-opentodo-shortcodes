@@ -4000,6 +4000,26 @@ function parseQuickAdd(input, engine) {
   }
   return result;
 }
+function buildQuickAddPatch(task, qa) {
+  const patch = {};
+  if (qa.title && qa.title !== task.title) patch.title = qa.title;
+  if (qa.due) {
+    const sameDue = task.due?.date === qa.due.date && (task.due?.time ?? null) === (qa.due.time ?? null);
+    if (!sameDue) patch.due = qa.due;
+  }
+  if (qa.priority != null && qa.priority !== (task.priority ?? 4)) {
+    patch.priority = qa.priority;
+  }
+  if (qa.labels.length > 0) {
+    const current = task.labels ?? [];
+    const sameLabels = qa.labels.length === current.length && qa.labels.every((id) => current.includes(id));
+    if (!sameLabels) patch.labels = qa.labels;
+  }
+  if (qa.projectId && qa.projectId !== (task.project_id ?? null)) {
+    patch.project_id = qa.projectId;
+  }
+  return patch;
+}
 
 // src/autocomplete.ts
 function tokenAtCaret(value, caret) {
@@ -5122,13 +5142,8 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
       this.inlineEditOpen = false;
       autocomplete.destroy();
       const raw = input.value.trim();
-      if (raw && raw !== task.title) {
-        const qa = parseQuickAdd(raw, this.engine);
-        const patch = { title: qa.title };
-        if (qa.due) patch.due = qa.due;
-        if (qa.priority != null) patch.priority = qa.priority;
-        if (qa.labels.length > 0) patch.labels = qa.labels;
-        if (qa.projectId) patch.project_id = qa.projectId;
+      const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
+      if (Object.keys(patch).length > 0) {
         await this.updateTaskSafe(task.id, patch);
         new import_obsidian6.Notice(t("title-saved"));
       }

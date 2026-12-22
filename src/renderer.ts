@@ -6,7 +6,7 @@ import { parseBlockOptions, type SortMode } from "./blockoptions";
 import { parseFilter, type FilterNode } from "./filter/parser";
 import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
-import { parseQuickAdd } from "./quickadd";
+import { parseQuickAdd, buildQuickAddPatch } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
 import { createTokenEntity } from "./tokencreate";
 import { t, tf } from "./i18n";
@@ -887,14 +887,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.inlineEditOpen = false;
       autocomplete.destroy();
       const raw = input.value.trim();
-      if (raw && raw !== task.title) {
-        // p1-p4, dates… are extracted; unrecognized text stays the title.
-        const qa = parseQuickAdd(raw, this.engine);
-        const patch: Partial<Task> = { title: qa.title };
-        if (qa.due) patch.due = qa.due;
-        if (qa.priority != null) patch.priority = qa.priority;
-        if (qa.labels.length > 0) patch.labels = qa.labels;
-        if (qa.projectId) patch.project_id = qa.projectId;
+      // Compare the *fields* the text resolves to, not the raw string: a
+      // title that already carries "@label"/"#project" is unchanged when
+      // the name is picked from the popup, yet the label and project must
+      // still be attached. Unrecognized text stays in the title.
+      const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
+      if (Object.keys(patch).length > 0) {
         await this.updateTaskSafe(task.id, patch);
         new Notice(t("title-saved"));
       }
