@@ -5090,11 +5090,12 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
       const checkBtn = checkWrap.createEl("button", { cls: markCls });
       checkBtn.style.setProperty("--ot-prio-color", color);
       if (task.completed_at) (0, import_obsidian7.setIcon)(checkBtn, "check");
-      checkBtn.addEventListener("click", () => {
+      checkBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
         checkBtn.setAttribute("disabled", "true");
         const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
-        toggle.catch((e) => {
-          const msg = e instanceof Error ? e.message : String(e);
+        toggle.catch((e2) => {
+          const msg = e2 instanceof Error ? e2.message : String(e2);
           noticeForError(msg, tf("update-failed")(msg));
           checkBtn.removeAttribute("disabled");
         });
@@ -5137,6 +5138,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
     };
     titleEl.addEventListener("click", (e) => {
       e.preventDefault();
+      e.stopPropagation();
       activateTask(e.ctrlKey || e.metaKey);
     });
     titleEl.addEventListener("keydown", (e) => {
@@ -5145,6 +5147,13 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
         activateTask(e.ctrlKey || e.metaKey);
       }
     });
+    if (!pending) {
+      row.addClass("ot-task--clickable");
+      row.addEventListener("click", (e) => {
+        e.preventDefault();
+        activateTask(e.ctrlKey || e.metaKey);
+      });
+    }
     if (canEdit) {
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
@@ -5206,13 +5215,6 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
         if (lname) {
           meta.createSpan({ cls: "ot-label", text: lname });
         }
-      }
-      if (!pending && (!canEdit || !inlineEdit)) {
-        meta.addClass("ot-meta--clickable");
-        meta.addEventListener("click", (e) => {
-          e.preventDefault();
-          activateTask(e.ctrlKey || e.metaKey);
-        });
       }
     }
   }

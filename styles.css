@@ -210,16 +210,22 @@ body.theme-dark {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 6px;
-  margin: 0 -6px;
+  padding: 10px 8px;
+  margin: 0 -8px;
   border-radius: 6px;
   border-bottom: 1px solid var(--background-modifier-border);
   transition: background 0.15s;
 }
 
-/* Very light highlight on hover: shows which row the pointer is on */
+/* Very light highlight on hover: shows which row the pointer is on. Less
+   than half of the theme's hover colour, so it stays a hint. */
 .ot-task:hover {
-  background: var(--background-modifier-hover);
+  background: color-mix(in srgb, var(--background-modifier-hover) 40%, transparent);
+}
+
+/* Inline editing off or read-only: the whole row opens the task */
+.ot-task--clickable {
+  cursor: pointer;
 }
 
 
@@ -359,7 +365,9 @@ body.theme-dark {
   min-width: 0;
 }
 
-.ot-title:hover {
+/* Entering the row anywhere - not just the title itself - highlights the
+   title, since the whole row reacts to the click. */
+.ot-task:not(.ot-task--pending):hover .ot-title {
   color: var(--text-accent);
 }
 
@@ -416,11 +424,6 @@ body.theme-dark {
   gap: 4px 12px;
   font-size: var(--font-ui-smaller);
   line-height: 1.4;
-}
-
-/* Inline editing off or read-only: the line is a click target like the title */
-.ot-meta--clickable {
-  cursor: pointer;
 }
 
 /* Due date */

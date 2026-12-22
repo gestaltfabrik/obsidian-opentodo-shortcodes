@@ -557,7 +557,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       const checkBtn = checkWrap.createEl("button", { cls: markCls });
       checkBtn.style.setProperty("--ot-prio-color", color);
       if (task.completed_at) setIcon(checkBtn, "check");
-      checkBtn.addEventListener("click", () => {
+      checkBtn.addEventListener("click", (e) => {
+        // Marking the task done is the checkbox's job, not the row's (the row
+        // is a click target when inline editing is off).
+        e.stopPropagation();
         checkBtn.setAttribute("disabled", "true");
         const toggle = task.completed_at
           ? this.engine.pushReopenTask(task.id)
@@ -610,8 +613,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
 
     /**
-     * What a click on the title (or the metadata line when it is a click
-     * target too) does: the inline editor, the task editor modal, or the
+     * What a click on the task does (title, or the whole row when inline
+     * editing is off): the inline editor, the task editor modal, or the
      * task page in OpenTodo, depending on the display settings.
      */
     const activateTask = (modifierClick: boolean) => {
@@ -629,6 +632,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     titleEl.addEventListener("click", (e) => {
       e.preventDefault();
+      // Acting on the title must not fire the row handler below (it would
+      // open the same thing twice).
+      e.stopPropagation();
       activateTask(e.ctrlKey || e.metaKey);
     });
     titleEl.addEventListener("keydown", (e) => {
@@ -637,6 +643,20 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         activateTask(e.ctrlKey || e.metaKey);
       }
     });
+
+    // The whole row is the click target - title, metadata, and the empty
+    // space around them - whatever the display settings: the pointer never
+    // lands on dead text. The checkbox (mark as done) and the "+" subtask
+    // button keep their own action, and the title has its own handler
+    // (keyboard, Ctrl/Cmd+click).
+    if (!pending) {
+      row.addClass("ot-task--clickable");
+      // The checkbox and the "+" button stop the propagation themselves.
+      row.addEventListener("click", (e) => {
+        e.preventDefault();
+        activateTask(e.ctrlKey || e.metaKey);
+      });
+    }
 
     // Context menu (right-click on the row)
     if (canEdit) {
@@ -716,16 +736,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         if (lname) {
           meta.createSpan({ cls: "ot-label", text: lname });
         }
-      }
-
-      // With inline editing off, or in read-only mode, the metadata line is
-      // a click target like the title (same destination).
-      if (!pending && (!canEdit || !inlineEdit)) {
-        meta.addClass("ot-meta--clickable");
-        meta.addEventListener("click", (e) => {
-          e.preventDefault();
-          activateTask(e.ctrlKey || e.metaKey);
-        });
       }
     }
   }

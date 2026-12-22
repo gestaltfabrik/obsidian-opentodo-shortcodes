@@ -73,8 +73,8 @@ Once connected, the screen shows the username and server version, then the displ
 
 | Setting | Default | Effect |
 |---|---|---|
-| **Edit tasks** | on | Inline title editing, checkbox, context menu and subtask button inside blocks. When off, blocks are read-only and clicking a title or its metadata opens the task in OpenTodo. |
-| **Inline editing** | on | Clicking a task title or its metadata edits the title in place. When off, the click opens the **Edit task** window instead (or the task page on the server when **Edit tasks** is off too). Ctrl/Cmd+click always opens the task in OpenTodo. |
+| **Edit tasks** | on | Inline title editing, checkbox, context menu and subtask button inside blocks. When off, blocks are read-only and clicking a task opens it in OpenTodo. |
+| **Inline editing** | on | Clicking a task anywhere on its row edits the title in place. When off, the click opens the **Edit task** window instead (or the task page on the server when **Edit tasks** is off too). Ctrl/Cmd+click always opens the task in OpenTodo. |
 | **Add tasks** | on | Input field at the top of blocks (the "Add a task" command stays available either way). |
 | **Task metadata** | on | Line under the title: due date, priority, project, labels, badges. |
 | **Refresh interval (seconds)** | 30 | How often the server is polled (minimum 10). |
@@ -106,7 +106,7 @@ The block displays:
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it was created offline (*Queued*). **Click a task title to edit it inline** (Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
+Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it was created offline (*Queued*). **Click a task to edit it inline** (anywhere on the row: Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
@@ -119,7 +119,7 @@ Each task shows its title, due date, priority, project and labels, plus a badge 
 - **Add a subtask**: inherits the parent's project and due date
 - **Delete** (with confirmation)
 
-Inline title editing is not in the menu: just click the title (or click it with **Inline editing** switched off to open this dialog). Labels are edited in the **Edit task** dialog.
+Inline title editing is not in the menu: just click the task (or click it with **Inline editing** switched off to open this dialog). Labels are edited in the **Edit task** dialog.
 
 ## Filter syntax
 
