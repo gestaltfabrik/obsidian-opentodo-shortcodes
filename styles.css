@@ -424,6 +424,11 @@ body.theme-dark {
   line-height: 1.4;
 }
 
+/* Inline editing off or read-only: the line is a click target like the title */
+.ot-meta--clickable {
+  cursor: pointer;
+}
+
 /* Due date */
 
 .ot-due {

@@ -34,6 +34,8 @@ export const strings: typeof frStrings = {
   "settings.connect-btn": "Conectează",
   "settings.allow-edit": "Modifică sarcinile",
   "settings.allow-edit-desc": "Editarea titlului, caseta de bifare, meniul contextual și butonul de subsarcină în blocuri. Dezactivat: clicul pe titlu deschide sarcina în OpenTodo.",
+  "settings.inline-edit": "Editare inline",
+  "settings.inline-edit-desc": "Un clic pe titlu sau pe metadate editează titlul pe loc. Dezactivat: clicul deschide fereastra de editare a sarcinii (sau pagina sarcinii pe server dacă și „Modifică sarcinile” este dezactivat). Ctrl/Cmd+clic deschide întotdeauna sarcina în OpenTodo.",
   "settings.allow-create": "Adaugă sarcini",
   "settings.allow-create-desc": "Câmp de introducere în partea de sus a blocurilor (comanda „Adaugă o sarcină” rămâne disponibilă).",
   "settings.show-meta": "Metadatele sarcinilor",

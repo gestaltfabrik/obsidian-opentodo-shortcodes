@@ -34,6 +34,8 @@ export const strings: typeof frStrings = {
   "settings.connect-btn": "Connect",
   "settings.allow-edit": "Edit tasks",
   "settings.allow-edit-desc": "Inline title editing, checkbox, context menu and subtask button in blocks. When off, clicking a title opens the task in OpenTodo.",
+  "settings.inline-edit": "Inline editing",
+  "settings.inline-edit-desc": "Clicking a task title or its metadata edits the title inline. When off, the click opens the task editor window instead (or the task page on the server if Edit tasks is off too). Ctrl/Cmd+click always opens the task in OpenTodo.",
   "settings.allow-create": "Add tasks",
   "settings.allow-create-desc": "Input field at the top of blocks (the “Add a task” command stays available).",
   "settings.show-meta": "Task metadata",

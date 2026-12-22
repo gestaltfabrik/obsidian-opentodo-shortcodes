@@ -30,6 +30,7 @@ var DEFAULT_SETTINGS = {
   apiToken: "",
   pollInterval: 30,
   allowEdit: true,
+  inlineEdit: true,
   allowCreate: true,
   showMeta: true,
   connectedUser: null,
@@ -916,6 +917,8 @@ var strings = {
   "settings.connect-btn": "Connecter",
   "settings.allow-edit": "Modifier les t\xE2ches",
   "settings.allow-edit-desc": "\xC9dition du titre, case \xE0 cocher, menu contextuel et ajout de sous-t\xE2che dans les blocs. D\xE9sactiv\xE9 : un clic sur le titre ouvre la t\xE2che dans OpenTodo.",
+  "settings.inline-edit": "Modification inline",
+  "settings.inline-edit-desc": "Un clic sur le titre ou les m\xE9tadonn\xE9es modifie le titre sur place. D\xE9sactiv\xE9 : le clic ouvre la fen\xEAtre d'\xE9dition de la t\xE2che (ou la page de la t\xE2che sur le serveur si \xAB Modifier les t\xE2ches \xBB est d\xE9sactiv\xE9 aussi). Ctrl/Cmd+clic ouvre toujours la t\xE2che dans OpenTodo.",
   "settings.allow-create": "Ajouter des t\xE2ches",
   "settings.allow-create-desc": "Champ de saisie en haut des blocs (la commande \xAB Ajouter une t\xE2che \xBB reste disponible).",
   "settings.show-meta": "M\xE9tadonn\xE9es des t\xE2ches",
@@ -1080,6 +1083,8 @@ var strings2 = {
   "settings.connect-btn": "Connect",
   "settings.allow-edit": "Edit tasks",
   "settings.allow-edit-desc": "Inline title editing, checkbox, context menu and subtask button in blocks. When off, clicking a title opens the task in OpenTodo.",
+  "settings.inline-edit": "Inline editing",
+  "settings.inline-edit-desc": "Clicking a task title or its metadata edits the title inline. When off, the click opens the task editor window instead (or the task page on the server if Edit tasks is off too). Ctrl/Cmd+click always opens the task in OpenTodo.",
   "settings.allow-create": "Add tasks",
   "settings.allow-create-desc": "Input field at the top of blocks (the \u201CAdd a task\u201D command stays available).",
   "settings.show-meta": "Task metadata",
@@ -1243,6 +1248,8 @@ var strings3 = {
   "settings.connect-btn": "Verbinden",
   "settings.allow-edit": "Aufgaben bearbeiten",
   "settings.allow-edit-desc": "Titel bearbeiten, Kontrollk\xE4stchen, Kontextmen\xFC und Unteraufgaben-Schaltfl\xE4che in Bl\xF6cken. Deaktiviert: Ein Klick auf den Titel \xF6ffnet die Aufgabe in OpenTodo.",
+  "settings.inline-edit": "Inline bearbeiten",
+  "settings.inline-edit-desc": "Ein Klick auf Titel oder Metadaten bearbeitet den Titel direkt. Deaktiviert: Der Klick \xF6ffnet das Aufgaben-Bearbeitungsfenster (oder die Aufgabenseite auf dem Server, wenn \u201EAufgaben bearbeiten\u201C ebenfalls aus ist). Strg/Cmd+Klick \xF6ffnet die Aufgabe immer in OpenTodo.",
   "settings.allow-create": "Aufgaben hinzuf\xFCgen",
   "settings.allow-create-desc": "Eingabefeld oben in den Bl\xF6cken (der Befehl \u201EAufgabe hinzuf\xFCgen\u201C bleibt verf\xFCgbar).",
   "settings.show-meta": "Aufgaben-Metadaten",
@@ -1406,6 +1413,8 @@ var strings4 = {
   "settings.connect-btn": "Conectar",
   "settings.allow-edit": "Editar tareas",
   "settings.allow-edit-desc": "Edici\xF3n del t\xEDtulo, casilla, men\xFA contextual y bot\xF3n de subtarea en los bloques. Desactivado: hacer clic en el t\xEDtulo abre la tarea en OpenTodo.",
+  "settings.inline-edit": "Edici\xF3n en l\xEDnea",
+  "settings.inline-edit-desc": "Hacer clic en el t\xEDtulo o en los metadatos edita el t\xEDtulo en el sitio. Desactivado: el clic abre la ventana de edici\xF3n de la tarea (o la p\xE1gina de la tarea en el servidor si \xABEditar tareas\xBB tambi\xE9n est\xE1 desactivado). Ctrl/Cmd+clic abre siempre la tarea en OpenTodo.",
   "settings.allow-create": "A\xF1adir tareas",
   "settings.allow-create-desc": "Campo de entrada en la parte superior de los bloques (el comando \xABA\xF1adir una tarea\xBB sigue disponible).",
   "settings.show-meta": "Metadatos de las tareas",
@@ -1569,6 +1578,8 @@ var strings5 = {
   "settings.connect-btn": "Connetti",
   "settings.allow-edit": "Modifica attivit\xE0",
   "settings.allow-edit-desc": "Modifica del titolo, casella, menu contestuale e pulsante sottoattivit\xE0 nei blocchi. Disattivato: un clic sul titolo apre l'attivit\xE0 in OpenTodo.",
+  "settings.inline-edit": "Modifica in linea",
+  "settings.inline-edit-desc": "Un clic sul titolo o sui metadati modifica il titolo sul posto. Disattivato: il clic apre la finestra di modifica dell'attivit\xE0 (o la pagina dell'attivit\xE0 sul server se anche \xABModifica attivit\xE0\xBB \xE8 disattivato). Ctrl/Cmd+clic apre sempre l'attivit\xE0 in OpenTodo.",
   "settings.allow-create": "Aggiungi attivit\xE0",
   "settings.allow-create-desc": "Campo di inserimento in cima ai blocchi (il comando \xABAggiungi un'attivit\xE0\xBB resta disponibile).",
   "settings.show-meta": "Metadati delle attivit\xE0",
@@ -1732,6 +1743,8 @@ var strings6 = {
   "settings.connect-btn": "Verbinden",
   "settings.allow-edit": "Taken bewerken",
   "settings.allow-edit-desc": "Titel bewerken, selectievakje, contextmenu en subtaakknop in blokken. Uit: klikken op de titel opent de taak in OpenTodo.",
+  "settings.inline-edit": "Inline bewerken",
+  "settings.inline-edit-desc": "Een klik op de titel of de metadata bewerkt de titel ter plekke. Uit: de klik opent het venster voor het bewerken van de taak (of de taakpagina op de server als 'Taken bewerken' ook uit staat). Ctrl/Cmd+klik opent de taak altijd in OpenTodo.",
   "settings.allow-create": "Taken toevoegen",
   "settings.allow-create-desc": "Invoerveld boven aan de blokken (het commando 'Taak toevoegen' blijft beschikbaar).",
   "settings.show-meta": "Taakmetagegevens",
@@ -1895,6 +1908,8 @@ var strings7 = {
   "settings.connect-btn": "Po\u0142\u0105cz",
   "settings.allow-edit": "Edytuj zadania",
   "settings.allow-edit-desc": "Edycja tytu\u0142u, pole wyboru, menu kontekstowe i przycisk podzadania w blokach. Wy\u0142\u0105czone: klikni\u0119cie tytu\u0142u otwiera zadanie w OpenTodo.",
+  "settings.inline-edit": "Edycja w miejscu",
+  "settings.inline-edit-desc": "Klikni\u0119cie tytu\u0142u lub metadanych edytuje tytu\u0142 na miejscu. Wy\u0142\u0105czone: klikni\u0119cie otwiera okno edycji zadania (lub stron\u0119 zadania na serwerze, je\u015Bli \u201EEdytuj zadania\u201D te\u017C jest wy\u0142\u0105czone). Ctrl/Cmd+klik zawsze otwiera zadanie w OpenTodo.",
   "settings.allow-create": "Dodawaj zadania",
   "settings.allow-create-desc": "Pole wpisywania na g\xF3rze blok\xF3w (polecenie \u201EDodaj zadanie\u201D pozostaje dost\u0119pne).",
   "settings.show-meta": "Metadane zada\u0144",
@@ -2058,6 +2073,8 @@ var strings8 = {
   "settings.connect-btn": "Conectar",
   "settings.allow-edit": "Editar tarefas",
   "settings.allow-edit-desc": "Edi\xE7\xE3o do t\xEDtulo, caixa de sele\xE7\xE3o, menu de contexto e bot\xE3o de subtarefa nos blocos. Desativado: clicar no t\xEDtulo abre a tarefa no OpenTodo.",
+  "settings.inline-edit": "Edi\xE7\xE3o em linha",
+  "settings.inline-edit-desc": "Clicar no t\xEDtulo ou nos metadados edita o t\xEDtulo no local. Desativado: o clique abre a janela de edi\xE7\xE3o da tarefa (ou a p\xE1gina da tarefa no servidor se \xABEditar tarefas\xBB tamb\xE9m estiver desativado). Ctrl/Cmd+clique abre sempre a tarefa no OpenTodo.",
   "settings.allow-create": "Adicionar tarefas",
   "settings.allow-create-desc": "Campo de entrada no topo dos blocos (o comando \xABAdicionar uma tarefa\xBB continua dispon\xEDvel).",
   "settings.show-meta": "Metadados das tarefas",
@@ -2221,6 +2238,8 @@ var strings9 = {
   "settings.connect-btn": "Ba\u011Flan",
   "settings.allow-edit": "G\xF6revleri d\xFCzenle",
   "settings.allow-edit-desc": "Bloklarda ba\u015Fl\u0131k d\xFCzenleme, onay kutusu, ba\u011Flam men\xFCs\xFC ve alt g\xF6rev d\xFC\u011Fmesi. Kapal\u0131yken ba\u015Fl\u0131\u011Fa t\u0131klamak g\xF6revi OpenTodo'da a\xE7ar.",
+  "settings.inline-edit": "Sat\u0131r i\xE7i d\xFCzenleme",
+  "settings.inline-edit-desc": "Ba\u015Fl\u0131\u011Fa veya \xFCst verilere t\u0131klamak ba\u015Fl\u0131\u011F\u0131 yerinde d\xFCzenler. Kapal\u0131yken: t\u0131klama g\xF6rev d\xFCzenleme penceresini a\xE7ar (\u201EG\xF6revleri d\xFCzenle\u201D de kapal\u0131ysa sunucudaki g\xF6rev sayfas\u0131n\u0131). Ctrl/Cmd+t\u0131klama g\xF6revi her zaman OpenTodo'da a\xE7ar.",
   "settings.allow-create": "G\xF6rev ekle",
   "settings.allow-create-desc": "Bloklar\u0131n \xFCst\xFCndeki giri\u015F alan\u0131 (\xABG\xF6rev ekle\xBB komutu kullan\u0131labilir kal\u0131r).",
   "settings.show-meta": "G\xF6rev \xFCst verileri",
@@ -2384,6 +2403,8 @@ var strings10 = {
   "settings.connect-btn": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
   "settings.allow-edit": "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u0437\u0430\u0434\u0430\u0447",
   "settings.allow-edit-desc": "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044F, \u0444\u043B\u0430\u0436\u043E\u043A, \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u043D\u043E\u0435 \u043C\u0435\u043D\u044E \u0438 \u043A\u043D\u043E\u043F\u043A\u0430 \u043F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0438 \u0432 \u0431\u043B\u043E\u043A\u0430\u0445. \u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u043A\u043B\u0438\u043A \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 OpenTodo.",
+  "settings.inline-edit": "\u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u043E\u0435 \u0440\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435",
+  "settings.inline-edit-desc": "\u041A\u043B\u0438\u043A \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E \u0438\u043B\u0438 \u043C\u0435\u0442\u0430\u0434\u0430\u043D\u043D\u044B\u043C \u0440\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u0443\u0435\u0442 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043D\u0430 \u043C\u0435\u0441\u0442\u0435. \u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E: \u043A\u043B\u0438\u043A \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u043E\u043A\u043D\u043E \u0440\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u044F \u0437\u0430\u0434\u0430\u0447\u0438 (\u0438\u043B\u0438 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 \u0437\u0430\u0434\u0430\u0447\u0438 \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0435, \u0435\u0441\u043B\u0438 \xAB\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438\xBB \u0442\u043E\u0436\u0435 \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E). Ctrl/Cmd+\u043A\u043B\u0438\u043A \u0432\u0441\u0435\u0433\u0434\u0430 \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u0435\u0442 \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 OpenTodo.",
   "settings.allow-create": "\u0414\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0437\u0430\u0434\u0430\u0447",
   "settings.allow-create-desc": "\u041F\u043E\u043B\u0435 \u0432\u0432\u043E\u0434\u0430 \u0432\u0432\u0435\u0440\u0445\u0443 \u0431\u043B\u043E\u043A\u043E\u0432 (\u043A\u043E\u043C\u0430\u043D\u0434\u0430 \xAB\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\xBB \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E\u0439).",
   "settings.show-meta": "\u041C\u0435\u0442\u0430\u0434\u0430\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447",
@@ -2556,6 +2577,8 @@ var strings11 = {
   "settings.connect-btn": "Conecteaz\u0103",
   "settings.allow-edit": "Modific\u0103 sarcinile",
   "settings.allow-edit-desc": "Editarea titlului, caseta de bifare, meniul contextual \u0219i butonul de subsarcin\u0103 \xEEn blocuri. Dezactivat: clicul pe titlu deschide sarcina \xEEn OpenTodo.",
+  "settings.inline-edit": "Editare inline",
+  "settings.inline-edit-desc": "Un clic pe titlu sau pe metadate editeaz\u0103 titlul pe loc. Dezactivat: clicul deschide fereastra de editare a sarcinii (sau pagina sarcinii pe server dac\u0103 \u0219i \u201EModific\u0103 sarcinile\u201D este dezactivat). Ctrl/Cmd+clic deschide \xEEntotdeauna sarcina \xEEn OpenTodo.",
   "settings.allow-create": "Adaug\u0103 sarcini",
   "settings.allow-create-desc": "C\xE2mp de introducere \xEEn partea de sus a blocurilor (comanda \u201EAdaug\u0103 o sarcin\u0103\u201D r\u0103m\xE2ne disponibil\u0103).",
   "settings.show-meta": "Metadatele sarcinilor",
@@ -2725,6 +2748,8 @@ var strings12 = {
   "settings.connect-btn": "\u63A5\u7D9A\u3059\u308B",
   "settings.allow-edit": "\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6",
   "settings.allow-edit-desc": "\u30D6\u30ED\u30C3\u30AF\u5185\u306E\u30BF\u30A4\u30C8\u30EB\u7DE8\u96C6\u3001\u30C1\u30A7\u30C3\u30AF\u30DC\u30C3\u30AF\u30B9\u3001\u30B3\u30F3\u30C6\u30AD\u30B9\u30C8\u30E1\u30CB\u30E5\u30FC\u3001\u30B5\u30D6\u30BF\u30B9\u30AF\u30DC\u30BF\u30F3\u3002\u30AA\u30D5\u306E\u5834\u5408\u3001\u30BF\u30A4\u30C8\u30EB\u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068 OpenTodo \u3067\u30BF\u30B9\u30AF\u3092\u958B\u304D\u307E\u3059\u3002",
+  "settings.inline-edit": "\u30A4\u30F3\u30E9\u30A4\u30F3\u7DE8\u96C6",
+  "settings.inline-edit-desc": "\u30BF\u30A4\u30C8\u30EB\u307E\u305F\u306F\u30E1\u30BF\u30C7\u30FC\u30BF\u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u3001\u305D\u306E\u5834\u3067\u30BF\u30A4\u30C8\u30EB\u3092\u7DE8\u96C6\u3057\u307E\u3059\u3002\u30AA\u30D5\u306E\u5834\u5408\uFF1A\u30AF\u30EA\u30C3\u30AF\u3067\u30BF\u30B9\u30AF\u7DE8\u96C6\u30A6\u30A3\u30F3\u30C9\u30A6\u304C\u958B\u304D\u307E\u3059\uFF08\u300C\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6\u300D\u3082\u30AA\u30D5\u306A\u3089\u30B5\u30FC\u30D0\u30FC\u4E0A\u306E\u30BF\u30B9\u30AF\u30DA\u30FC\u30B8\uFF09\u3002Ctrl/Cmd+\u30AF\u30EA\u30C3\u30AF\u306F\u5E38\u306B OpenTodo \u3067\u958B\u304D\u307E\u3059\u3002",
   "settings.allow-create": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
   "settings.allow-create-desc": "\u30D6\u30ED\u30C3\u30AF\u4E0A\u90E8\u306E\u5165\u529B\u6B04\uFF08\u300C\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u300D\u30B3\u30DE\u30F3\u30C9\u306F\u5F15\u304D\u7D9A\u304D\u5229\u7528\u3067\u304D\u307E\u3059\uFF09\u3002",
   "settings.show-meta": "\u30BF\u30B9\u30AF\u306E\u30E1\u30BF\u30C7\u30FC\u30BF",
@@ -2888,6 +2913,8 @@ var strings13 = {
   "settings.connect-btn": "\u9023\u7DDA",
   "settings.allow-edit": "\u7DE8\u8F2F\u4EFB\u52D9",
   "settings.allow-edit-desc": "\u5728\u5340\u584A\u4E2D\u7DE8\u8F2F\u6A19\u984C\u3001\u6838\u53D6\u65B9\u584A\u3001\u53F3\u9375\u9078\u55AE\u8207\u5B50\u4EFB\u52D9\u6309\u9215\u3002\u95DC\u9589\u6642\uFF0C\u9EDE\u64CA\u6A19\u984C\u6703\u5728 OpenTodo \u4E2D\u958B\u555F\u8A72\u4EFB\u52D9\u3002",
+  "settings.inline-edit": "\u5C31\u5730\u7DE8\u8F2F",
+  "settings.inline-edit-desc": "\u9EDE\u64CA\u6A19\u984C\u6216\u4E2D\u7E7C\u8CC7\u6599\u6703\u5C31\u5730\u7DE8\u8F2F\u6A19\u984C\u3002\u95DC\u9589\u6642\uFF0C\u9EDE\u64CA\u6703\u958B\u555F\u4EFB\u52D9\u7DE8\u8F2F\u8996\u7A97\uFF08\u82E5\u300C\u7DE8\u8F2F\u4EFB\u52D9\u300D\u4E5F\u95DC\u9589\uFF0C\u5247\u958B\u555F\u4F3A\u670D\u5668\u4E0A\u7684\u4EFB\u52D9\u9801\u9762\uFF09\u3002Ctrl/Cmd+\u9EDE\u64CA\u4E00\u5F8B\u5728 OpenTodo \u4E2D\u958B\u555F\u4EFB\u52D9\u3002",
   "settings.allow-create": "\u65B0\u589E\u4EFB\u52D9",
   "settings.allow-create-desc": "\u5340\u584A\u4E0A\u65B9\u7684\u8F38\u5165\u6B04\u4F4D\uFF08\u300C\u65B0\u589E\u4EFB\u52D9\u300D\u6307\u4EE4\u4ECD\u53EF\u4F7F\u7528\uFF09\u3002",
   "settings.show-meta": "\u4EFB\u52D9\u4E2D\u7E7C\u8CC7\u6599",
@@ -5055,6 +5082,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
     const prio = task.priority ?? 4;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
     const pending = task.pending === true;
+    const inlineEdit = this.display().inlineEdit;
     const canEdit = this.display().allowEdit && !pending;
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
     const markCls = "ot-check" + (task.completed_at ? " ot-check--done" : "");
@@ -5083,7 +5111,7 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
       titleEl.setAttribute("role", "button");
       titleEl.setAttribute("tabindex", "0");
     }
-    if (!canEdit && !pending) titleEl.addClass("ot-title--open");
+    if (!pending && (!canEdit || !inlineEdit)) titleEl.addClass("ot-title--open");
     if (pending) {
       const badge = titleRow.createSpan({ cls: "ot-pending-badge", text: t("badge.pending") });
       badge.setAttribute("title", t("badge.pending"));
@@ -5115,25 +5143,23 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
         "noopener"
       );
     };
-    titleEl.addEventListener("click", (e) => {
-      if (pending) {
-        e.preventDefault();
-        return;
-      }
-      if (!canEdit || e.ctrlKey || e.metaKey) {
-        e.preventDefault();
+    const activateTask = (modifierClick) => {
+      if (pending) return;
+      if (!canEdit || modifierClick) {
         openTaskInApp();
         return;
       }
+      if (inlineEdit) this.editTaskTitle(task);
+      else new TaskEditorModal(this.app, this.engine, task).open();
+    };
+    titleEl.addEventListener("click", (e) => {
       e.preventDefault();
-      this.editTaskTitle(task);
+      activateTask(e.ctrlKey || e.metaKey);
     });
     titleEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        if (pending) return;
-        if (canEdit) this.editTaskTitle(task);
-        else openTaskInApp();
+        activateTask(e.ctrlKey || e.metaKey);
       }
     });
     if (canEdit) {
@@ -5197,6 +5223,13 @@ var ShortcodeRenderer = class extends import_obsidian7.MarkdownRenderChild {
         if (lname) {
           meta.createSpan({ cls: "ot-label", text: lname });
         }
+      }
+      if (!pending && (!canEdit || !inlineEdit)) {
+        meta.addClass("ot-meta--clickable");
+        meta.addEventListener("click", (e) => {
+          e.preventDefault();
+          activateTask(e.ctrlKey || e.metaKey);
+        });
       }
     }
   }
@@ -6005,6 +6038,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian10.Plugin {
         this.app,
         () => ({
           allowEdit: this.settings.allowEdit,
+          inlineEdit: this.settings.inlineEdit,
           allowCreate: this.settings.allowCreate,
           showMeta: this.settings.showMeta
         })
@@ -6328,6 +6362,11 @@ var OpenTodoSettingsTab = class extends import_obsidian10.PluginSettingTab {
             control: { type: "toggle", key: "allowEdit", defaultValue: true }
           },
           {
+            name: t("settings.inline-edit"),
+            desc: t("settings.inline-edit-desc"),
+            control: { type: "toggle", key: "inlineEdit", defaultValue: true }
+          },
+          {
             name: t("settings.allow-create"),
             desc: t("settings.allow-create-desc"),
             control: { type: "toggle", key: "allowCreate", defaultValue: true }
@@ -6399,7 +6438,7 @@ var OpenTodoSettingsTab = class extends import_obsidian10.PluginSettingTab {
       this.plugin.sync.setPollInterval(seconds * 1e3);
     } else {
       this.plugin.settings[key] = value;
-      if (key === "allowEdit" || key === "allowCreate" || key === "showMeta") {
+      if (key === "allowEdit" || key === "inlineEdit" || key === "allowCreate" || key === "showMeta") {
         this.plugin.sync.refreshViews();
       }
     }

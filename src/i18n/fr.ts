@@ -32,6 +32,8 @@ export const strings = {
   "settings.connect-btn": "Connecter",
   "settings.allow-edit": "Modifier les tâches",
   "settings.allow-edit-desc": "Édition du titre, case à cocher, menu contextuel et ajout de sous-tâche dans les blocs. Désactivé : un clic sur le titre ouvre la tâche dans OpenTodo.",
+  "settings.inline-edit": "Modification inline",
+  "settings.inline-edit-desc": "Un clic sur le titre ou les métadonnées modifie le titre sur place. Désactivé : le clic ouvre la fenêtre d'édition de la tâche (ou la page de la tâche sur le serveur si « Modifier les tâches » est désactivé aussi). Ctrl/Cmd+clic ouvre toujours la tâche dans OpenTodo.",
   "settings.allow-create": "Ajouter des tâches",
   "settings.allow-create-desc": "Champ de saisie en haut des blocs (la commande « Ajouter une tâche » reste disponible).",
   "settings.show-meta": "Métadonnées des tâches",

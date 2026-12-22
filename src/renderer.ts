@@ -65,6 +65,9 @@ function formatDueLabel(dateStr: string): string {
 /** Global display settings, read at render time (see plugin settings). */
 export interface DisplayOptions {
   allowEdit: boolean;
+  /** Clicking a title (or the metadata line) edits inline; off means the
+   *  task editor modal (or the OpenTodo page when allowEdit is off too). */
+  inlineEdit: boolean;
   allowCreate: boolean;
   showMeta: boolean;
 }
@@ -544,6 +547,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // A queued creation has no server id yet: no editing, completion, subtask
     // or OpenTodo link until the outbox has sent it.
     const pending = task.pending === true;
+    const inlineEdit = this.display().inlineEdit;
     const canEdit = this.display().allowEdit && !pending;
 
     // Checkbox (round, colored by priority) — a static marker in read-only mode
@@ -582,9 +586,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       titleEl.setAttribute("role", "button");
       titleEl.setAttribute("tabindex", "0");
     }
-    // Read-only mode: the title itself is the link to OpenTodo (there is no
-    // inline edit left to preserve on click). A pending task has no link yet.
-    if (!canEdit && !pending) titleEl.addClass("ot-title--open");
+    // Read-only mode, or inline editing off: clicking the title no longer
+    // puts a field in place, so it gets the pointer cursor. A pending task
+    // has no click target yet.
+    if (!pending && (!canEdit || !inlineEdit)) titleEl.addClass("ot-title--open");
 
     // Queued creation: say it is waiting, whatever the display settings.
     if (pending) {
@@ -623,27 +628,32 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       );
     };
 
-    titleEl.addEventListener("click", (e) => {
-      if (pending) {
-        // Nothing to edit, and no server task to open yet.
-        e.preventDefault();
-        return;
-      }
-      if (!canEdit || e.ctrlKey || e.metaKey) {
-        // Ctrl/Cmd+click, or read-only mode: open in OpenTodo
-        e.preventDefault();
+    /**
+     * What a click on the title (or the metadata line when it is a click
+     * target too) does: the inline editor, the task editor modal, or the
+     * task page in OpenTodo, depending on the display settings.
+     */
+    const activateTask = (modifierClick: boolean) => {
+      // Nothing to edit, and no server task to open yet.
+      if (pending) return;
+      // Ctrl/Cmd+click always opens the task in OpenTodo; read-only mode
+      // has nothing else to offer.
+      if (!canEdit || modifierClick) {
         openTaskInApp();
         return;
       }
+      if (inlineEdit) this.editTaskTitle(task);
+      else new TaskEditorModal(this.app, this.engine, task).open();
+    };
+
+    titleEl.addEventListener("click", (e) => {
       e.preventDefault();
-      this.editTaskTitle(task);
+      activateTask(e.ctrlKey || e.metaKey);
     });
     titleEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        if (pending) return;
-        if (canEdit) this.editTaskTitle(task);
-        else openTaskInApp();
+        activateTask(e.ctrlKey || e.metaKey);
       }
     });
 
@@ -725,6 +735,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         if (lname) {
           meta.createSpan({ cls: "ot-label", text: lname });
         }
+      }
+
+      // With inline editing off, or in read-only mode, the metadata line is
+      // a click target like the title (same destination).
+      if (!pending && (!canEdit || !inlineEdit)) {
+        meta.addClass("ot-meta--clickable");
+        meta.addEventListener("click", (e) => {
+          e.preventDefault();
+          activateTask(e.ctrlKey || e.metaKey);
+        });
       }
     }
   }

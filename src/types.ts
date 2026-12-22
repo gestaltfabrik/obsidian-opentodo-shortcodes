@@ -116,6 +116,11 @@ export interface PluginSettings {
    *  subtask button). Off = read-only blocks; clicking a title opens the
    *  task in OpenTodo instead. */
   allowEdit: boolean;
+  /** Clicking a task title (or its metadata line) edits the title inline.
+   *  Off = the click opens the task editor modal instead, or the task page
+   *  in OpenTodo when allowEdit is off too. Ctrl/Cmd+click always opens
+   *  the task in OpenTodo. */
+  inlineEdit: boolean;
   /** Quick-add input at the top of the blocks. */
   allowCreate: boolean;
   /** Metadata line under the title (due, priority, project, labels, badges). */
@@ -153,6 +158,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   apiToken: "",
   pollInterval: 30,
   allowEdit: true,
+  inlineEdit: true,
   allowCreate: true,
   showMeta: true,
   connectedUser: null,

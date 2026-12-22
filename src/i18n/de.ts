@@ -34,6 +34,8 @@ export const strings: typeof frStrings = {
   "settings.connect-btn": "Verbinden",
   "settings.allow-edit": "Aufgaben bearbeiten",
   "settings.allow-edit-desc": "Titel bearbeiten, Kontrollkästchen, Kontextmenü und Unteraufgaben-Schaltfläche in Blöcken. Deaktiviert: Ein Klick auf den Titel öffnet die Aufgabe in OpenTodo.",
+  "settings.inline-edit": "Inline bearbeiten",
+  "settings.inline-edit-desc": "Ein Klick auf Titel oder Metadaten bearbeitet den Titel direkt. Deaktiviert: Der Klick öffnet das Aufgaben-Bearbeitungsfenster (oder die Aufgabenseite auf dem Server, wenn „Aufgaben bearbeiten“ ebenfalls aus ist). Strg/Cmd+Klick öffnet die Aufgabe immer in OpenTodo.",
   "settings.allow-create": "Aufgaben hinzufügen",
   "settings.allow-create-desc": "Eingabefeld oben in den Blöcken (der Befehl „Aufgabe hinzufügen“ bleibt verfügbar).",
   "settings.show-meta": "Aufgaben-Metadaten",

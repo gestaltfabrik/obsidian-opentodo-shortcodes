@@ -44,6 +44,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         this.app,
         () => ({
           allowEdit: this.settings.allowEdit,
+          inlineEdit: this.settings.inlineEdit,
           allowCreate: this.settings.allowCreate,
           showMeta: this.settings.showMeta,
         }),
@@ -443,6 +444,11 @@ class OpenTodoSettingsTab extends PluginSettingTab {
             control: { type: "toggle", key: "allowEdit", defaultValue: true },
           },
           {
+            name: t("settings.inline-edit"),
+            desc: t("settings.inline-edit-desc"),
+            control: { type: "toggle", key: "inlineEdit", defaultValue: true },
+          },
+          {
             name: t("settings.allow-create"),
             desc: t("settings.allow-create-desc"),
             control: { type: "toggle", key: "allowCreate", defaultValue: true },
@@ -521,7 +527,12 @@ class OpenTodoSettingsTab extends PluginSettingTab {
       this.plugin.sync.setPollInterval(seconds * 1000);
     } else {
       (this.plugin.settings as unknown as Record<string, unknown>)[key] = value;
-      if (key === "allowEdit" || key === "allowCreate" || key === "showMeta") {
+      if (
+        key === "allowEdit"
+        || key === "inlineEdit"
+        || key === "allowCreate"
+        || key === "showMeta"
+      ) {
         // Redraw the open blocks so the change is visible right away.
         this.plugin.sync.refreshViews();
       }

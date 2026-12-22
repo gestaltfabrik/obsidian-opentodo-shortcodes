@@ -34,6 +34,8 @@ export const strings: typeof frStrings = {
   "settings.connect-btn": "Połącz",
   "settings.allow-edit": "Edytuj zadania",
   "settings.allow-edit-desc": "Edycja tytułu, pole wyboru, menu kontekstowe i przycisk podzadania w blokach. Wyłączone: kliknięcie tytułu otwiera zadanie w OpenTodo.",
+  "settings.inline-edit": "Edycja w miejscu",
+  "settings.inline-edit-desc": "Kliknięcie tytułu lub metadanych edytuje tytuł na miejscu. Wyłączone: kliknięcie otwiera okno edycji zadania (lub stronę zadania na serwerze, jeśli „Edytuj zadania” też jest wyłączone). Ctrl/Cmd+klik zawsze otwiera zadanie w OpenTodo.",
   "settings.allow-create": "Dodawaj zadania",
   "settings.allow-create-desc": "Pole wpisywania na górze bloków (polecenie „Dodaj zadanie” pozostaje dostępne).",
   "settings.show-meta": "Metadane zadań",

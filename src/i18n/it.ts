@@ -34,6 +34,8 @@ export const strings: typeof frStrings = {
   "settings.connect-btn": "Connetti",
   "settings.allow-edit": "Modifica attività",
   "settings.allow-edit-desc": "Modifica del titolo, casella, menu contestuale e pulsante sottoattività nei blocchi. Disattivato: un clic sul titolo apre l'attività in OpenTodo.",
+  "settings.inline-edit": "Modifica in linea",
+  "settings.inline-edit-desc": "Un clic sul titolo o sui metadati modifica il titolo sul posto. Disattivato: il clic apre la finestra di modifica dell'attività (o la pagina dell'attività sul server se anche «Modifica attività» è disattivato). Ctrl/Cmd+clic apre sempre l'attività in OpenTodo.",
   "settings.allow-create": "Aggiungi attività",
   "settings.allow-create-desc": "Campo di inserimento in cima ai blocchi (il comando «Aggiungi un'attività» resta disponibile).",
   "settings.show-meta": "Metadati delle attività",

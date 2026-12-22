@@ -34,6 +34,8 @@ export const strings: typeof frStrings = {
   "settings.connect-btn": "接続する",
   "settings.allow-edit": "タスクを編集",
   "settings.allow-edit-desc": "ブロック内のタイトル編集、チェックボックス、コンテキストメニュー、サブタスクボタン。オフの場合、タイトルをクリックすると OpenTodo でタスクを開きます。",
+  "settings.inline-edit": "インライン編集",
+  "settings.inline-edit-desc": "タイトルまたはメタデータをクリックすると、その場でタイトルを編集します。オフの場合：クリックでタスク編集ウィンドウが開きます（「タスクを編集」もオフならサーバー上のタスクページ）。Ctrl/Cmd+クリックは常に OpenTodo で開きます。",
   "settings.allow-create": "タスクを追加",
   "settings.allow-create-desc": "ブロック上部の入力欄（「タスクを追加」コマンドは引き続き利用できます）。",
   "settings.show-meta": "タスクのメタデータ",
