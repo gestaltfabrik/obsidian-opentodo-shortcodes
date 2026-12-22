@@ -1088,15 +1088,18 @@ body.theme-dark {
 }
 
 /* Native date field driving the calendar: kept laid out (showPicker needs
-   a rendered element) but invisible. */
-.opentodo-editor-date-input {
+   a rendered element) but invisible and out of flow. Scoped under
+   .opentodo-editor so it beats Obsidian's own input rules. */
+.opentodo-editor .opentodo-editor-date-input {
   position: absolute;
   width: 1px;
+  min-width: 0;
   height: 1px;
   opacity: 0;
   pointer-events: none;
   border: 0;
   padding: 0;
+  margin: 0;
 }
 
 /* Project select: own chevron (Obsidian strips the native arrow and this

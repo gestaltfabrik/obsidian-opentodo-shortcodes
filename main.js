@@ -4412,7 +4412,7 @@ var TaskEditorModal = class extends import_obsidian6.Modal {
     });
     dueInput.placeholder = t("editor.due-placeholder");
     dueInput.value = dueToText(this.task.due);
-    const datePicker = dueRow.createEl("input", {
+    const datePicker = dueBox.createEl("input", {
       type: "date",
       cls: "opentodo-editor-date-input",
       attr: { tabindex: "-1", "aria-hidden": "true" }

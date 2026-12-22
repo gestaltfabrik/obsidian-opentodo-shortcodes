@@ -124,7 +124,10 @@ export class TaskEditorModal extends Modal {
     dueInput.value = dueToText(this.task.due);
     // Native date field, visually hidden: its picker is the calendar, and
     // the current date is highlighted because we set its value first.
-    const datePicker = dueRow.createEl("input", {
+    // Appended to the field box, not to the flex row: as a flex child it
+    // took room even when hidden (the box then had a wide empty gap before
+    // the calendar button).
+    const datePicker = dueBox.createEl("input", {
       type: "date",
       cls: "opentodo-editor-date-input",
       attr: { tabindex: "-1", "aria-hidden": "true" },
