@@ -168,7 +168,7 @@ Filters use OpenTodo's query syntax. They are evaluated client-side on all synce
 | `completed` | `completed` | Completed tasks |
 | `open` | `open` | Open (not completed) tasks |
 | `search:text` | `search:invoice` | Search in title and notes |
-| `notes:text` | `notes:reminder` | Search in notes only (the task description) |
+| `notes:text` | `notes:reminder` | Search in the task description only (not in OpenTodo's standalone notes) |
 | `section:name` | `section:In Progress` | Tasks in a section |
 | `energy:level` | `energy:deep` | Energy level (`deep`, `medium`, `low`) |
 | `assignee:…` | `assignee:none` | Assigned to someone (`any`), nobody (`none`), or a given account id (wildcards allowed) |
