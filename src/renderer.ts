@@ -8,7 +8,7 @@ import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
 import { parseQuickAdd, buildQuickAddPatch } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
-import { createTokenEntity } from "./tokencreate";
+import { autocompleteCreate } from "./tokencreate";
 import { t, tf } from "./i18n";
 import { todayStr, addDays } from "./dates";
 import { TaskEditorModal } from "./taskeditor";
@@ -97,6 +97,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   /** The live "add a task" field of the current render, if any. */
   private newTaskInput: HTMLInputElement | null = null;
   /**
+   * True while a "+ Create" POST from that field is in flight. Kept here, not
+   * in the autocomplete: the POST notifies the store, the block is redrawn
+   * and the field replaced, and the rebuilt autocomplete must still know the
+   * token in the box is not resolved yet.
+   */
+  private newTaskBusy = { creating: false };
+  /**
    * True while an inline title editor is open. Rendering then would destroy
    * the field (blurring it, which saves the half-typed text), so renders
    * are postponed until the editor closes.
@@ -163,12 +170,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     this.unsubscribe?.();
     for (const fn of this.onunloadCleanup) fn();
     this.onunloadCleanup = [];
+    // The editor is gone with the DOM. A flag left set would postpone every
+    // render of a block loaded again on the same instance.
+    this.inlineEditOpen = false;
   }
 
   private render() {
     // An inline title editor owns part of this DOM: redrawing now would
-    // replace the field and save what is typed so far. The editor renders
-    // when it closes.
+    // replace the field and save what is typed so far. Nothing is lost: both
+    // ways out of the editor (save and cancel, editTaskTitle) end with a
+    // render(), which redraws what was postponed here.
     if (this.inlineEditOpen) return;
     const el = this.containerEl;
     const hadFocus = this.newTaskInput !== null
@@ -862,7 +873,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     this.inlineEditOpen = true;
 
     const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+      onCreate: autocompleteCreate(this.engine),
     });
     this.onunloadCleanup.push(() => autocomplete.destroy());
 
@@ -939,7 +950,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
 
     const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+      onCreate: autocompleteCreate(this.engine),
     });
     const close = () => {
       autocomplete.destroy();
@@ -1009,7 +1020,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     });
 
     const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+      onCreate: autocompleteCreate(this.engine),
+      busyState: this.newTaskBusy,
       onComplete: (value) => {
         // Creating a project/label notifies the store, so the field has
         // probably been rebuilt while the POST was in flight: push the

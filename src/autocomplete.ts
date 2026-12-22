@@ -67,7 +67,8 @@ export interface AutocompleteHandle {
    * their own Enter/Tab/Escape handling while this is true. */
   isOpen(): boolean;
   /** True while an entity creation is in flight (the popup is closed, the
-   * POST is running): callers must not treat the field as abandoned. */
+   * POST is running): callers must not treat the field as abandoned. Outlives
+   * the field when the caller passed a `busyState` holder. */
   isBusy(): boolean;
 }
 
@@ -82,6 +83,13 @@ interface PopupState {
   token: string;
   /** Index in input.value where the token starts. */
   start: number;
+}
+
+/** Where the "creation in flight" flag lives. Give a holder that outlives the
+ * field (a block keeps its draft across redraws) and the autocomplete
+ * attached to the rebuilt field is still busy. */
+export interface AutocompleteBusyState {
+  creating: boolean;
 }
 
 export function attachAutocomplete(
@@ -99,12 +107,19 @@ export function attachAutocomplete(
      * so replace — the field while the callback is in flight.
      */
     onComplete?: (value: string) => void;
+    /**
+     * Flag holder for the "+ Create" POST (defaults to a private one). The
+     * creation notifies the store, which redraws the field: without a holder
+     * the fresh autocomplete would report "not busy" and an Enter pressed
+     * meanwhile would submit the form with the token still unresolved.
+     */
+    busyState?: AutocompleteBusyState;
   },
 ): AutocompleteHandle {
   let popup: PopupState | null = null;
   // Set while a "+ Create" POST runs: the popup is already closed, but the
   // field is still being worked on (token completion comes next).
-  let creating = false;
+  const busy: AutocompleteBusyState = opts?.busyState ?? { creating: false };
   // Set while accepting a suggestion: the synthetic input event we
   // dispatch would otherwise re-open the popup for the just-completed
   // token, forcing the user to Escape after every accept.
@@ -220,12 +235,12 @@ export function attachAutocomplete(
     const { token, start } = p;
     const prefix = token[0] as "#" | "@";
     dismiss();
-    creating = true;
+    busy.creating = true;
     let ok = false;
     try {
       ok = await opts.onCreate(prefix, name);
     } finally {
-      creating = false;
+      busy.creating = false;
     }
     if (!ok) {
       // The failure notice already explained what went wrong; the text
@@ -322,6 +337,6 @@ export function attachAutocomplete(
       input.removeEventListener("blur", onBlur);
     },
     isOpen: () => popup !== null,
-    isBusy: () => creating,
+    isBusy: () => busy.creating,
   };
 }

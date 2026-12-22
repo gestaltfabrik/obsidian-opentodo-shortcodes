@@ -215,7 +215,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
       placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
       existing: () => listNames(this.sync, prefix),
-      onSubmit: (name) => createTokenEntity(this.sync, prefix, name),
+      onSubmit: async (name) => (await createTokenEntity(this.sync, prefix, name)) !== null,
     }).open();
   }
 

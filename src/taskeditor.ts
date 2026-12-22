@@ -4,6 +4,7 @@ import { parseQuickAdd } from "./quickadd";
 import { noticeForError } from "./notices";
 import { NameModal } from "./namemodal";
 import { createTokenEntity } from "./tokencreate";
+import type { CreatedToken } from "./tokencreate";
 import { listNames } from "./autocomplete";
 import { confirmDeleteTask } from "./deletetask";
 import type { SyncEngine, SyncStore } from "./sync";
@@ -143,9 +144,16 @@ export class TaskEditorModal extends Modal {
       const due = parseDueText(dueInput.value, this.engine);
       datePicker.value = due?.date ?? "";
       // showPicker() is the clean way in Chromium; click() is the fallback
-      // (mobile webviews, older builds).
-      if (typeof datePicker.showPicker === "function") datePicker.showPicker();
-      else datePicker.click();
+      // (mobile webviews, older builds). showPicker also throws when the
+      // browser refuses to open the picker (NotAllowedError without a user
+      // gesture, InvalidStateError on a detached or immutable element): the
+      // catch falls back to click() instead of leaving the button dead.
+      try {
+        if (typeof datePicker.showPicker === "function") datePicker.showPicker();
+        else datePicker.click();
+      } catch {
+        datePicker.click();
+      }
     });
     const preview = dueBox.createDiv({ cls: "opentodo-editor-preview" });
     const refreshPreview = () => {
@@ -220,9 +228,7 @@ export class TaskEditorModal extends Modal {
       // Until the project exists there is nothing to select: fall back to
       // the current value, the dialog selects the new one on success.
       projSelect.value = this.task.project_id ?? "";
-      this.promptCreate("#", (name) => {
-        const created = this.engine.findProjectByName(name);
-        if (!created) return;
+      this.promptCreate("#", (created) => {
         const opt = projSelect.createEl("option");
         opt.value = created.id;
         opt.textContent = created.name;
@@ -259,9 +265,7 @@ export class TaskEditorModal extends Modal {
         text: t("editor.new-label"),
       });
       addChip.addEventListener("click", () => {
-        this.promptCreate("@", (name) => {
-          const created = this.engine.findLabelByName(name);
-          if (!created) return;
+        this.promptCreate("@", (created) => {
           labelIds.add(created.id);
           renderLabels();
         });
@@ -349,17 +353,19 @@ export class TaskEditorModal extends Modal {
   /**
    * Ask for a name and create that project (#) or label (@), reusing the
    * dialog of the "Create a project/label" commands. `onCreated` runs with
-   * the name once the server has it (the store already holds the entity).
+   * the entity the server just created: going back through a name lookup
+   * would be ambiguous (an archived project may carry the same name, and it
+   * stays out of the autocomplete list).
    */
-  private promptCreate(prefix: "#" | "@", onCreated: (name: string) => void): void {
+  private promptCreate(prefix: "#" | "@", onCreated: (created: CreatedToken) => void): void {
     new NameModal(this.app, {
       title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
       placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
       existing: () => listNames(this.engine, prefix),
       onSubmit: async (name) => {
-        const ok = await createTokenEntity(this.engine, prefix, name);
-        if (ok) onCreated(name);
-        return ok;
+        const created = await createTokenEntity(this.engine, prefix, name);
+        if (created) onCreated(created);
+        return created !== null;
       },
     }).open();
   }

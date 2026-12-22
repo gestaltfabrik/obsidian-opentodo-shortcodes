@@ -364,8 +364,10 @@ body.theme-dark {
 }
 
 /* Square 20x20 button: explicit size so Obsidian's button rules (height,
-   radius) cannot turn it into a tall rectangle. */
-.ot-add-subtask-btn {
+   radius) cannot turn it into a tall rectangle. Doubled class, like
+   .ot-refresh-btn above: a single class loses against Obsidian's native
+   button selectors. */
+.ot-add-subtask-btn.ot-add-subtask-btn {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -388,11 +390,11 @@ body.theme-dark {
 }
 
 .ot-task:hover .ot-add-subtask-btn,
-.ot-add-subtask-btn:focus {
+.ot-add-subtask-btn.ot-add-subtask-btn:focus {
   opacity: 1;
 }
 
-.ot-add-subtask-btn:hover {
+.ot-add-subtask-btn.ot-add-subtask-btn:hover {
   color: var(--text-accent);
   background: var(--background-modifier-active-hover, var(--background-modifier-hover));
 }
@@ -858,6 +860,18 @@ body.theme-dark {
   gap: 8px;
 }
 
+/* Modal footers: three modals, one rule - buttons on the right, same gap.
+   Only the top margin differs, and each modal sets it in its own section
+   below. The block builder's footer is not part of it: it also carries info
+   text on the left (.opentodo-builder-footer above). */
+.opentodo-name-footer,
+.opentodo-editor-footer,
+.opentodo-confirm-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ── Quick-add modal ── */
 
 .opentodo-quickadd-input,
@@ -894,9 +908,6 @@ body.theme-dark {
 }
 
 .opentodo-name-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
   margin-top: 12px;
 }
 
@@ -1056,7 +1067,10 @@ body.theme-dark {
   min-width: 0;
 }
 
-.opentodo-editor-cal-btn {
+/* Scoped under .opentodo-editor, like the fields above: a single class loses
+   against Obsidian's native button styles (the same ones .ot-add-subtask-btn
+   is doubled against), which made it a tall button. */
+.opentodo-editor .opentodo-editor-cal-btn {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -1072,7 +1086,7 @@ body.theme-dark {
   cursor: pointer;
 }
 
-.opentodo-editor-cal-btn:hover {
+.opentodo-editor .opentodo-editor-cal-btn:hover {
   color: var(--text-normal);
   background: var(--background-modifier-hover);
 }
@@ -1197,9 +1211,6 @@ body.theme-dark {
 }
 
 .opentodo-editor-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
   margin-top: 18px;
 }
 
@@ -1218,8 +1229,5 @@ body.theme-dark {
 }
 
 .opentodo-confirm-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
   margin-top: 14px;
 }

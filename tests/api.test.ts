@@ -45,6 +45,36 @@ describe("OpenTodoAPI", () => {
     expect(await api().getTasks()).toEqual([{ id: "t1" }]);
   });
 
+  it("sends the Idempotency-Key on a project create", async () => {
+    const seen: Array<{ headers?: Record<string, string> }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { headers?: Record<string, string> });
+      return fakeResponse(201, JSON.stringify({ id: "p1", name: "Jardin" }));
+    };
+    await api().createProject("Jardin", "key-1");
+    expect(seen[0].headers?.["Idempotency-Key"]).toBe("key-1");
+  });
+
+  it("sends the Idempotency-Key on a label create", async () => {
+    const seen: Array<{ headers?: Record<string, string> }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { headers?: Record<string, string> });
+      return fakeResponse(201, JSON.stringify({ id: "l1", name: "urgent" }));
+    };
+    await api().createLabel("urgent", "key-2");
+    expect(seen[0].headers?.["Idempotency-Key"]).toBe("key-2");
+  });
+
+  it("sends no Idempotency-Key when the caller gives none", async () => {
+    const seen: Array<{ headers?: Record<string, string> }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { headers?: Record<string, string> });
+      return fakeResponse(201, JSON.stringify({ id: "p1", name: "Jardin" }));
+    };
+    await api().createProject("Jardin");
+    expect(seen[0].headers?.["Idempotency-Key"]).toBeUndefined();
+  });
+
   it("keeps the server message on an error status", async () => {
     requestUrlStub.respond = () =>
       fakeResponse(400, JSON.stringify({ error: { message: "name must not be blank" } }));

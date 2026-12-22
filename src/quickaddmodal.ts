@@ -2,7 +2,7 @@ import { Modal, App } from "obsidian";
 import { t } from "./i18n";
 import { parseQuickAdd } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
-import { createTokenEntity } from "./tokencreate";
+import { autocompleteCreate } from "./tokencreate";
 import type { AutocompleteHandle } from "./autocomplete";
 import type { SyncEngine } from "./sync";
 import type { Task, DueDate } from "./types";
@@ -57,7 +57,7 @@ export class QuickAddModal extends Modal {
     });
 
     this.autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+      onCreate: autocompleteCreate(this.engine),
     });
 
     window.setTimeout(() => input.focus(), 10);

@@ -139,21 +139,29 @@ var OpenTodoAPI = class {
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : void 0
     });
   }
-  /** POST /api/v1/projects — a name is all the server needs (201). */
-  async createProject(name) {
+  /**
+   * POST /api/v1/projects - a name is all the server needs (201).
+   * `idempotencyKey` works as on createTask: a retry of the same creation
+   * (the POST may have succeeded even though the answer never came back)
+   * returns that project instead of creating a second one.
+   */
+  async createProject(name, idempotencyKey) {
     return this.request("/api/v1/projects", {
       method: "POST",
-      body: JSON.stringify({ name })
+      body: JSON.stringify({ name }),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : void 0
     });
   }
   /**
-   * POST /api/v1/labels — a name is all the server needs. An existing label
+   * POST /api/v1/labels - a name is all the server needs. An existing label
    * of the same name in the workspace is returned as is (200, not 201).
+   * `idempotencyKey` as on createProject.
    */
-  async createLabel(name) {
+  async createLabel(name, idempotencyKey) {
     return this.request("/api/v1/labels", {
       method: "POST",
-      body: JSON.stringify({ name })
+      body: JSON.stringify({ name }),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : void 0
     });
   }
   async updateTask(id, patch) {
@@ -620,17 +628,22 @@ var SyncEngine = class {
   async pushCreateTask(task) {
     return this.createOrQueue(task);
   }
-  /** Create a project from its name (palette command, autocomplete popup). */
-  async pushCreateProject(name) {
-    const created = await this.api.createProject(name);
+  /**
+   * Create a project from its name (palette command, autocomplete popup).
+   * `idempotencyKey` is passed on as Idempotency-Key, so a retry of the same
+   * creation cannot leave a duplicate project behind (see createTokenEntity,
+   * which keeps one key per name for the retry window).
+   */
+  async pushCreateProject(name, idempotencyKey) {
+    const created = await this.api.createProject(name, idempotencyKey);
     this.projects.set(created.id, created);
     this.notifyCacheChange();
     this.notifyListeners();
     return created;
   }
   /** Create a label from its name (palette command, autocomplete popup). */
-  async pushCreateLabel(name) {
-    const created = await this.api.createLabel(name);
+  async pushCreateLabel(name, idempotencyKey) {
+    const created = await this.api.createLabel(name, idempotencyKey);
     this.labels.set(created.id, created);
     this.notifyCacheChange();
     this.notifyListeners();
@@ -3094,11 +3107,16 @@ var locales = {
   ru: { strings: strings10, templates: templates10 },
   ro: { strings: strings11, templates: templates11 },
   ja: { strings: strings12, templates: templates12 },
-  zh: { strings: strings13, templates: templates13 }
+  "zh-TW": { strings: strings13, templates: templates13 }
 };
 var loc = locales.en;
+function localeKey(tag) {
+  const full = tag.toLowerCase();
+  if (!full.startsWith("zh")) return full.slice(0, 2);
+  return /-(hant|tw|hk|mo)/.test(full) ? "zh-TW" : "en";
+}
 function detectLang() {
-  return import_obsidian2.moment.locale().slice(0, 2);
+  return localeKey(import_obsidian2.moment.locale());
 }
 function setLocale() {
   const lang = detectLang();
@@ -4141,7 +4159,7 @@ function createCandidate(typed, matches) {
 }
 function attachAutocomplete(input, engine, opts) {
   let popup = null;
-  let creating = false;
+  const busy = opts?.busyState ?? { creating: false };
   let suppressNextShow = false;
   const currentToken = () => tokenAtCaret(input.value, input.selectionStart ?? input.value.length);
   const dismiss = () => {
@@ -4229,12 +4247,12 @@ function attachAutocomplete(input, engine, opts) {
     const { token, start } = p;
     const prefix = token[0];
     dismiss();
-    creating = true;
+    busy.creating = true;
     let ok = false;
     try {
       ok = await opts.onCreate(prefix, name);
     } finally {
-      creating = false;
+      busy.creating = false;
     }
     if (!ok) {
       input.focus();
@@ -4308,7 +4326,7 @@ function attachAutocomplete(input, engine, opts) {
       input.removeEventListener("blur", onBlur);
     },
     isOpen: () => popup !== null,
-    isBusy: () => creating
+    isBusy: () => busy.creating
   };
 }
 
@@ -4326,21 +4344,47 @@ function noticeForError(msg, fallback) {
 }
 
 // src/tokencreate.ts
+var RETRY_WINDOW_MS = 12e4;
+var retryKeys = /* @__PURE__ */ new Map();
+function retryId(prefix, name) {
+  return prefix + name.trim();
+}
+function keyFor(prefix, name) {
+  const id = retryId(prefix, name);
+  const now = Date.now();
+  for (const [k, v] of retryKeys) {
+    if (now - v.at > RETRY_WINDOW_MS) retryKeys.delete(k);
+  }
+  const held = retryKeys.get(id);
+  if (held) {
+    held.at = now;
+    return held.key;
+  }
+  const key = crypto.randomUUID();
+  retryKeys.set(id, { key, at: now });
+  return key;
+}
 async function createTokenEntity(engine, prefix, name) {
+  const key = keyFor(prefix, name);
   try {
     if (prefix === "#") {
-      const project = await engine.pushCreateProject(name);
+      const project = await engine.pushCreateProject(name, key);
+      retryKeys.delete(retryId(prefix, name));
       new import_obsidian4.Notice(tf("project-created")(project.name));
-    } else {
-      const label = await engine.pushCreateLabel(name);
-      new import_obsidian4.Notice(tf("label-created")(label.name));
+      return { id: project.id, name: project.name };
     }
-    return true;
+    const label = await engine.pushCreateLabel(name, key);
+    retryKeys.delete(retryId(prefix, name));
+    new import_obsidian4.Notice(tf("label-created")(label.name));
+    return { id: label.id, name: label.name };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     noticeForError(msg, tf("create-failed")(msg));
-    return false;
+    return null;
   }
+}
+function autocompleteCreate(engine) {
+  return async (prefix, name) => await createTokenEntity(engine, prefix, name) !== null;
 }
 
 // src/taskeditor.ts
@@ -4558,8 +4602,12 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
     calBtn.addEventListener("click", () => {
       const due = parseDueText(dueInput.value, this.engine);
       datePicker.value = due?.date ?? "";
-      if (typeof datePicker.showPicker === "function") datePicker.showPicker();
-      else datePicker.click();
+      try {
+        if (typeof datePicker.showPicker === "function") datePicker.showPicker();
+        else datePicker.click();
+      } catch {
+        datePicker.click();
+      }
     });
     const preview = dueBox.createDiv({ cls: "opentodo-editor-preview" });
     const refreshPreview = () => {
@@ -4620,9 +4668,7 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
     projSelect.addEventListener("change", () => {
       if (projSelect.value !== NEW_PROJECT) return;
       projSelect.value = this.task.project_id ?? "";
-      this.promptCreate("#", (name) => {
-        const created = this.engine.findProjectByName(name);
-        if (!created) return;
+      this.promptCreate("#", (created) => {
         const opt = projSelect.createEl("option");
         opt.value = created.id;
         opt.textContent = created.name;
@@ -4657,9 +4703,7 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
         text: t("editor.new-label")
       });
       addChip.addEventListener("click", () => {
-        this.promptCreate("@", (name) => {
-          const created = this.engine.findLabelByName(name);
-          if (!created) return;
+        this.promptCreate("@", (created) => {
           labelIds.add(created.id);
           renderLabels();
         });
@@ -4735,7 +4779,9 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
   /**
    * Ask for a name and create that project (#) or label (@), reusing the
    * dialog of the "Create a project/label" commands. `onCreated` runs with
-   * the name once the server has it (the store already holds the entity).
+   * the entity the server just created: going back through a name lookup
+   * would be ambiguous (an archived project may carry the same name, and it
+   * stays out of the autocomplete list).
    */
   promptCreate(prefix, onCreated) {
     new NameModal(this.app, {
@@ -4743,9 +4789,9 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
       placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
       existing: () => listNames(this.engine, prefix),
       onSubmit: async (name) => {
-        const ok = await createTokenEntity(this.engine, prefix, name);
-        if (ok) onCreated(name);
-        return ok;
+        const created = await createTokenEntity(this.engine, prefix, name);
+        if (created) onCreated(created);
+        return created !== null;
       }
     }).open();
   }
@@ -4856,6 +4902,13 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
   /** The live "add a task" field of the current render, if any. */
   newTaskInput = null;
   /**
+   * True while a "+ Create" POST from that field is in flight. Kept here, not
+   * in the autocomplete: the POST notifies the store, the block is redrawn
+   * and the field replaced, and the rebuilt autocomplete must still know the
+   * token in the box is not resolved yet.
+   */
+  newTaskBusy = { creating: false };
+  /**
    * True while an inline title editor is open. Rendering then would destroy
    * the field (blurring it, which saves the half-typed text), so renders
    * are postponed until the editor closes.
@@ -4888,6 +4941,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     this.unsubscribe?.();
     for (const fn of this.onunloadCleanup) fn();
     this.onunloadCleanup = [];
+    this.inlineEditOpen = false;
   }
   render() {
     if (this.inlineEditOpen) return;
@@ -5426,7 +5480,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     input.select();
     this.inlineEditOpen = true;
     const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
+      onCreate: autocompleteCreate(this.engine)
     });
     this.onunloadCleanup.push(() => autocomplete.destroy());
     let settled = false;
@@ -5486,7 +5540,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
     const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
+      onCreate: autocompleteCreate(this.engine)
     });
     const close = () => {
       autocomplete.destroy();
@@ -5546,7 +5600,8 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       this.newTaskDraft = input.value;
     });
     const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
+      onCreate: autocompleteCreate(this.engine),
+      busyState: this.newTaskBusy,
       onComplete: (value) => {
         this.newTaskDraft = value;
         if (this.newTaskInput && this.newTaskInput !== input) {
@@ -6042,7 +6097,7 @@ var QuickAddModal = class extends import_obsidian11.Modal {
       }
     });
     this.autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
+      onCreate: autocompleteCreate(this.engine)
     });
     window.setTimeout(() => input.focus(), 10);
   }
@@ -6282,7 +6337,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
       title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
       placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
       existing: () => listNames(this.sync, prefix),
-      onSubmit: (name) => createTokenEntity(this.sync, prefix, name)
+      onSubmit: async (name) => await createTokenEntity(this.sync, prefix, name) !== null
     }).open();
   }
   /**

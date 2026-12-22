@@ -117,22 +117,30 @@ export class OpenTodoAPI {
     });
   }
 
-  /** POST /api/v1/projects — a name is all the server needs (201). */
-  async createProject(name: string): Promise<Project> {
+  /**
+   * POST /api/v1/projects - a name is all the server needs (201).
+   * `idempotencyKey` works as on createTask: a retry of the same creation
+   * (the POST may have succeeded even though the answer never came back)
+   * returns that project instead of creating a second one.
+   */
+  async createProject(name: string, idempotencyKey?: string): Promise<Project> {
     return this.request<Project>("/api/v1/projects", {
       method: "POST",
       body: JSON.stringify({ name }),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
   }
 
   /**
-   * POST /api/v1/labels — a name is all the server needs. An existing label
+   * POST /api/v1/labels - a name is all the server needs. An existing label
    * of the same name in the workspace is returned as is (200, not 201).
+   * `idempotencyKey` as on createProject.
    */
-  async createLabel(name: string): Promise<Label> {
+  async createLabel(name: string, idempotencyKey?: string): Promise<Label> {
     return this.request<Label>("/api/v1/labels", {
       method: "POST",
       body: JSON.stringify({ name }),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
   }
 

@@ -31,14 +31,27 @@ const locales: Record<string, Locale> = {
   ru: { strings: ruStrings, templates: ruTemplates },
   ro: { strings: roStrings, templates: roTemplates },
   ja: { strings: jaStrings, templates: jaTemplates },
-  zh: { strings: zhTWStrings, templates: zhTWTemplates },
+  "zh-TW": { strings: zhTWStrings, templates: zhTWTemplates },
 };
 
 let loc: Locale = locales.en;
 
+/**
+ * Locale key for a moment locale tag ("fr", "pt-BR", "zh-TW"…). Two-letter
+ * languages map straight to their strings; Chinese needs its script, and the
+ * only Chinese strings we ship are Traditional: zh-TW, zh-HK and zh-Hant get
+ * them, Simplified Chinese (zh-CN, zh-Hans, zh-SG) falls back to English
+ * rather than being handed the wrong script.
+ */
+export function localeKey(tag: string): string {
+  const full = tag.toLowerCase();
+  if (!full.startsWith("zh")) return full.slice(0, 2);
+  return /-(hant|tw|hk|mo)/.test(full) ? "zh-TW" : "en";
+}
+
 /** Interface language from Obsidian's own locale setting. */
 function detectLang(): string {
-  return moment.locale().slice(0, 2);
+  return localeKey(moment.locale());
 }
 
 export function setLocale() {
