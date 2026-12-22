@@ -4404,6 +4404,9 @@ function parseQuickAdd(input, engine) {
   const parts = [];
   const today = /* @__PURE__ */ new Date();
   let rest = input;
+  const addLabel = (id) => {
+    if (!result.labels.includes(id)) result.labels.push(id);
+  };
   while (rest.length > 0) {
     const wsMatch = rest.match(/^\s+/);
     if (wsMatch) {
@@ -4423,7 +4426,7 @@ function parseQuickAdd(input, engine) {
       } else {
         const label = engine.findLabelByName(name);
         if (label) {
-          result.labels.push(label.id);
+          addLabel(label.id);
           continue;
         }
       }
@@ -4455,7 +4458,7 @@ function parseQuickAdd(input, engine) {
     if (token.startsWith("@") && token.length > 1) {
       const label = engine.findLabelByName(token.slice(1));
       if (label) {
-        result.labels.push(label.id);
+        addLabel(label.id);
         continue;
       }
     }
@@ -4502,8 +4505,17 @@ function parseQuickAdd(input, engine) {
     parts.push(token);
   }
   result.title = parts.join(" ").replace(/\s+/g, " ").trim();
-  if (result.due && result.time) {
-    result.due.time = result.time;
+  if (result.time) {
+    if (result.due) {
+      result.due.time = result.time;
+    } else {
+      const now = /* @__PURE__ */ new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      result.due = {
+        date: result.time <= hhmm ? addDays(todayStr(), 1) : todayStr(),
+        time: result.time
+      };
+    }
   }
   return result;
 }

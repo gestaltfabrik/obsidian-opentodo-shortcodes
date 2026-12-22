@@ -68,6 +68,19 @@ describe("parseQuickAdd", () => {
     expect(r.labels).toEqual([lowEnergy.id]);
   });
 
+  it("attaches a label once even when it is typed twice", () => {
+    const r = parseQuickAdd("Task @urgent @urgent", engine);
+    expect(r.title).toBe("Task");
+    expect(r.labels).toEqual([urgent.id]);
+    // Bare and quoted forms of the same name dedupe too.
+    expect(parseQuickAdd('Task @urgent @"urgent"', engine).labels).toEqual([urgent.id]);
+    // Two different labels both survive, in the order they were typed.
+    expect(parseQuickAdd("Task @low-energy @urgent", engine).labels).toEqual([
+      lowEnergy.id,
+      urgent.id,
+    ]);
+  });
+
   it("keeps an unknown @label in the title", () => {
     const r = parseQuickAdd("Task @unknown", engine);
     expect(r.title).toBe("Task @unknown");
@@ -202,11 +215,18 @@ describe("parseQuickAdd", () => {
     expect(parseQuickAdd("Task today 9h", engine).title).toBe("Task");
   });
 
-  it("time without a date is parsed but not attached to a due", () => {
-    const r = parseQuickAdd("Task 14:00", engine);
-    expect(r.due).toBeNull();
-    expect(r.time).toBe("14:00");
-    expect(r.title).toBe("Task");
+  it("a time with no date lands on today, or tomorrow when it has passed", () => {
+    // Clock frozen at 12:00: 14:00 is still ahead, so today.
+    const later = parseQuickAdd("Task 14:00", engine);
+    expect(later.due).toEqual({ date: "2026-12-05", time: "14:00" });
+    expect(later.time).toBe("14:00");
+    expect(later.title).toBe("Task");
+    // 09:00 has already passed: tomorrow, like OpenTodo's own quick add.
+    expect(parseQuickAdd("Task 9h", engine).due).toEqual({ date: "2026-12-06", time: "09:00" });
+    // The current minute counts as passed.
+    expect(parseQuickAdd("Task 12:00", engine).due).toEqual({ date: "2026-12-06", time: "12:00" });
+    // A date typed alongside still wins over the today/tomorrow rule.
+    expect(parseQuickAdd("Task demain 9h", engine).due).toEqual({ date: "2026-12-06", time: "09:00" });
   });
 
   it("invalid times stay in the title", () => {

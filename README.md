@@ -264,7 +264,7 @@ The input field at the top of the block lets you create tasks with a quick synta
 | `@Label` | Add the label |
 | `@"Name with spaces"` | Label with spaces |
 | `p1`, `p2`, `p3`, `p4` | Set the priority |
-| `14:00`, `9h`, `15h30` | Set a time of day (applies to the due date) |
+| `14:00`, `9h`, `15h30` | Set a time of day (applies to the due date; on its own, today at that time, or tomorrow when that time has already passed) |
 | `tomorrow`, `monday`, `friday`… | Relative date (English and French) |
 | `today`, `day after tomorrow` | Relative dates |
 | `in 3 days`, `2 days ago` | Offset dates |
@@ -343,7 +343,7 @@ The plugin uses the same sync protocol as the OpenTodo application, and every re
 - **Incremental sync exchange** by cursor to catch up on changes made elsewhere;
 - **Polling**: every **30 seconds** by default. Change it with the **Refresh interval (seconds)** setting (minimum 10).
 
-Tasks created from Obsidian carry an `obsidian` origin with an `obsidian://` link that lets you find the source note from OpenTodo.
+Tasks created from Obsidian carry an `obsidian` origin with an `obsidian://` link that lets you find the source note from OpenTodo (the task page shows the note's name, taken from that link).
 
 ### Offline: changes are queued
 

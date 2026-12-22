@@ -33,6 +33,13 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
   const today = new Date();
   let rest = input;
 
+  // The same @label typed twice is attached once: the server would store the
+  // duplicate id in the task's labels (the inline edit patch dedupes against
+  // the task's own labels, not inside the parsed result).
+  const addLabel = (id: string) => {
+    if (!result.labels.includes(id)) result.labels.push(id);
+  };
+
   while (rest.length > 0) {
     // Skip whitespace
     const wsMatch = rest.match(/^\s+/);
@@ -56,7 +63,7 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
       } else {
         const label = engine.findLabelByName(name);
         if (label) {
-          result.labels.push(label.id);
+          addLabel(label.id);
           continue;
         }
       }
@@ -96,7 +103,7 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
     if (token.startsWith("@") && token.length > 1) {
       const label = engine.findLabelByName(token.slice(1));
       if (label) {
-        result.labels.push(label.id);
+        addLabel(label.id);
         continue;
       }
     }
@@ -157,8 +164,21 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
   }
 
   result.title = parts.join(" ").replace(/\s+/g, " ").trim();
-  if (result.due && result.time) {
-    result.due.time = result.time;
+  if (result.time) {
+    if (result.due) {
+      result.due.time = result.time;
+    } else {
+      // A time with no date: today, or tomorrow once that time has passed -
+      // the rule of OpenTodo's own quick add, which is given the device's
+      // clock for the same reason. Dropping the time instead (the token is
+      // consumed, so it leaves the title too) lost it silently.
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      result.due = {
+        date: result.time <= hhmm ? addDays(todayStr(), 1) : todayStr(),
+        time: result.time,
+      };
+    }
   }
   return result;
 }
