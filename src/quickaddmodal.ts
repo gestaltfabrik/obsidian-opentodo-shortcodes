@@ -47,7 +47,7 @@ export class QuickAddModal extends Modal {
       // Enter/Tab/Escape go to the autocomplete popup first while
       // it is open; stopPropagation there already shields us, this is
       // the belt to that suspenders.
-      if (this.autocomplete?.isOpen()) return;
+      if (this.autocomplete?.isOpen() || this.autocomplete?.isBusy()) return;
       if (e.key === "Enter") {
         e.preventDefault();
         void this.submit(input);
@@ -57,7 +57,6 @@ export class QuickAddModal extends Modal {
     });
 
     this.autocomplete = attachAutocomplete(input, this.engine, {
-      host: this.modalEl,
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
     });
 

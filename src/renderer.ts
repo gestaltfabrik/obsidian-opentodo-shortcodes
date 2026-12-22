@@ -911,7 +911,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     };
 
     input.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (autocomplete.isOpen()) return;
+      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter") {
         input.disabled = true;
         void save();
@@ -953,7 +953,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
 
     const autocomplete = attachAutocomplete(input, this.engine, {
-      host: box,
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
     });
     const close = () => {
@@ -987,7 +986,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     okBtn.addEventListener("click", () => void create());
     cancelBtn.addEventListener("click", close);
     input.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (autocomplete.isOpen()) return;
+      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter") void create();
       if (e.key === "Escape") close();
     });
@@ -1017,7 +1016,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     });
 
     const autocomplete = attachAutocomplete(input, this.engine, {
-      host: row,
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
       onComplete: (value) => {
         // Creating a project/label notifies the store, so the field has
@@ -1032,7 +1030,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     this.onunloadCleanup.push(() => autocomplete.destroy());
 
     input.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (autocomplete.isOpen()) return;
+      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter" && input.value.trim()) {
         input.disabled = true;
 

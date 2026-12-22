@@ -4127,12 +4127,16 @@ function attachAutocomplete(input, engine, opts) {
     }
     completeToken(prefix, name, token, start);
   };
+  const stop = (e) => {
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+  };
   const onKeyDown = (e) => {
     const p = popup;
     if (!p) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      e.stopPropagation();
+      stop(e);
       const delta = e.key === "ArrowDown" ? 1 : -1;
       const visible = p.rows.length;
       p.selected = (p.selected + delta + visible) % visible;
@@ -4142,13 +4146,13 @@ function attachAutocomplete(input, engine, opts) {
       });
     } else if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
-      e.stopPropagation();
+      stop(e);
       const row = p.rows[p.selected];
       if (!row) return;
       if (row.kind === "create") void acceptCreate(row.name);
       else accept(row.name);
     } else if (e.key === "Escape") {
-      e.stopPropagation();
+      stop(e);
       dismiss();
     }
   };
@@ -5121,7 +5125,7 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
       this.render();
     };
     input.addEventListener("keydown", (e) => {
-      if (autocomplete.isOpen()) return;
+      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter") {
         input.disabled = true;
         void save();
@@ -5157,7 +5161,6 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
     const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
     const autocomplete = attachAutocomplete(input, this.engine, {
-      host: box,
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
     });
     const close = () => {
@@ -5188,7 +5191,7 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
     okBtn.addEventListener("click", () => void create());
     cancelBtn.addEventListener("click", close);
     input.addEventListener("keydown", (e) => {
-      if (autocomplete.isOpen()) return;
+      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter") void create();
       if (e.key === "Escape") close();
     });
@@ -5212,7 +5215,6 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
       this.newTaskDraft = input.value;
     });
     const autocomplete = attachAutocomplete(input, this.engine, {
-      host: row,
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name),
       onComplete: (value) => {
         this.newTaskDraft = value;
@@ -5223,7 +5225,7 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
     });
     this.onunloadCleanup.push(() => autocomplete.destroy());
     input.addEventListener("keydown", (e) => {
-      if (autocomplete.isOpen()) return;
+      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter" && input.value.trim()) {
         input.disabled = true;
         const qa = parseQuickAdd(input.value.trim(), this.engine);
@@ -5698,7 +5700,7 @@ var QuickAddModal = class extends import_obsidian8.Modal {
     hint.setText(t("quickadd.hint"));
     input.addEventListener("input", () => this.updatePreview(preview, input.value));
     input.addEventListener("keydown", (e) => {
-      if (this.autocomplete?.isOpen()) return;
+      if (this.autocomplete?.isOpen() || this.autocomplete?.isBusy()) return;
       if (e.key === "Enter") {
         e.preventDefault();
         void this.submit(input);
@@ -5707,7 +5709,6 @@ var QuickAddModal = class extends import_obsidian8.Modal {
       }
     });
     this.autocomplete = attachAutocomplete(input, this.engine, {
-      host: this.modalEl,
       onCreate: (prefix, name) => createTokenEntity(this.engine, prefix, name)
     });
     window.setTimeout(() => input.focus(), 10);

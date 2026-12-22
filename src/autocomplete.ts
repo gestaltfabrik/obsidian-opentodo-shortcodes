@@ -234,12 +234,23 @@ export function attachAutocomplete(
     completeToken(prefix, name, token, start);
   };
 
+  /**
+   * A key the popup acted on must not reach the field's own handler: the
+   * popup closes synchronously (dismiss/accept), so a handler registered
+   * after this one would see a closed popup and submit the form — creating
+   * the task before the "+ Create" POST has completed its token.
+   */
+  const stop = (e: KeyboardEvent) => {
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     const p = popup;
     if (!p) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      e.stopPropagation();
+      stop(e);
       const delta = e.key === "ArrowDown" ? 1 : -1;
       const visible = p.rows.length;
       p.selected = (p.selected + delta + visible) % visible;
@@ -249,13 +260,13 @@ export function attachAutocomplete(
       });
     } else if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
-      e.stopPropagation();
+      stop(e);
       const row = p.rows[p.selected];
       if (!row) return;
       if (row.kind === "create") void acceptCreate(row.name);
       else accept(row.name);
     } else if (e.key === "Escape") {
-      e.stopPropagation();
+      stop(e);
       dismiss();
     }
   };
