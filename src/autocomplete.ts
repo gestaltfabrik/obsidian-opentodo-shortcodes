@@ -47,13 +47,15 @@ export function listNames(engine: SyncStore, prefix: "#" | "@"): string[] {
 
 /**
  * The name the popup may offer to create, or null when it must not be
- * offered: too short (2 characters minimum, trimmed) or an existing name
+ * offered: too short (2 characters minimum, trimmed), no letter at all
+ * ("#42", "#2024" is a ticket reference, not a project) or an existing name
  * already matches it (ignoring case — creating it would only add a
  * look-alike). Pure function — unit-tested directly.
  */
 export function createCandidate(typed: string, matches: string[]): string | null {
   const name = typed.trim();
   if (name.length < 2) return null;
+  if (!/\p{L}/u.test(name)) return null;
   const lower = name.toLowerCase();
   return matches.some((n) => n.toLowerCase() === lower) ? null : name;
 }
@@ -281,6 +283,24 @@ export function attachAutocomplete(
     else dismiss();
   };
 
+  /**
+   * Same as onInput, for the events that move the caret without typing:
+   * clicking in a token (or walking into it with the arrow keys) shows the
+   * popup for it, so an existing "#name" or "@name" can be completed, or
+   * created with the "+ Create" row, without retyping it.
+   */
+  const showAtCaret = () => {
+    const cur = currentToken();
+    if (cur) show(cur.token, cur.start);
+    else dismiss();
+  };
+
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
+      showAtCaret();
+    }
+  };
+
   const onBlur = () => {
     // Delay so a click on an item still registers before removal.
     window.setTimeout(dismiss, 150);
@@ -288,6 +308,8 @@ export function attachAutocomplete(
 
   input.addEventListener("input", onInput);
   input.addEventListener("keydown", onKeyDown);
+  input.addEventListener("keyup", onKeyUp);
+  input.addEventListener("click", showAtCaret);
   input.addEventListener("blur", onBlur);
 
   return {
@@ -295,6 +317,8 @@ export function attachAutocomplete(
       dismiss();
       input.removeEventListener("input", onInput);
       input.removeEventListener("keydown", onKeyDown);
+      input.removeEventListener("keyup", onKeyUp);
+      input.removeEventListener("click", showAtCaret);
       input.removeEventListener("blur", onBlur);
     },
     isOpen: () => popup !== null,

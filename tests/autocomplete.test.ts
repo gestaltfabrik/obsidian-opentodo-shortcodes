@@ -89,6 +89,19 @@ describe("createCandidate", () => {
   it("still offers when only a longer name contains the text", () => {
     expect(createCandidate("Vil", ["Villa"])).toBe("Vil");
   });
+
+  it("offers nothing for a name with no letter (ticket references)", () => {
+    expect(createCandidate("42", [])).toBeNull();
+    expect(createCandidate("2024", [])).toBeNull();
+    expect(createCandidate("42-43", [])).toBeNull();
+    expect(createCandidate(" 7 ", [])).toBeNull();
+  });
+
+  it("accepts names with letters, accents and digits", () => {
+    expect(createCandidate("proj1", [])).toBe("proj1");
+    expect(createCandidate("Été", [])).toBe("Été");
+    expect(createCandidate("v2", [])).toBe("v2");
+  });
 });
 
 describe("formatAcceptedToken", () => {

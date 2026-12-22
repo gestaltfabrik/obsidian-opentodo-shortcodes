@@ -206,6 +206,27 @@ describe("SyncEngine offline outbox", () => {
     expect(subtask.project_id).toBe("p1");
   });
 
+  it("sends the labels typed in a subtask title", async () => {
+    const api = fakeApi();
+    const { engine } = makeEngine(api);
+
+    await engine.pushCreateSubtask("parent-1", "Sub", {
+      projectId: "p1",
+      due: null,
+      labels: ["l1", "l2"],
+    });
+
+    const payload = api.state.createCalls[0].payload;
+    expect(payload.labels).toEqual(["l1", "l2"]);
+    expect(payload.parent_id).toBe("parent-1");
+    expect(payload.project_id).toBe("p1");
+
+    // No labels typed: the field is left out of the request.
+    api.state.createCalls.length = 0;
+    await engine.pushCreateSubtask("parent-1", "Solo", { projectId: null, due: null });
+    expect(api.state.createCalls[0].payload.labels).toBeUndefined();
+  });
+
   it("replays the queue on the next successful sync, with the same key", async () => {
     const api = fakeApi();
     api.state.offline = true;

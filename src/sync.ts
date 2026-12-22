@@ -545,12 +545,13 @@ export class SyncEngine implements SyncStore {
   async pushCreateSubtask(
     parentId: string,
     title: string,
-    defaults: { projectId: string | null; due: DueDate | null },
+    defaults: { projectId: string | null; due: DueDate | null; labels?: string[] },
   ): Promise<Task> {
     const payload: Partial<Task> & { title: string } = { title };
     payload.parent_id = parentId;
     if (defaults.projectId) payload.project_id = defaults.projectId;
     if (defaults.due) payload.due = defaults.due;
+    if (defaults.labels && defaults.labels.length > 0) payload.labels = defaults.labels;
     return this.createOrQueue(payload);
   }
 

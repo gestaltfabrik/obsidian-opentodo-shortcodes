@@ -973,6 +973,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
           // Inherit the parent's due date so the subtask stays visible in
           // date-filtered blocks (e.g. "due = today")
           due: qa.due ?? parent.due,
+          // @labels typed in the subtask title (they used to be dropped).
+          labels: qa.labels,
         });
         new Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         close();

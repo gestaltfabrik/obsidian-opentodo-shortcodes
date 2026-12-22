@@ -658,6 +658,7 @@ var SyncEngine = class {
     payload.parent_id = parentId;
     if (defaults.projectId) payload.project_id = defaults.projectId;
     if (defaults.due) payload.due = defaults.due;
+    if (defaults.labels && defaults.labels.length > 0) payload.labels = defaults.labels;
     return this.createOrQueue(payload);
   }
   // Helpers for filter evaluation
@@ -4021,6 +4022,7 @@ function listNames(engine, prefix) {
 function createCandidate(typed, matches) {
   const name = typed.trim();
   if (name.length < 2) return null;
+  if (!/\p{L}/u.test(name)) return null;
   const lower = name.toLowerCase();
   return matches.some((n) => n.toLowerCase() === lower) ? null : name;
 }
@@ -4165,17 +4167,31 @@ function attachAutocomplete(input, engine, opts) {
     if (cur) show(cur.token, cur.start);
     else dismiss();
   };
+  const showAtCaret = () => {
+    const cur = currentToken();
+    if (cur) show(cur.token, cur.start);
+    else dismiss();
+  };
+  const onKeyUp = (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
+      showAtCaret();
+    }
+  };
   const onBlur = () => {
     window.setTimeout(dismiss, 150);
   };
   input.addEventListener("input", onInput);
   input.addEventListener("keydown", onKeyDown);
+  input.addEventListener("keyup", onKeyUp);
+  input.addEventListener("click", showAtCaret);
   input.addEventListener("blur", onBlur);
   return {
     destroy() {
       dismiss();
       input.removeEventListener("input", onInput);
       input.removeEventListener("keydown", onKeyDown);
+      input.removeEventListener("keyup", onKeyUp);
+      input.removeEventListener("click", showAtCaret);
       input.removeEventListener("blur", onBlur);
     },
     isOpen: () => popup !== null,
@@ -5178,7 +5194,9 @@ var ShortcodeRenderer = class extends import_obsidian6.MarkdownRenderChild {
           projectId: qa.projectId ?? parent.project_id,
           // Inherit the parent's due date so the subtask stays visible in
           // date-filtered blocks (e.g. "due = today")
-          due: qa.due ?? parent.due
+          due: qa.due ?? parent.due,
+          // @labels typed in the subtask title (they used to be dropped).
+          labels: qa.labels
         });
         new import_obsidian6.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         close();
