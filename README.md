@@ -111,7 +111,7 @@ Each task shows its title, due date, priority, project and labels, plus a badge 
 
 **Right-click (context menu)** on a task for quick actions:
 
-- **Edit task**: full editor in a modal: title, due date in natural language (same grammar as quick-add: `tomorrow 15h30`, `in 3 days`, `15/01/2027`), priority, project, labels and description; works the same on desktop and mobile
+- **Edit task**: full editor in a modal: title, due date in natural language (same grammar as quick-add: `tomorrow 15h30`, `in 3 days`, `15/01/2027`), priority, project, labels and description; works the same on desktop and mobile. A new project or label can be created from there (last entry of the project list, `+ New label…` chip) without leaving the dialog
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
 - **Labels**: toggle any synced label (✓ marks the ones the task already has)

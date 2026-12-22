@@ -66,6 +66,8 @@ export const strings: typeof frStrings = {
   "editor.project": "プロジェクト",
   "editor.no-project": "プロジェクトなし",
   "editor.labels": "ラベル",
+  "editor.new-project": "+ 新しいプロジェクト…",
+  "editor.new-label": "+ 新しいラベル…",
   "editor.description": "説明",
   "editor.save": "保存",
   "task-saved": "タスクを更新しました",

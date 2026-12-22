@@ -2,6 +2,9 @@ import { App, Modal, Notice } from "obsidian";
 import { t, tf } from "./i18n";
 import { parseQuickAdd } from "./quickadd";
 import { noticeForError } from "./notices";
+import { NameModal } from "./namemodal";
+import { createTokenEntity } from "./tokencreate";
+import { listNames } from "./autocomplete";
 import type { SyncEngine, SyncStore } from "./sync";
 import type { Task, DueDate, Project, Label } from "./types";
 
@@ -71,6 +74,9 @@ function dueToText(due: DueDate | null): string {
   if (!due) return "";
   return due.time ? `${due.date} ${due.time}` : due.date;
 }
+
+/** Option value of the "new project" entry in the project select. */
+const NEW_PROJECT = "__new__";
 
 type EditorLabelKey =
   | "editor.title"
@@ -164,16 +170,35 @@ export class TaskEditorModal extends Modal {
       opt.value = project.id;
       opt.textContent = project.name;
     }
+    // Last entry: ask for a name and create the project (the select cannot
+    // hold a text field, so creation goes through the name dialog).
+    const newProjOpt = projSelect.createEl("option");
+    newProjOpt.value = NEW_PROJECT;
+    newProjOpt.textContent = t("editor.new-project");
     projSelect.value = this.task.project_id ?? "";
-
-    // ── Labels ──
-    const labelIds = new Set(this.task.labels ?? []);
-    const labels = this.labelChoices();
-    if (labels.length > 0) {
-      const labelRow = this.field(el, "editor.labels").createDiv({
-        cls: "opentodo-editor-labels",
+    projSelect.addEventListener("change", () => {
+      if (projSelect.value !== NEW_PROJECT) return;
+      // Until the project exists there is nothing to select: fall back to
+      // the current value, the dialog selects the new one on success.
+      projSelect.value = this.task.project_id ?? "";
+      this.promptCreate("#", (name) => {
+        const created = this.engine.findProjectByName(name);
+        if (!created) return;
+        const opt = projSelect.createEl("option");
+        opt.value = created.id;
+        opt.textContent = created.name;
+        projSelect.value = created.id;
       });
-      for (const label of labels) {
+    });
+
+    // ── Labels (always shown: the row also carries the "new label" chip) ──
+    const labelIds = new Set(this.task.labels ?? []);
+    const labelRow = this.field(el, "editor.labels").createDiv({
+      cls: "opentodo-editor-labels",
+    });
+    const renderLabels = () => {
+      labelRow.empty();
+      for (const label of this.labelChoices()) {
         const chip = labelRow.createEl("button", {
           cls: "ot-chip opentodo-editor-chip",
           text: label.name,
@@ -188,7 +213,20 @@ export class TaskEditorModal extends Modal {
           chip.toggleClass("is-on", labelIds.has(label.id));
         });
       }
-    }
+      const addChip = labelRow.createEl("button", {
+        cls: "ot-chip opentodo-editor-chip opentodo-editor-chip--new",
+        text: t("editor.new-label"),
+      });
+      addChip.addEventListener("click", () => {
+        this.promptCreate("@", (name) => {
+          const created = this.engine.findLabelByName(name);
+          if (!created) return;
+          labelIds.add(created.id);
+          renderLabels();
+        });
+      });
+    };
+    renderLabels();
 
     // ── Description ──
     const descInput = this.field(el, "editor.description").createEl("textarea", {
@@ -249,6 +287,24 @@ export class TaskEditorModal extends Modal {
       titleInput.focus();
       titleInput.select();
     }, 10);
+  }
+
+  /**
+   * Ask for a name and create that project (#) or label (@), reusing the
+   * dialog of the "Create a project/label" commands. `onCreated` runs with
+   * the name once the server has it (the store already holds the entity).
+   */
+  private promptCreate(prefix: "#" | "@", onCreated: (name: string) => void): void {
+    new NameModal(this.app, {
+      title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
+      placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
+      existing: () => listNames(this.engine, prefix),
+      onSubmit: async (name) => {
+        const ok = await createTokenEntity(this.engine, prefix, name);
+        if (ok) onCreated(name);
+        return ok;
+      },
+    }).open();
   }
 
   /** Label above a control; the control itself is appended by the caller. */

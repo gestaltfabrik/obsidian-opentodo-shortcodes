@@ -64,6 +64,8 @@ export const strings = {
   "editor.project": "Projet",
   "editor.no-project": "Sans projet",
   "editor.labels": "Étiquettes",
+  "editor.new-project": "+ Nouveau projet…",
+  "editor.new-label": "+ Nouvelle étiquette…",
   "editor.description": "Description",
   "editor.save": "Enregistrer",
   "task-saved": "Tâche modifiée",

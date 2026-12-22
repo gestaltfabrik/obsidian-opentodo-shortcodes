@@ -66,6 +66,8 @@ export const strings: typeof frStrings = {
   "editor.project": "Proyecto",
   "editor.no-project": "Sin proyecto",
   "editor.labels": "Etiquetas",
+  "editor.new-project": "+ Nuevo proyecto…",
+  "editor.new-label": "+ Nueva etiqueta…",
   "editor.description": "Descripción",
   "editor.save": "Guardar",
   "task-saved": "Tarea actualizada",

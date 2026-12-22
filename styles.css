@@ -1111,6 +1111,12 @@ body.theme-dark {
   border-color: var(--interactive-accent);
 }
 
+/* "+ New label…" chip: a dashed, quieter affordance */
+.opentodo-editor-chip--new {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
 .opentodo-editor-footer {
   display: flex;
   justify-content: flex-end;
