@@ -341,11 +341,15 @@ Tasks created from Obsidian carry an `obsidian` origin with an `obsidian://` lin
 
 ### Offline: creations are queued
 
-When the server is unreachable, a task you create (block input, quick-add, subtask) is not lost: it is **queued** and shown in the blocks with a *Queued* badge. The queue is replayed by the next successful sync exchange (one poll interval after the connection comes back, or right away with **Refresh**). If Obsidian started while offline, polling has not started yet: the queue is replayed at the next note switch or with **Refresh**. Every creation carries an `Idempotency-Key`, so a retry can never create a duplicate.
+When the server is unreachable, a task you create (block input, quick-add, subtask) is not lost: it is **queued** and shown in the blocks with a *Queued* badge. The queue is replayed as soon as Obsidian reports that the network is back, otherwise by the next successful sync exchange: one poll interval after the connection returns, or right away with **Refresh**. If Obsidian started while offline, polling has not started yet: the queue is replayed at the next note switch, when the network returns, or with **Refresh**. Every creation carries an `Idempotency-Key`, so a retry can never create a duplicate.
 
 The queue is stored in the plugin data, so it survives a restart of Obsidian. It is cleared when you disconnect from the server.
 
 A queued task stays read-only (no editing, completion or OpenTodo link) until it has been sent. A network failure, or a server error (5xx), simply postpones the replay to the next sync exchange. A creation the server refuses for good is dropped with a notice; when the token itself is refused (401), the whole queue is kept until the token is fixed.
+
+A mistaken entry can be given up before it is sent: **right-click the queued task** and pick **Remove from queue**. It is never sent and the row disappears (an entry already being sent cannot be recalled: if the server creates it, the row becomes the real task).
+
+While the queue is not empty, the plugin settings show how many creations are waiting, with a **Send now** button that forces a sync exchange.
 
 **Known limitations (planned)**
 
@@ -377,7 +381,7 @@ Every request to your server carries your API token in an `Authorization: Bearer
 
 - **"OpenTodo API 401" / invalid token**: check the token in OpenTodo (Settings → Integrations → API tokens) and paste it again in the plugin settings; it is stored in Obsidian's secret storage, not in the vault.
 - **A block shows "No tasks match this filter"**: check the filter syntax (a parse error is shown in the block), then press **Refresh**.
-- **A task stays on *Queued***: the server has not answered yet. Switch notes or press **Refresh** (see [Offline: creations are queued](#offline-creations-are-queued)); if the token is refused, the queue waits until it is fixed.
+- **A task stays on *Queued***: the server has not answered yet. Switch notes or press **Refresh** (see [Offline: creations are queued](#offline-creations-are-queued)); if the token is refused, the queue waits until it is fixed. To give up on it, right-click the task and pick **Remove from queue**.
 - **Changes made in the OpenTodo app do not appear**: that is the polling, up to *Refresh interval* seconds (see [Known limitation](#known-limitation-no-real-time-updates)).
 
 ## Contributing

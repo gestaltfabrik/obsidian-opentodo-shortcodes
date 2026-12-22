@@ -573,6 +573,35 @@ var SyncEngine = class {
       return this.queueCreate(payload, key);
     }
   }
+  /** Creations waiting to be sent (settings counter). */
+  get pendingCount() {
+    return this.outbox.length;
+  }
+  /**
+   * Take an item out of the queue and drop its pending row. By identity, not
+   * by position: the user can remove an item while a replay is running, and
+   * a `shift()` would then drop the *next* item instead of the one that was
+   * sent.
+   */
+  removeOutboxItem(item) {
+    const i = this.outbox.indexOf(item);
+    if (i >= 0) this.outbox.splice(i, 1);
+    this.tasks.delete(pendingTaskId(item));
+  }
+  /**
+   * Drop a queued creation for good: its pending row disappears from the
+   * blocks and it is never sent (a mistaken entry). Takes the id of the
+   * pending row, the one the blocks show (`pending:<key>`). An item whose
+   * POST is already in flight cannot be recalled: if the server creates it,
+   * the row becomes the real task.
+   */
+  dropOutboxItem(pendingId) {
+    const item = this.outbox.find((i) => pendingTaskId(i) === pendingId);
+    if (!item) return;
+    this.removeOutboxItem(item);
+    this.onOutboxChange?.([...this.outbox]);
+    this.notifyListeners();
+  }
   /** Keep a failed creation in the outbox and show a placeholder right away. */
   queueCreate(payload, key) {
     const item = { id: key, payload, createdAt: Date.now() };
@@ -599,16 +628,14 @@ var SyncEngine = class {
         const item = this.outbox[0];
         try {
           const created = await this.api.createTask(item.payload, item.id);
-          this.outbox.shift();
-          this.tasks.delete(pendingTaskId(item));
+          this.removeOutboxItem(item);
           this.tasks.set(created.id, created);
           sent++;
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
           if (isNetworkError(msg) || isTransientServerError(e)) break;
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
-          this.outbox.shift();
-          this.tasks.delete(pendingTaskId(item));
+          this.removeOutboxItem(item);
           dropped = true;
           this.onOutboxError?.(item, msg);
         }
@@ -923,6 +950,7 @@ var strings = {
   "badge.recurring": "R\xE9current",
   "badge.habit": "Habitude",
   "badge.pending": "En attente",
+  "queue.remove": "Retirer de la file d'attente",
   "priority": "Priorit\xE9",
   "subtask-created": "Sous-t\xE2che cr\xE9\xE9e : {title}",
   "task-deleted": "T\xE2che supprim\xE9e",
@@ -952,6 +980,9 @@ var strings = {
   "settings.poll-interval": "Intervalle d'actualisation (secondes)",
   "settings.poll-interval-desc": "Fr\xE9quence d'interrogation du serveur. 30 par d\xE9faut, 10 minimum.",
   "settings.display-heading": "Affichage",
+  "settings.queue-heading": "Cr\xE9ations en attente",
+  "settings.queue-pending-desc": "Cr\xE9\xE9es pendant que le serveur \xE9tait injoignable. Elles seront envoy\xE9es \xE0 la prochaine synchronisation r\xE9ussie.",
+  "settings.send-now": "Envoyer maintenant",
   "offline-create": "Hors ligne - la modification n'a pas pu \xEAtre enregistr\xE9e. Reconnectez-vous et r\xE9essayez.",
   "cancel": "Annuler",
   "create": "Cr\xE9er",
@@ -1052,6 +1083,8 @@ var templates = {
   "task-queued": (title) => `Hors ligne : \xAB ${title} \xBB est en attente, elle sera cr\xE9\xE9e au retour de la connexion`,
   "outbox-flushed": (n) => `${n} t\xE2che${n !== 1 ? "s" : ""} en attente cr\xE9\xE9e${n !== 1 ? "s" : ""}`,
   "outbox-dropped": (title, msg) => `T\xE2che en attente abandonn\xE9e : ${title} (${msg})`,
+  "queue.removed": (title) => `Retir\xE9e de la file d'attente : ${title}`,
+  "settings.queue-pending": (n) => `${n} cr\xE9ation${n !== 1 ? "s" : ""} en attente d'envoi`,
   "create-failed": (msg) => `\xC9chec de cr\xE9ation : ${msg}`,
   "update-failed": (msg) => `\xC9chec de mise \xE0 jour : ${msg}`,
   "delete-confirm": (title) => `Supprimer \xAB ${title} \xBB ?`,
@@ -1091,6 +1124,7 @@ var strings2 = {
   "badge.recurring": "Recurring",
   "badge.habit": "Habit",
   "badge.pending": "Queued",
+  "queue.remove": "Remove from queue",
   "priority": "Priority",
   "subtask-created": "Subtask created",
   "task-deleted": "Task deleted",
@@ -1120,6 +1154,9 @@ var strings2 = {
   "settings.poll-interval": "Refresh interval (seconds)",
   "settings.poll-interval-desc": "How often the server is polled. 30 by default, 10 minimum.",
   "settings.display-heading": "Display",
+  "settings.queue-heading": "Pending creations",
+  "settings.queue-pending-desc": "Created while the server was unreachable. They are sent at the next successful sync.",
+  "settings.send-now": "Send now",
   "offline-create": "Offline - the change could not be saved. Reconnect and try again.",
   "cancel": "Cancel",
   "create": "Create",
@@ -1220,6 +1257,8 @@ var templates2 = {
   "task-queued": (title) => `Offline: "${title}" is queued, it will be created when the connection is back`,
   "outbox-flushed": (n) => `${n} queued task${n !== 1 ? "s" : ""} created`,
   "outbox-dropped": (title, msg) => `Queued task dropped: ${title} (${msg})`,
+  "queue.removed": (title) => `Removed from the queue: ${title}`,
+  "settings.queue-pending": (n) => `${n} queued creation${n !== 1 ? "s" : ""} waiting to be sent`,
   "create-failed": (msg) => `Creation failed: ${msg}`,
   "update-failed": (msg) => `Update failed: ${msg}`,
   "delete-confirm": (title) => `Delete "${title}"?`,
@@ -1258,6 +1297,7 @@ var strings3 = {
   "badge.recurring": "Wiederkehrend",
   "badge.habit": "Gewohnheit",
   "badge.pending": "Ausstehend",
+  "queue.remove": "Aus der Warteschlange entfernen",
   "priority": "Priorit\xE4t",
   "subtask-created": "Teilaufgabe erstellt",
   "task-deleted": "Aufgabe gel\xF6scht",
@@ -1287,6 +1327,9 @@ var strings3 = {
   "settings.poll-interval": "Aktualisierungsintervall (Sekunden)",
   "settings.poll-interval-desc": "Wie oft der Server abgefragt wird. Standard 30, Minimum 10.",
   "settings.display-heading": "Anzeige",
+  "settings.queue-heading": "Ausstehende Erstellungen",
+  "settings.queue-pending-desc": "Erstellt, w\xE4hrend der Server nicht erreichbar war. Sie werden bei der n\xE4chsten erfolgreichen Synchronisierung gesendet.",
+  "settings.send-now": "Jetzt senden",
   "offline-create": "Offline - die \xC4nderung konnte nicht gespeichert werden. Verbindung wiederherstellen und erneut versuchen.",
   "cancel": "Abbrechen",
   "create": "Erstellen",
@@ -1387,6 +1430,8 @@ var templates3 = {
   "task-queued": (title) => `Offline: \u201E${title}\u201C wartet und wird erstellt, sobald die Verbindung wieder da ist`,
   "outbox-flushed": (n) => `${n} ausstehende Aufgabe${n !== 1 ? "n" : ""} erstellt`,
   "outbox-dropped": (title, msg) => `Ausstehende Aufgabe verworfen: ${title} (${msg})`,
+  "queue.removed": (title) => `Aus der Warteschlange entfernt: ${title}`,
+  "settings.queue-pending": (n) => n === 1 ? "1 ausstehende Erstellung wartet auf das Senden" : `${n} ausstehende Erstellungen warten auf das Senden`,
   "create-failed": (msg) => `Erstellung fehlgeschlagen: ${msg}`,
   "update-failed": (msg) => `Aktualisierung fehlgeschlagen: ${msg}`,
   "delete-confirm": (title) => `"${title}" l\xF6schen?`,
@@ -1425,6 +1470,7 @@ var strings4 = {
   "badge.recurring": "Recurrente",
   "badge.habit": "H\xE1bito",
   "badge.pending": "En cola",
+  "queue.remove": "Quitar de la cola",
   "priority": "Prioridad",
   "subtask-created": "Subtarea creada",
   "task-deleted": "Tarea eliminada",
@@ -1454,6 +1500,9 @@ var strings4 = {
   "settings.poll-interval": "Intervalo de actualizaci\xF3n (segundos)",
   "settings.poll-interval-desc": "Frecuencia de consulta al servidor. 30 por defecto, 10 m\xEDnimo.",
   "settings.display-heading": "Visualizaci\xF3n",
+  "settings.queue-heading": "Creaciones en cola",
+  "settings.queue-pending-desc": "Creadas mientras el servidor no era accesible. Se enviar\xE1n en la pr\xF3xima sincronizaci\xF3n correcta.",
+  "settings.send-now": "Enviar ahora",
   "offline-create": "Sin conexi\xF3n - no se pudo guardar el cambio. Reconecta e int\xE9ntalo de nuevo.",
   "cancel": "Cancelar",
   "create": "Crear",
@@ -1554,6 +1603,8 @@ var templates4 = {
   "task-queued": (title) => `Sin conexi\xF3n: "${title}" est\xE1 en cola, se crear\xE1 cuando vuelva la conexi\xF3n`,
   "outbox-flushed": (n) => `${n} tarea${n !== 1 ? "s" : ""} en cola creada${n !== 1 ? "s" : ""}`,
   "outbox-dropped": (title, msg) => `Tarea en cola descartada: ${title} (${msg})`,
+  "queue.removed": (title) => `Quitada de la cola: ${title}`,
+  "settings.queue-pending": (n) => `${n} creacion${n !== 1 ? "es" : ""} en cola esperando env\xEDo`,
   "create-failed": (msg) => `Error al crear: ${msg}`,
   "update-failed": (msg) => `Error al actualizar: ${msg}`,
   "delete-confirm": (title) => `\xBFEliminar "${title}"?`,
@@ -1592,6 +1643,7 @@ var strings5 = {
   "badge.recurring": "Ricorrente",
   "badge.habit": "Abitudine",
   "badge.pending": "In coda",
+  "queue.remove": "Rimuovi dalla coda",
   "priority": "Priorit\xE0",
   "subtask-created": "Sottoattivit\xE0 creata",
   "task-deleted": "Attivit\xE0 eliminata",
@@ -1621,6 +1673,9 @@ var strings5 = {
   "settings.poll-interval": "Intervallo di aggiornamento (secondi)",
   "settings.poll-interval-desc": "Ogni quanto viene interrogato il server. 30 di default, 10 minimo.",
   "settings.display-heading": "Visualizzazione",
+  "settings.queue-heading": "Creazioni in coda",
+  "settings.queue-pending-desc": "Create mentre il server non era raggiungibile. Verranno inviate alla prossima sincronizzazione riuscita.",
+  "settings.send-now": "Invia ora",
   "offline-create": "Offline - non \xE8 stato possibile salvare la modifica. Riconnettiti e riprova.",
   "cancel": "Annulla",
   "create": "Crea",
@@ -1721,6 +1776,8 @@ var templates5 = {
   "task-queued": (title) => `Offline: "${title}" \xE8 in coda, verr\xE0 creata quando torna la connessione`,
   "outbox-flushed": (n) => `${n} attivit\xE0 in coda creat${n !== 1 ? "e" : ""}`,
   "outbox-dropped": (title, msg) => `Attivit\xE0 in coda scartata: ${title} (${msg})`,
+  "queue.removed": (title) => `Rimossa dalla coda: ${title}`,
+  "settings.queue-pending": (n) => `${n} creazion${n !== 1 ? "i" : "e"} in coda in attesa di invio`,
   "create-failed": (msg) => `Creazione fallita: ${msg}`,
   "update-failed": (msg) => `Aggiornamento non riuscito: ${msg}`,
   "delete-confirm": (title) => `Eliminare "${title}"?`,
@@ -1759,6 +1816,7 @@ var strings6 = {
   "badge.recurring": "Herhalend",
   "badge.habit": "Gewoonte",
   "badge.pending": "In wachtrij",
+  "queue.remove": "Uit de wachtrij verwijderen",
   "priority": "Prioriteit",
   "subtask-created": "Subtaak aangemaakt",
   "task-deleted": "Taak verwijderd",
@@ -1788,6 +1846,9 @@ var strings6 = {
   "settings.poll-interval": "Vernieuwingsinterval (seconden)",
   "settings.poll-interval-desc": "Hoe vaak de server wordt bevraagd. 30 standaard, 10 minimum.",
   "settings.display-heading": "Weergave",
+  "settings.queue-heading": "Creaties in de wachtrij",
+  "settings.queue-pending-desc": "Aangemaakt terwijl de server onbereikbaar was. Ze worden verzonden bij de volgende geslaagde synchronisatie.",
+  "settings.send-now": "Nu verzenden",
   "offline-create": "Offline - de wijziging kon niet worden opgeslagen. Maak opnieuw verbinding en probeer het opnieuw.",
   "cancel": "Annuleren",
   "create": "Aanmaken",
@@ -1888,6 +1949,8 @@ var templates6 = {
   "task-queued": (title) => `Offline: "${title}" staat in de wachtrij en wordt aangemaakt zodra de verbinding terug is`,
   "outbox-flushed": (n) => `${n} taak${n !== 1 ? "en" : ""} uit de wachtrij aangemaakt`,
   "outbox-dropped": (title, msg) => `Taak uit de wachtrij verwijderd: ${title} (${msg})`,
+  "queue.removed": (title) => `Uit de wachtrij verwijderd: ${title}`,
+  "settings.queue-pending": (n) => `${n} creatie${n !== 1 ? "s" : ""} in de wachtrij om te verzenden`,
   "create-failed": (msg) => `Aanmaken mislukt: ${msg}`,
   "update-failed": (msg) => `Bijwerken mislukt: ${msg}`,
   "delete-confirm": (title) => `"${title}" verwijderen?`,
@@ -1926,6 +1989,7 @@ var strings7 = {
   "badge.recurring": "Cykliczne",
   "badge.habit": "Nawyk",
   "badge.pending": "W kolejce",
+  "queue.remove": "Usu\u0144 z kolejki",
   "priority": "Priorytet",
   "subtask-created": "Podzadanie utworzone",
   "task-deleted": "Zadanie usuni\u0119te",
@@ -1955,6 +2019,9 @@ var strings7 = {
   "settings.poll-interval": "Interwa\u0142 od\u015Bwie\u017Cania (sekundy)",
   "settings.poll-interval-desc": "Jak cz\u0119sto odpytywany jest serwer. Domy\u015Blnie 30, minimum 10.",
   "settings.display-heading": "Wy\u015Bwietlanie",
+  "settings.queue-heading": "Utworzenia w kolejce",
+  "settings.queue-pending-desc": "Utworzone, gdy serwer by\u0142 nieosi\u0105galny. Zostan\u0105 wys\u0142ane przy nast\u0119pnej udanej synchronizacji.",
+  "settings.send-now": "Wy\u015Blij teraz",
   "offline-create": "Offline - nie uda\u0142o si\u0119 zapisa\u0107 zmiany. Po\u0142\u0105cz si\u0119 ponownie i spr\xF3buj jeszcze raz.",
   "cancel": "Anuluj",
   "create": "Utw\xF3rz",
@@ -2055,6 +2122,8 @@ var templates7 = {
   "task-queued": (title) => `Offline: \u201E${title}\u201D czeka w kolejce i zostanie utworzone po powrocie po\u0142\u0105czenia`,
   "outbox-flushed": (n) => `Z kolejki utworzono: ${n}`,
   "outbox-dropped": (title, msg) => `Odrzucono zadanie z kolejki: ${title} (${msg})`,
+  "queue.removed": (title) => `Usuni\u0119to z kolejki: ${title}`,
+  "settings.queue-pending": (n) => `Oczekuje na wys\u0142anie: ${n}`,
   "create-failed": (msg) => `Tworzenie nie powiod\u0142o si\u0119: ${msg}`,
   "update-failed": (msg) => `Aktualizacja nie powiod\u0142a si\u0119: ${msg}`,
   "delete-confirm": (title) => `Usun\u0105\u0107 "${title}"?`,
@@ -2093,6 +2162,7 @@ var strings8 = {
   "badge.recurring": "Recorrente",
   "badge.habit": "H\xE1bito",
   "badge.pending": "Na fila",
+  "queue.remove": "Remover da fila",
   "priority": "Prioridade",
   "subtask-created": "Subtarefa criada",
   "task-deleted": "Tarefa exclu\xEDda",
@@ -2122,6 +2192,9 @@ var strings8 = {
   "settings.poll-interval": "Intervalo de atualiza\xE7\xE3o (segundos)",
   "settings.poll-interval-desc": "Frequ\xEAncia de consulta ao servidor. 30 por padr\xE3o, 10 m\xEDnimo.",
   "settings.display-heading": "Exibi\xE7\xE3o",
+  "settings.queue-heading": "Cria\xE7\xF5es na fila",
+  "settings.queue-pending-desc": "Criadas enquanto o servidor estava inacess\xEDvel. Ser\xE3o enviadas na pr\xF3xima sincroniza\xE7\xE3o bem-sucedida.",
+  "settings.send-now": "Enviar agora",
   "offline-create": "Sem conex\xE3o - n\xE3o foi poss\xEDvel guardar a altera\xE7\xE3o. Reconecte e tente novamente.",
   "cancel": "Cancelar",
   "create": "Criar",
@@ -2222,6 +2295,8 @@ var templates8 = {
   "task-queued": (title) => `Offline: "${title}" est\xE1 na fila, ser\xE1 criada quando a conex\xE3o voltar`,
   "outbox-flushed": (n) => `${n} tarefa${n !== 1 ? "s" : ""} da fila criada${n !== 1 ? "s" : ""}`,
   "outbox-dropped": (title, msg) => `Tarefa da fila descartada: ${title} (${msg})`,
+  "queue.removed": (title) => `Removida da fila: ${title}`,
+  "settings.queue-pending": (n) => `${n} cria\xE7${n !== 1 ? "\xF5es" : "\xE3o"} na fila para enviar`,
   "create-failed": (msg) => `Falha ao criar: ${msg}`,
   "update-failed": (msg) => `Falha ao atualizar: ${msg}`,
   "delete-confirm": (title) => `Excluir "${title}"?`,
@@ -2260,6 +2335,7 @@ var strings9 = {
   "badge.recurring": "Yinelenen",
   "badge.habit": "Al\u0131\u015Fkanl\u0131k",
   "badge.pending": "Kuyrukta",
+  "queue.remove": "Kuyruktan kald\u0131r",
   "priority": "\xD6ncelik",
   "subtask-created": "Alt g\xF6rev olu\u015Fturuldu",
   "task-deleted": "G\xF6rev silindi",
@@ -2289,6 +2365,9 @@ var strings9 = {
   "settings.poll-interval": "Yenileme aral\u0131\u011F\u0131 (saniye)",
   "settings.poll-interval-desc": "Sunucunun ne s\u0131kl\u0131kla sorgulanaca\u011F\u0131. Varsay\u0131lan 30, en az 10.",
   "settings.display-heading": "G\xF6r\xFCn\xFCm",
+  "settings.queue-heading": "Kuyruktaki olu\u015Fturmalar",
+  "settings.queue-pending-desc": "Sunucuya ula\u015F\u0131lamad\u0131\u011F\u0131 s\u0131rada olu\u015Fturuldu. Bir sonraki ba\u015Far\u0131l\u0131 e\u015Fitlemede g\xF6nderilir.",
+  "settings.send-now": "\u015Eimdi g\xF6nder",
   "offline-create": "\xC7evrimd\u0131\u015F\u0131 - de\u011Fi\u015Fiklik kaydedilemedi. Yeniden ba\u011Flan\u0131n ve tekrar deneyin.",
   "cancel": "\u0130ptal",
   "create": "Olu\u015Ftur",
@@ -2389,6 +2468,8 @@ var templates9 = {
   "task-queued": (title) => `\xC7evrimd\u0131\u015F\u0131: "${title}" kuyrukta, ba\u011Flant\u0131 geri geldi\u011Finde olu\u015Fturulacak`,
   "outbox-flushed": (n) => `Kuyruktan ${n} g\xF6rev olu\u015Fturuldu`,
   "outbox-dropped": (title, msg) => `Kuyruktaki g\xF6rev at\u0131ld\u0131: ${title} (${msg})`,
+  "queue.removed": (title) => `Kuyruktan kald\u0131r\u0131ld\u0131: ${title}`,
+  "settings.queue-pending": (n) => `G\xF6nderilmeyi bekleyen ${n} olu\u015Fturma`,
   "create-failed": (msg) => `Olu\u015Fturma ba\u015Far\u0131s\u0131z: ${msg}`,
   "update-failed": (msg) => `G\xFCncelleme ba\u015Far\u0131s\u0131z: ${msg}`,
   "delete-confirm": (title) => `"${title}" silinsin mi?`,
@@ -2427,6 +2508,7 @@ var strings10 = {
   "badge.recurring": "\u041F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0449\u0430\u044F\u0441\u044F",
   "badge.habit": "\u041F\u0440\u0438\u0432\u044B\u0447\u043A\u0430",
   "badge.pending": "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
+  "queue.remove": "\u0423\u0431\u0440\u0430\u0442\u044C \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
   "priority": "\u041F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
   "subtask-created": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430",
   "task-deleted": "\u0417\u0430\u0434\u0430\u0447\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0430",
@@ -2456,6 +2538,9 @@ var strings10 = {
   "settings.poll-interval": "\u0418\u043D\u0442\u0435\u0440\u0432\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F (\u0441\u0435\u043A\u0443\u043D\u0434\u044B)",
   "settings.poll-interval-desc": "\u041A\u0430\u043A \u0447\u0430\u0441\u0442\u043E \u043E\u043F\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u0441\u0435\u0440\u0432\u0435\u0440. \u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E 30, \u043C\u0438\u043D\u0438\u043C\u0443\u043C 10.",
   "settings.display-heading": "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435",
+  "settings.queue-heading": "\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
+  "settings.queue-pending-desc": "\u0421\u043E\u0437\u0434\u0430\u043D\u044B, \u043F\u043E\u043A\u0430 \u0441\u0435\u0440\u0432\u0435\u0440 \u0431\u044B\u043B \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D. \u0411\u0443\u0434\u0443\u0442 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u044B \u043F\u0440\u0438 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0439 \u0443\u0441\u043F\u0435\u0448\u043D\u043E\u0439 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438.",
+  "settings.send-now": "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0441\u0435\u0439\u0447\u0430\u0441",
   "offline-create": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 - \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C. \u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
   "cancel": "\u041E\u0442\u043C\u0435\u043D\u0430",
   "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
@@ -2565,6 +2650,8 @@ var templates10 = {
   "task-queued": (title) => `\u041D\u0435\u0442 \u0441\u0435\u0442\u0438: \xAB${title}\xBB \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438, \u0437\u0430\u0434\u0430\u0447\u0430 \u0431\u0443\u0434\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u0430, \u043A\u043E\u0433\u0434\u0430 \u0441\u0432\u044F\u0437\u044C \u0432\u0435\u0440\u043D\u0451\u0442\u0441\u044F`,
   "outbox-flushed": (n) => `\u0421\u043E\u0437\u0434\u0430\u043D\u043E \u0437\u0430\u0434\u0430\u0447 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438: ${n}`,
   "outbox-dropped": (title, msg) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043E\u0442\u0431\u0440\u043E\u0448\u0435\u043D\u0430: ${title} (${msg})`,
+  "queue.removed": (title) => `\u0423\u0431\u0440\u0430\u043D\u043E \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438: ${title}`,
+  "settings.queue-pending": (n) => `\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043D\u0430 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0443: ${n}`,
   "create-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C: ${msg}`,
   "update-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C: ${msg}`,
   "delete-confirm": (title) => `\u0423\u0434\u0430\u043B\u0438\u0442\u044C \xAB${title}\xBB?`,
@@ -2603,6 +2690,7 @@ var strings11 = {
   "badge.recurring": "Recurent",
   "badge.habit": "Obicei",
   "badge.pending": "\xCEn coad\u0103",
+  "queue.remove": "Scoate din coad\u0103",
   "priority": "Prioritate",
   "subtask-created": "Subsarcin\u0103 creat\u0103",
   "task-deleted": "Sarcin\u0103 \u0219tears\u0103",
@@ -2632,6 +2720,9 @@ var strings11 = {
   "settings.poll-interval": "Interval de actualizare (secunde)",
   "settings.poll-interval-desc": "C\xE2t de des este interogat serverul. 30 implicit, minimum 10.",
   "settings.display-heading": "Afi\u0219are",
+  "settings.queue-heading": "Cre\u0103ri \xEEn coad\u0103",
+  "settings.queue-pending-desc": "Create c\xE2t serverul nu era accesibil. Vor fi trimise la urm\u0103toarea sincronizare reu\u0219it\u0103.",
+  "settings.send-now": "Trimite acum",
   "offline-create": "F\u0103r\u0103 conexiune - modificarea nu a putut fi salvat\u0103. Reconecta\u021Bi-v\u0103 \u0219i \xEEncerca\u021Bi din nou.",
   "cancel": "Anulare",
   "create": "Creare",
@@ -2738,6 +2829,8 @@ var templates11 = {
   "task-queued": (title) => `Offline: \u201E${title}\u201D este \xEEn coad\u0103 \u0219i va fi creat\u0103 c\xE2nd revine conexiunea`,
   "outbox-flushed": (n) => `${n} sarcin${n !== 1 ? "i" : "\u0103"} din coad\u0103 creat${n !== 1 ? "e" : "\u0103"}`,
   "outbox-dropped": (title, msg) => `Sarcin\u0103 din coad\u0103 abandonat\u0103: ${title} (${msg})`,
+  "queue.removed": (title) => `Scoas\u0103 din coad\u0103: ${title}`,
+  "settings.queue-pending": (n) => `${n} cre${n !== 1 ? "\u0103ri" : "are"} \xEEn coad\u0103, de trimis`,
   "create-failed": (msg) => `Creare e\u0219uat\u0103: ${msg}`,
   "update-failed": (msg) => `Actualizare e\u0219uat\u0103: ${msg}`,
   "delete-confirm": (title) => `\u0218tergi "${title}"?`,
@@ -2776,6 +2869,7 @@ var strings12 = {
   "badge.recurring": "\u7E70\u308A\u8FD4\u3057",
   "badge.habit": "\u7FD2\u6163",
   "badge.pending": "\u30AD\u30E5\u30FC\u5F85\u3061",
+  "queue.remove": "\u30AD\u30E5\u30FC\u304B\u3089\u524A\u9664",
   "priority": "\u512A\u5148\u5EA6",
   "subtask-created": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F",
   "task-deleted": "\u30BF\u30B9\u30AF\u3092\u524A\u9664\u3057\u307E\u3057\u305F",
@@ -2805,6 +2899,9 @@ var strings12 = {
   "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
   "settings.poll-interval-desc": "\u30B5\u30FC\u30D0\u30FC\u3092\u554F\u3044\u5408\u308F\u305B\u308B\u983B\u5EA6\u3002\u65E2\u5B9A\u306F 30\u3001\u6700\u5C0F 10\u3002",
   "settings.display-heading": "\u8868\u793A",
+  "settings.queue-heading": "\u30AD\u30E5\u30FC\u5F85\u3061\u306E\u4F5C\u6210",
+  "settings.queue-pending-desc": "\u30B5\u30FC\u30D0\u30FC\u306B\u63A5\u7D9A\u3067\u304D\u306A\u3044\u9593\u306B\u4F5C\u6210\u3055\u308C\u307E\u3057\u305F\u3002\u6B21\u306E\u540C\u671F\u304C\u6210\u529F\u3057\u305F\u3068\u304D\u306B\u9001\u4FE1\u3055\u308C\u307E\u3059\u3002",
+  "settings.send-now": "\u4ECA\u3059\u3050\u9001\u4FE1",
   "offline-create": "\u30AA\u30D5\u30E9\u30A4\u30F3 - \u5909\u66F4\u3092\u4FDD\u5B58\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u63A5\u7D9A\u3092\u56DE\u5FA9\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
   "create": "\u4F5C\u6210",
@@ -2905,6 +3002,8 @@ var templates12 = {
   "task-queued": (title) => `\u30AA\u30D5\u30E9\u30A4\u30F3\uFF1A${title} \u306F\u30AD\u30E5\u30FC\u306B\u5165\u308A\u307E\u3057\u305F\u3002\u63A5\u7D9A\u304C\u623B\u308B\u3068\u4F5C\u6210\u3055\u308C\u307E\u3059`,
   "outbox-flushed": (n) => `\u30AD\u30E5\u30FC\u306E ${n} \u4EF6\u306E\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F`,
   "outbox-dropped": (title, msg) => `\u30AD\u30E5\u30FC\u306E\u30BF\u30B9\u30AF\u3092\u7834\u68C4\u3057\u307E\u3057\u305F\uFF1A${title} (${msg})`,
+  "queue.removed": (title) => `\u30AD\u30E5\u30FC\u304B\u3089\u524A\u9664\u3057\u307E\u3057\u305F\uFF1A${title}`,
+  "settings.queue-pending": (n) => `\u9001\u4FE1\u5F85\u3061\u306E\u4F5C\u6210 ${n} \u4EF6`,
   "create-failed": (msg) => `\u4F5C\u6210\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "update-failed": (msg) => `\u66F4\u65B0\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "delete-confirm": (title) => `\u300C${title}\u300D\u3092\u524A\u9664\u3057\u307E\u3059\u304B\uFF1F`,
@@ -2943,6 +3042,7 @@ var strings13 = {
   "badge.recurring": "\u91CD\u8907",
   "badge.habit": "\u7FD2\u6163",
   "badge.pending": "\u4F47\u5217\u4E2D",
+  "queue.remove": "\u5F9E\u4F47\u5217\u79FB\u9664",
   "priority": "\u512A\u5148\u9806\u5E8F",
   "subtask-created": "\u5DF2\u5EFA\u7ACB\u5B50\u4EFB\u52D9",
   "task-deleted": "\u5DF2\u522A\u9664\u4EFB\u52D9",
@@ -2972,6 +3072,9 @@ var strings13 = {
   "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
   "settings.poll-interval-desc": "\u67E5\u8A62\u4F3A\u670D\u5668\u7684\u983B\u7387\u3002\u9810\u8A2D 30\uFF0C\u6700\u5C0F 10\u3002",
   "settings.display-heading": "\u986F\u793A",
+  "settings.queue-heading": "\u4F47\u5217\u4E2D\u7684\u5EFA\u7ACB\u9805\u76EE",
+  "settings.queue-pending-desc": "\u5728\u4F3A\u670D\u5668\u7121\u6CD5\u9023\u7DDA\u6642\u5EFA\u7ACB\u3002\u4E0B\u4E00\u6B21\u540C\u6B65\u6210\u529F\u6642\u6703\u50B3\u9001\u3002",
+  "settings.send-now": "\u7ACB\u5373\u50B3\u9001",
   "offline-create": "\u96E2\u7DDA - \u7121\u6CD5\u5132\u5B58\u8B8A\u66F4\u3002\u8ACB\u91CD\u65B0\u9023\u7DDA\u5F8C\u518D\u8A66\u4E00\u6B21\u3002",
   "cancel": "\u53D6\u6D88",
   "create": "\u5EFA\u7ACB",
@@ -3072,6 +3175,8 @@ var templates13 = {
   "task-queued": (title) => `\u96E2\u7DDA\uFF1A\u5DF2\u5C07 ${title} \u52A0\u5165\u4F47\u5217\uFF0C\u9023\u7DDA\u6062\u5FA9\u5F8C\u6703\u5EFA\u7ACB`,
   "outbox-flushed": (n) => `\u5DF2\u5EFA\u7ACB\u4F47\u5217\u4E2D\u7684 ${n} \u500B\u4EFB\u52D9`,
   "outbox-dropped": (title, msg) => `\u5DF2\u6368\u68C4\u4F47\u5217\u4E2D\u7684\u4EFB\u52D9\uFF1A${title} (${msg})`,
+  "queue.removed": (title) => `\u5DF2\u5F9E\u4F47\u5217\u79FB\u9664\uFF1A${title}`,
+  "settings.queue-pending": (n) => `\u6709 ${n} \u500B\u5EFA\u7ACB\u9805\u76EE\u5F85\u50B3\u9001`,
   "create-failed": (msg) => `\u5EFA\u7ACB\u5931\u6557\uFF1A${msg}`,
   "update-failed": (msg) => `\u66F4\u65B0\u5931\u6557\uFF1A${msg}`,
   "delete-confirm": (title) => `\u522A\u9664\u300C${title}\u300D\uFF1F`,
@@ -5332,6 +5437,11 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         e.preventDefault();
         this.openTaskMenu(e, task);
       });
+    } else if (pending) {
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.openQueuedMenu(e, task);
+      });
     }
     const hasChildren = children && children.length > 0;
     const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0 || hasChildren || task.recurrence || task.habit;
@@ -5398,6 +5508,20 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       "_blank",
       "noopener"
     );
+  }
+  /**
+   * Context menu of a queued creation: it has no server id yet, so there is
+   * nothing to edit - only dropping it from the queue (a mistaken entry).
+   */
+  openQueuedMenu(evt, task) {
+    const menu = new import_obsidian9.Menu();
+    menu.addItem(
+      (item) => item.setTitle(t("queue.remove")).setIcon("trash").onClick(() => {
+        this.engine.dropOutboxItem(task.id);
+        new import_obsidian9.Notice(tf("queue.removed")(task.title));
+      })
+    );
+    menu.showAtMouseEvent(evt);
   }
   /** Context menu: quick date/priority edits, title, subtask, delete. */
   openTaskMenu(evt, task) {
@@ -6183,6 +6307,8 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
   sync;
   started = false;
   renderers = /* @__PURE__ */ new Set();
+  /** The settings tab, to refresh the queue row while it is on screen. */
+  settingsTab = null;
   async onload() {
     await this.loadSettings();
     setLocale();
@@ -6209,7 +6335,8 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
       this.renderers.add(renderer);
       renderer.register(() => this.renderers.delete(renderer));
     });
-    this.addSettingTab(new OpenTodoSettingsTab(this.app, this));
+    this.settingsTab = new OpenTodoSettingsTab(this.app, this);
+    this.addSettingTab(this.settingsTab);
     this.addCommand({
       id: "refresh",
       name: t("command.refresh"),
@@ -6275,6 +6402,11 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
         }
       }));
     }
+    this.registerDomEvent(window, "online", () => {
+      if (!this.api.configured) return;
+      if (!this.started) void this.startSync();
+      else void this.sync.refresh();
+    });
   }
   onunload() {
     this.sync.stop();
@@ -6356,6 +6488,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
         if (!this.api.configured) return;
         this.settings.outbox = items;
         this.saveSettingsDebounced();
+        if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
       onOutboxError: (item, msg) => {
         new import_obsidian12.Notice(tf("outbox-dropped")(item.payload.title, msg));
@@ -6542,6 +6675,20 @@ var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
             })
           );
           this.scheduleCredits();
+        }
+      });
+      definitions.push({
+        name: t("settings.queue-heading"),
+        desc: t("settings.queue-pending-desc"),
+        visible: () => this.plugin.sync.pendingCount > 0,
+        render: (setting) => {
+          setting.setName(tf("settings.queue-pending")(this.plugin.sync.pendingCount));
+          setting.addButton(
+            (btn) => btn.setButtonText(t("settings.send-now")).onClick(async () => {
+              await this.plugin.sync.refresh();
+              this.update();
+            })
+          );
         }
       });
       definitions.push({

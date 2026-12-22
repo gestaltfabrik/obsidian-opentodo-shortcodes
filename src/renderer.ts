@@ -678,6 +678,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         e.preventDefault();
         this.openTaskMenu(e, task);
       });
+    } else if (pending) {
+      // A queued creation has no server task to edit, but a mistaken entry
+      // must be removable from the queue. Offered in read-only mode too:
+      // the item never left this device, dropping it is not an edit of the
+      // server data.
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.openQueuedMenu(e, task);
+      });
     }
 
     // Line 2: metadata
@@ -761,6 +770,21 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       "_blank",
       "noopener",
     );
+  }
+
+  /**
+   * Context menu of a queued creation: it has no server id yet, so there is
+   * nothing to edit - only dropping it from the queue (a mistaken entry).
+   */
+  private openQueuedMenu(evt: MouseEvent, task: Task) {
+    const menu = new Menu();
+    menu.addItem((item) =>
+      item.setTitle(t("queue.remove")).setIcon("trash").onClick(() => {
+        this.engine.dropOutboxItem(task.id);
+        new Notice(tf("queue.removed")(task.title));
+      }),
+    );
+    menu.showAtMouseEvent(evt);
   }
 
   /** Context menu: quick date/priority edits, title, subtask, delete. */

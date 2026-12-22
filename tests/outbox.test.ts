@@ -368,4 +368,93 @@ describe("SyncEngine offline outbox", () => {
     expect(engine.tasks.has("srv-k2")).toBe(true);
     expect(engine.snapshot().tasks.map((t) => t.id).sort()).toEqual(["srv-k1", "srv-k2"]);
   });
+
+  it("counts the queued creations (settings counter)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+
+    expect(engine.pendingCount).toBe(0);
+    await engine.pushCreateTask({ title: "Milk" });
+    await engine.pushCreateTask({ title: "Bread" });
+    expect(engine.pendingCount).toBe(2);
+
+    api.state.offline = false;
+    await engine.refresh();
+    expect(engine.pendingCount).toBe(0);
+  });
+
+  it("dropOutboxItem removes the entry and its pending row", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+
+    const milk = await engine.pushCreateTask({ title: "Milk" });
+    const bread = await engine.pushCreateTask({ title: "Bread" });
+
+    engine.dropOutboxItem(milk.id);
+
+    expect(engine.tasks.has(milk.id)).toBe(false);
+    expect(engine.tasks.has(bread.id)).toBe(true);
+    expect(engine.pendingCount).toBe(1);
+    expect(events.outbox[events.outbox.length - 1].map((i) => i.payload.title)).toEqual(["Bread"]);
+
+    // Dropped for good: the next replay sends only what is left.
+    api.state.offline = false;
+    await engine.refresh();
+    const replayed = api.state.createCalls.slice(-1)[0];
+    expect(replayed.payload.title).toBe("Bread");
+    // The dropped one never got a server task.
+    expect(engine.tasks.has("srv-" + milk.id.slice(PENDING_ID_PREFIX.length))).toBe(false);
+    expect(engine.pendingCount).toBe(0);
+  });
+
+  it("dropOutboxItem ignores an id that is not queued", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    await engine.pushCreateTask({ title: "Milk" });
+    const before = events.outbox.length;
+
+    engine.dropOutboxItem("pending:not-a-key");
+    engine.dropOutboxItem("srv-1");
+
+    expect(engine.pendingCount).toBe(1);
+    // No change, so no persistence callback.
+    expect(events.outbox).toHaveLength(before);
+  });
+
+  it("dropping the item being replayed keeps the rest of the queue", async () => {
+    const api = fakeApi();
+    const queued: OutboxItem[] = [
+      { id: "k1", payload: { title: "One" }, createdAt: 10 },
+      { id: "k2", payload: { title: "Two" }, createdAt: 11 },
+    ];
+    // Hold the first create so the user can drop it mid-flight: the queue
+    // used to be shifted by position, which then removed the *next* item.
+    let entered: () => void = () => {};
+    let release: () => void = () => {};
+    const started = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    const original = api.createTask;
+    api.createTask = async (payload, key) => {
+      entered();
+      await gate;
+      return original(payload, key);
+    };
+    const { engine } = makeEngine(api, queued);
+
+    const flush = engine.refresh();
+    await started;
+    engine.dropOutboxItem(PENDING_ID_PREFIX + "k1");
+    release();
+    await flush;
+
+    // "Two" was still sent, and the task the server created for "One" is in
+    // the store (the POST could not be recalled).
+    expect(api.state.createCalls.map((c) => c.payload.title)).toEqual(["One", "Two"]);
+    expect(engine.tasks.has("srv-k2")).toBe(true);
+    expect(engine.tasks.has("srv-k1")).toBe(true);
+    expect(engine.pendingCount).toBe(0);
+  });
 });

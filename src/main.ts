@@ -24,6 +24,8 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   sync!: SyncEngine;
   private started = false;
   private renderers = new Set<ShortcodeRenderer>();
+  /** The settings tab, to refresh the queue row while it is on screen. */
+  private settingsTab: OpenTodoSettingsTab | null = null;
 
   async onload() {
     await this.loadSettings();
@@ -55,7 +57,8 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       renderer.register(() => this.renderers.delete(renderer));
     });
 
-    this.addSettingTab(new OpenTodoSettingsTab(this.app, this));
+    this.settingsTab = new OpenTodoSettingsTab(this.app, this);
+    this.addSettingTab(this.settingsTab);
 
     this.addCommand({
       id: "refresh",
@@ -136,6 +139,18 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         }
       }));
     }
+
+    // The browser says when the network is back: replay the queue (and retry
+    // an initial load that failed at startup) right away, instead of waiting
+    // for the next poll - up to 30 s. Registered even when not connected, so
+    // a connection made later gets it too; the guard inside keeps it inert.
+    // Where the event never fires (some mobile webviews), the poll remains
+    // the fallback.
+    this.registerDomEvent(window, "online", () => {
+      if (!this.api.configured) return;
+      if (!this.started) void this.startSync();
+      else void this.sync.refresh();
+    });
   }
 
   onunload() {
@@ -237,6 +252,9 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         if (!this.api.configured) return;
         this.settings.outbox = items;
         this.saveSettingsDebounced();
+        // The settings tab shows the queue length: redraw it while it is on
+        // screen (a queued creation or a replay changes the number).
+        if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
       onOutboxError: (item, msg) => {
         new Notice(tf("outbox-dropped")(item.payload.title, msg));
@@ -475,6 +493,28 @@ class OpenTodoSettingsTab extends PluginSettingTab {
               }),
           );
           this.scheduleCredits();
+        },
+      });
+
+      // Creations still waiting to be sent (left over from an offline
+      // session): the count, and a button that forces a sync exchange - which
+      // replays the queue. The row is always declared and shown only while the
+      // queue is not empty: the framework evaluates `visible` on each render,
+      // while `name` is a fixed string - so the count is written at render
+      // time (a name built here would freeze the number until the tab is
+      // rebuilt, which is how it showed "1" for two queued tasks).
+      definitions.push({
+        name: t("settings.queue-heading"),
+        desc: t("settings.queue-pending-desc"),
+        visible: () => this.plugin.sync.pendingCount > 0,
+        render: (setting) => {
+          setting.setName(tf("settings.queue-pending")(this.plugin.sync.pendingCount));
+          setting.addButton((btn) =>
+            btn.setButtonText(t("settings.send-now")).onClick(async () => {
+              await this.plugin.sync.refresh();
+              this.update();
+            }),
+          );
         },
       });
 

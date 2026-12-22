@@ -434,6 +434,38 @@ export class SyncEngine implements SyncStore {
     }
   }
 
+  /** Creations waiting to be sent (settings counter). */
+  get pendingCount(): number {
+    return this.outbox.length;
+  }
+
+  /**
+   * Take an item out of the queue and drop its pending row. By identity, not
+   * by position: the user can remove an item while a replay is running, and
+   * a `shift()` would then drop the *next* item instead of the one that was
+   * sent.
+   */
+  private removeOutboxItem(item: OutboxItem): void {
+    const i = this.outbox.indexOf(item);
+    if (i >= 0) this.outbox.splice(i, 1);
+    this.tasks.delete(pendingTaskId(item));
+  }
+
+  /**
+   * Drop a queued creation for good: its pending row disappears from the
+   * blocks and it is never sent (a mistaken entry). Takes the id of the
+   * pending row, the one the blocks show (`pending:<key>`). An item whose
+   * POST is already in flight cannot be recalled: if the server creates it,
+   * the row becomes the real task.
+   */
+  dropOutboxItem(pendingId: string): void {
+    const item = this.outbox.find((i) => pendingTaskId(i) === pendingId);
+    if (!item) return;
+    this.removeOutboxItem(item);
+    this.onOutboxChange?.([...this.outbox]);
+    this.notifyListeners();
+  }
+
   /** Keep a failed creation in the outbox and show a placeholder right away. */
   private queueCreate(payload: Partial<Task> & { title: string }, key: string): Task {
     const item: OutboxItem = { id: key, payload, createdAt: Date.now() };
@@ -461,8 +493,7 @@ export class SyncEngine implements SyncStore {
         const item = this.outbox[0];
         try {
           const created = await this.api.createTask(item.payload, item.id);
-          this.outbox.shift();
-          this.tasks.delete(pendingTaskId(item));
+          this.removeOutboxItem(item);
           this.tasks.set(created.id, created);
           sent++;
         } catch (e: unknown) {
@@ -474,8 +505,7 @@ export class SyncEngine implements SyncStore {
           // fail the same way, so keep it and leave the user to fix the token.
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
           // Permanent refusal of this item (400, 409, 422…): drop it, report it.
-          this.outbox.shift();
-          this.tasks.delete(pendingTaskId(item));
+          this.removeOutboxItem(item);
           dropped = true;
           this.onOutboxError?.(item, msg);
         }
