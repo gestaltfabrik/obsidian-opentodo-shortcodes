@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "ブロック上部の入力欄（「タスクを追加」コマンドは引き続き利用できます）。",
   "settings.show-meta": "タスクのメタデータ",
   "settings.show-meta-desc": "タイトルの下の日付・優先度・プロジェクト・ラベル・バッジの行。",
+  "settings.ribbon-icon": "リボンのアイコン",
+  "settings.ribbon-icon-desc": "ブロックビルダーを開くアイコンをリボンに表示します（ブロックを作成）。オフにしてもコマンドパレットからコマンドは使えます。",
   "settings.poll-interval": "更新間隔（秒）",
   "settings.poll-interval-desc": "サーバーを問い合わせる頻度。既定は 30、最小 10。",
   "settings.display-heading": "表示",

@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "Input field at the top of blocks (the “Add a task” command stays available).",
   "settings.show-meta": "Task metadata",
   "settings.show-meta-desc": "Due date, priority, project, labels and badges line under the title.",
+  "settings.ribbon-icon": "Ribbon icon",
+  "settings.ribbon-icon-desc": "Show a ribbon icon that opens the block builder (Build a block). When off, the command stays available in the command palette.",
   "settings.poll-interval": "Refresh interval (seconds)",
   "settings.poll-interval-desc": "How often the server is polled. 30 by default, 10 minimum.",
   "settings.display-heading": "Display",

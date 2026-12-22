@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "Invoerveld boven aan de blokken (het commando 'Taak toevoegen' blijft beschikbaar).",
   "settings.show-meta": "Taakmetagegevens",
   "settings.show-meta-desc": "Regel met datum, prioriteit, project, labels en badges onder de titel.",
+  "settings.ribbon-icon": "Lintpictogram",
+  "settings.ribbon-icon-desc": "Toont een pictogram in de zijbalk dat de blokbouwer opent (Bouw een blok). Uitgeschakeld blijft de opdracht beschikbaar in het opdrachtenpalet.",
   "settings.poll-interval": "Vernieuwingsinterval (seconden)",
   "settings.poll-interval-desc": "Hoe vaak de server wordt bevraagd. 30 standaard, 10 minimum.",
   "settings.display-heading": "Weergave",

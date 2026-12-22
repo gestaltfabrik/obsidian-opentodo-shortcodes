@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "Câmp de introducere în partea de sus a blocurilor (comanda „Adaugă o sarcină” rămâne disponibilă).",
   "settings.show-meta": "Metadatele sarcinilor",
   "settings.show-meta-desc": "Rândul cu data, prioritatea, proiectul, etichetele și insignele sub titlu.",
+  "settings.ribbon-icon": "Pictogramă în bandă",
+  "settings.ribbon-icon-desc": "Afișează o pictogramă în banda laterală care deschide constructorul de blocuri (Creează un bloc). Dezactivată, comanda rămâne disponibilă în paleta de comenzi.",
   "settings.poll-interval": "Interval de actualizare (secunde)",
   "settings.poll-interval-desc": "Cât de des este interogat serverul. 30 implicit, minimum 10.",
   "settings.display-heading": "Afișare",

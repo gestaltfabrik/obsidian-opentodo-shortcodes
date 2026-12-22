@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "Campo di inserimento in cima ai blocchi (il comando «Aggiungi un'attività» resta disponibile).",
   "settings.show-meta": "Metadati delle attività",
   "settings.show-meta-desc": "Riga con data, priorità, progetto, etichette e badge sotto il titolo.",
+  "settings.ribbon-icon": "Icona della barra laterale",
+  "settings.ribbon-icon-desc": "Mostra un'icona nella barra laterale che apre il costruttore di blocchi (Crea un blocco). Disattivata, il comando resta disponibile nella palette dei comandi.",
   "settings.poll-interval": "Intervallo di aggiornamento (secondi)",
   "settings.poll-interval-desc": "Ogni quanto viene interrogato il server. 30 di default, 10 minimo.",
   "settings.display-heading": "Visualizzazione",

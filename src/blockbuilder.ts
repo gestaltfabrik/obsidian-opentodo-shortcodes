@@ -149,15 +149,19 @@ export class BlockBuilderModal extends Modal {
     info.setText(tf("builder.match-count")(tasks.length));
     const actions = footer.createDiv({ cls: "opentodo-builder-actions" });
     actions.createEl("button", { text: t("builder.cancel") }).onclick = () => this.close();
-    actions.createEl("button", {
-      cls: "mod-cta",
-      text: t("builder.insert"),
-    }).onclick = () => {
-      const editor = this.activeEditor();
-      if (!editor) return;
-      this.onInsert(editor, this.buildCode());
-      this.close();
-    };
+    // Opened from the ribbon there is no editor to insert into: the button
+    // is not offered (Copy above still works).
+    if (this.activeEditor()) {
+      actions.createEl("button", {
+        cls: "mod-cta",
+        text: t("builder.insert"),
+      }).onclick = () => {
+        const editor = this.activeEditor();
+        if (!editor) return;
+        this.onInsert(editor, this.buildCode());
+        this.close();
+      };
+    }
   }
 
   /* ── One condition row ── */

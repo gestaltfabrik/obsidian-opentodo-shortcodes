@@ -85,6 +85,11 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       },
     });
 
+    // Same modal as the "Build a block" command, from the ribbon. There is
+    // no editor here: the modal hides its Insert button when no note is
+    // focused, and Copy still works.
+    this.syncRibbonIcon();
+
     this.addCommand({
       id: "quick-add",
       name: t("command.quick-add"),
@@ -157,6 +162,43 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     if (this.sync.loadError) {
       this.started = false;
     }
+  }
+
+  /** Ribbon icon opening the block builder (null while hidden). */
+  private ribbonEl: HTMLElement | null = null;
+
+  /**
+   * Add or remove the ribbon icon to match the setting — called at startup
+   * and when the toggle changes (no reload needed).
+   */
+  syncRibbonIcon(): void {
+    const title = t("command.insert-block");
+    if (this.settings.ribbonIcon && !this.ribbonEl) {
+      this.ribbonEl = this.addRibbonIcon("list-plus", title, () => {
+        this.openBlockBuilder();
+      });
+    } else if (!this.settings.ribbonIcon && this.ribbonEl) {
+      this.ribbonEl.detach();
+      this.ribbonEl = null;
+      // Same cleanup Obsidian runs when the plugin unloads (the register()
+      // inside addRibbonIcon): drop the ribbon entry, not only its element,
+      // so the ribbon and its configuration stay consistent. Not in the
+      // public typings, hence the guard.
+      const ribbon = this.app.workspace.leftRibbon as unknown as {
+        removeRibbonAction?: (id: string) => void;
+      };
+      ribbon.removeRibbonAction?.(`${this.manifest.id}:${title}`);
+    }
+  }
+
+  /** The block builder modal, with the editor of the focused note if any. */
+  private openBlockBuilder(): void {
+    new BlockBuilderModal(
+      this.app,
+      this.sync,
+      (ed, code) => ed.replaceSelection(code + "\n"),
+      () => this.app.workspace.activeEditor?.editor ?? null,
+    ).open();
   }
 
   /**
@@ -463,6 +505,11 @@ class OpenTodoSettingsTab extends PluginSettingTab {
             control: { type: "toggle", key: "showMeta", defaultValue: true },
           },
           {
+            name: t("settings.ribbon-icon"),
+            desc: t("settings.ribbon-icon-desc"),
+            control: { type: "toggle", key: "ribbonIcon", defaultValue: true },
+          },
+          {
             name: t("settings.poll-interval"),
             desc: t("settings.poll-interval-desc"),
             control: {
@@ -540,6 +587,7 @@ class OpenTodoSettingsTab extends PluginSettingTab {
         // Redraw the open blocks so the change is visible right away.
         this.plugin.sync.refreshViews();
       }
+      if (key === "ribbonIcon") this.plugin.syncRibbonIcon();
     }
     this.plugin.saveSettingsDebounced();
   }

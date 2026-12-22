@@ -33,6 +33,7 @@ var DEFAULT_SETTINGS = {
   inlineEdit: true,
   allowCreate: true,
   showMeta: true,
+  ribbonIcon: true,
   connectedUser: null,
   connectedVersion: null,
   syncCursor: 0,
@@ -933,6 +934,8 @@ var strings = {
   "settings.allow-create-desc": "Champ de saisie en haut des blocs (la commande \xAB Ajouter une t\xE2che \xBB reste disponible).",
   "settings.show-meta": "M\xE9tadonn\xE9es des t\xE2ches",
   "settings.show-meta-desc": "Ligne date, priorit\xE9, projet, \xE9tiquettes et badges sous le titre.",
+  "settings.ribbon-icon": "Ic\xF4ne du ruban",
+  "settings.ribbon-icon-desc": "Affiche une ic\xF4ne du ruban qui ouvre le constructeur de bloc (Construire un bloc). D\xE9sactiv\xE9e, la commande reste disponible dans la palette de commandes.",
   "settings.poll-interval": "Intervalle d'actualisation (secondes)",
   "settings.poll-interval-desc": "Fr\xE9quence d'interrogation du serveur. 30 par d\xE9faut, 10 minimum.",
   "settings.display-heading": "Affichage",
@@ -1099,6 +1102,8 @@ var strings2 = {
   "settings.allow-create-desc": "Input field at the top of blocks (the \u201CAdd a task\u201D command stays available).",
   "settings.show-meta": "Task metadata",
   "settings.show-meta-desc": "Due date, priority, project, labels and badges line under the title.",
+  "settings.ribbon-icon": "Ribbon icon",
+  "settings.ribbon-icon-desc": "Show a ribbon icon that opens the block builder (Build a block). When off, the command stays available in the command palette.",
   "settings.poll-interval": "Refresh interval (seconds)",
   "settings.poll-interval-desc": "How often the server is polled. 30 by default, 10 minimum.",
   "settings.display-heading": "Display",
@@ -1264,6 +1269,8 @@ var strings3 = {
   "settings.allow-create-desc": "Eingabefeld oben in den Bl\xF6cken (der Befehl \u201EAufgabe hinzuf\xFCgen\u201C bleibt verf\xFCgbar).",
   "settings.show-meta": "Aufgaben-Metadaten",
   "settings.show-meta-desc": "Zeile mit F\xE4lligkeitsdatum, Priorit\xE4t, Projekt, Labels und Abzeichen unter dem Titel.",
+  "settings.ribbon-icon": "Seitenleisten-Symbol",
+  "settings.ribbon-icon-desc": "Zeigt ein Symbol in der Seitenleiste, das den Block-Generator \xF6ffnet (Block erstellen). Deaktiviert bleibt der Befehl in der Befehlspalette verf\xFCgbar.",
   "settings.poll-interval": "Aktualisierungsintervall (Sekunden)",
   "settings.poll-interval-desc": "Wie oft der Server abgefragt wird. Standard 30, Minimum 10.",
   "settings.display-heading": "Anzeige",
@@ -1429,6 +1436,8 @@ var strings4 = {
   "settings.allow-create-desc": "Campo de entrada en la parte superior de los bloques (el comando \xABA\xF1adir una tarea\xBB sigue disponible).",
   "settings.show-meta": "Metadatos de las tareas",
   "settings.show-meta-desc": "L\xEDnea con fecha, prioridad, proyecto, etiquetas e insignias bajo el t\xEDtulo.",
+  "settings.ribbon-icon": "Icono de la barra lateral",
+  "settings.ribbon-icon-desc": "Muestra un icono en la barra lateral que abre el constructor de bloques (Crear un bloque). Desactivado, el comando sigue disponible en la paleta de comandos.",
   "settings.poll-interval": "Intervalo de actualizaci\xF3n (segundos)",
   "settings.poll-interval-desc": "Frecuencia de consulta al servidor. 30 por defecto, 10 m\xEDnimo.",
   "settings.display-heading": "Visualizaci\xF3n",
@@ -1594,6 +1603,8 @@ var strings5 = {
   "settings.allow-create-desc": "Campo di inserimento in cima ai blocchi (il comando \xABAggiungi un'attivit\xE0\xBB resta disponibile).",
   "settings.show-meta": "Metadati delle attivit\xE0",
   "settings.show-meta-desc": "Riga con data, priorit\xE0, progetto, etichette e badge sotto il titolo.",
+  "settings.ribbon-icon": "Icona della barra laterale",
+  "settings.ribbon-icon-desc": "Mostra un'icona nella barra laterale che apre il costruttore di blocchi (Crea un blocco). Disattivata, il comando resta disponibile nella palette dei comandi.",
   "settings.poll-interval": "Intervallo di aggiornamento (secondi)",
   "settings.poll-interval-desc": "Ogni quanto viene interrogato il server. 30 di default, 10 minimo.",
   "settings.display-heading": "Visualizzazione",
@@ -1759,6 +1770,8 @@ var strings6 = {
   "settings.allow-create-desc": "Invoerveld boven aan de blokken (het commando 'Taak toevoegen' blijft beschikbaar).",
   "settings.show-meta": "Taakmetagegevens",
   "settings.show-meta-desc": "Regel met datum, prioriteit, project, labels en badges onder de titel.",
+  "settings.ribbon-icon": "Lintpictogram",
+  "settings.ribbon-icon-desc": "Toont een pictogram in de zijbalk dat de blokbouwer opent (Bouw een blok). Uitgeschakeld blijft de opdracht beschikbaar in het opdrachtenpalet.",
   "settings.poll-interval": "Vernieuwingsinterval (seconden)",
   "settings.poll-interval-desc": "Hoe vaak de server wordt bevraagd. 30 standaard, 10 minimum.",
   "settings.display-heading": "Weergave",
@@ -1924,6 +1937,8 @@ var strings7 = {
   "settings.allow-create-desc": "Pole wpisywania na g\xF3rze blok\xF3w (polecenie \u201EDodaj zadanie\u201D pozostaje dost\u0119pne).",
   "settings.show-meta": "Metadane zada\u0144",
   "settings.show-meta-desc": "Wiersz z dat\u0105, priorytetem, projektem, etykietami i plakietkami pod tytu\u0142em.",
+  "settings.ribbon-icon": "Ikona na wst\u0105\u017Cce",
+  "settings.ribbon-icon-desc": "Pokazuje ikon\u0119 na wst\u0105\u017Cce, kt\xF3ra otwiera kreator bloku (Utw\xF3rz blok). Wy\u0142\u0105czona: polecenie nadal jest dost\u0119pne w palecie polece\u0144.",
   "settings.poll-interval": "Interwa\u0142 od\u015Bwie\u017Cania (sekundy)",
   "settings.poll-interval-desc": "Jak cz\u0119sto odpytywany jest serwer. Domy\u015Blnie 30, minimum 10.",
   "settings.display-heading": "Wy\u015Bwietlanie",
@@ -2089,6 +2104,8 @@ var strings8 = {
   "settings.allow-create-desc": "Campo de entrada no topo dos blocos (o comando \xABAdicionar uma tarefa\xBB continua dispon\xEDvel).",
   "settings.show-meta": "Metadados das tarefas",
   "settings.show-meta-desc": "Linha com data, prioridade, projeto, etiquetas e emblemas abaixo do t\xEDtulo.",
+  "settings.ribbon-icon": "\xCDcone da barra lateral",
+  "settings.ribbon-icon-desc": "Mostra um \xEDcone na barra lateral que abre o construtor de blocos (Criar um bloco). Desativado, o comando continua dispon\xEDvel na paleta de comandos.",
   "settings.poll-interval": "Intervalo de atualiza\xE7\xE3o (segundos)",
   "settings.poll-interval-desc": "Frequ\xEAncia de consulta ao servidor. 30 por padr\xE3o, 10 m\xEDnimo.",
   "settings.display-heading": "Exibi\xE7\xE3o",
@@ -2254,6 +2271,8 @@ var strings9 = {
   "settings.allow-create-desc": "Bloklar\u0131n \xFCst\xFCndeki giri\u015F alan\u0131 (\xABG\xF6rev ekle\xBB komutu kullan\u0131labilir kal\u0131r).",
   "settings.show-meta": "G\xF6rev \xFCst verileri",
   "settings.show-meta-desc": "Ba\u015Fl\u0131\u011F\u0131n alt\u0131nda tarih, \xF6ncelik, proje, etiketler ve rozetler sat\u0131r\u0131.",
+  "settings.ribbon-icon": "Kenar \xE7ubu\u011Fu simgesi",
+  "settings.ribbon-icon-desc": "Blok olu\u015Fturucuyu a\xE7an bir simgeyi kenar \xE7ubu\u011Funda g\xF6sterir (Blok olu\u015Ftur). Kapal\u0131yken komut, komut paletinde kullan\u0131labilir kal\u0131r.",
   "settings.poll-interval": "Yenileme aral\u0131\u011F\u0131 (saniye)",
   "settings.poll-interval-desc": "Sunucunun ne s\u0131kl\u0131kla sorgulanaca\u011F\u0131. Varsay\u0131lan 30, en az 10.",
   "settings.display-heading": "G\xF6r\xFCn\xFCm",
@@ -2419,6 +2438,8 @@ var strings10 = {
   "settings.allow-create-desc": "\u041F\u043E\u043B\u0435 \u0432\u0432\u043E\u0434\u0430 \u0432\u0432\u0435\u0440\u0445\u0443 \u0431\u043B\u043E\u043A\u043E\u0432 (\u043A\u043E\u043C\u0430\u043D\u0434\u0430 \xAB\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\xBB \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E\u0439).",
   "settings.show-meta": "\u041C\u0435\u0442\u0430\u0434\u0430\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447",
   "settings.show-meta-desc": "\u0421\u0442\u0440\u043E\u043A\u0430 \u0441 \u0434\u0430\u0442\u043E\u0439, \u043F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442\u043E\u043C, \u043F\u0440\u043E\u0435\u043A\u0442\u043E\u043C, \u043C\u0435\u0442\u043A\u0430\u043C\u0438 \u0438 \u0437\u043D\u0430\u0447\u043A\u0430\u043C\u0438 \u043F\u043E\u0434 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u043C.",
+  "settings.ribbon-icon": "\u0417\u043D\u0430\u0447\u043E\u043A \u043D\u0430 \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438",
+  "settings.ribbon-icon-desc": "\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442 \u0437\u043D\u0430\u0447\u043E\u043A \u043D\u0430 \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438, \u043E\u0442\u043A\u0440\u044B\u0432\u0430\u044E\u0449\u0438\u0439 \u043A\u043E\u043D\u0441\u0442\u0440\u0443\u043A\u0442\u043E\u0440 \u0431\u043B\u043E\u043A\u0430 (\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u043B\u043E\u043A). \u0415\u0441\u043B\u0438 \u0432\u044B\u043A\u043B\u044E\u0447\u0438\u0442\u044C, \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430 \u0432 \u043F\u0430\u043B\u0438\u0442\u0440\u0435 \u043A\u043E\u043C\u0430\u043D\u0434.",
   "settings.poll-interval": "\u0418\u043D\u0442\u0435\u0440\u0432\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F (\u0441\u0435\u043A\u0443\u043D\u0434\u044B)",
   "settings.poll-interval-desc": "\u041A\u0430\u043A \u0447\u0430\u0441\u0442\u043E \u043E\u043F\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u0441\u0435\u0440\u0432\u0435\u0440. \u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E 30, \u043C\u0438\u043D\u0438\u043C\u0443\u043C 10.",
   "settings.display-heading": "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435",
@@ -2593,6 +2614,8 @@ var strings11 = {
   "settings.allow-create-desc": "C\xE2mp de introducere \xEEn partea de sus a blocurilor (comanda \u201EAdaug\u0103 o sarcin\u0103\u201D r\u0103m\xE2ne disponibil\u0103).",
   "settings.show-meta": "Metadatele sarcinilor",
   "settings.show-meta-desc": "R\xE2ndul cu data, prioritatea, proiectul, etichetele \u0219i insignele sub titlu.",
+  "settings.ribbon-icon": "Pictogram\u0103 \xEEn band\u0103",
+  "settings.ribbon-icon-desc": "Afi\u0219eaz\u0103 o pictogram\u0103 \xEEn banda lateral\u0103 care deschide constructorul de blocuri (Creeaz\u0103 un bloc). Dezactivat\u0103, comanda r\u0103m\xE2ne disponibil\u0103 \xEEn paleta de comenzi.",
   "settings.poll-interval": "Interval de actualizare (secunde)",
   "settings.poll-interval-desc": "C\xE2t de des este interogat serverul. 30 implicit, minimum 10.",
   "settings.display-heading": "Afi\u0219are",
@@ -2764,6 +2787,8 @@ var strings12 = {
   "settings.allow-create-desc": "\u30D6\u30ED\u30C3\u30AF\u4E0A\u90E8\u306E\u5165\u529B\u6B04\uFF08\u300C\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u300D\u30B3\u30DE\u30F3\u30C9\u306F\u5F15\u304D\u7D9A\u304D\u5229\u7528\u3067\u304D\u307E\u3059\uFF09\u3002",
   "settings.show-meta": "\u30BF\u30B9\u30AF\u306E\u30E1\u30BF\u30C7\u30FC\u30BF",
   "settings.show-meta-desc": "\u30BF\u30A4\u30C8\u30EB\u306E\u4E0B\u306E\u65E5\u4ED8\u30FB\u512A\u5148\u5EA6\u30FB\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30FB\u30E9\u30D9\u30EB\u30FB\u30D0\u30C3\u30B8\u306E\u884C\u3002",
+  "settings.ribbon-icon": "\u30EA\u30DC\u30F3\u306E\u30A2\u30A4\u30B3\u30F3",
+  "settings.ribbon-icon-desc": "\u30D6\u30ED\u30C3\u30AF\u30D3\u30EB\u30C0\u30FC\u3092\u958B\u304F\u30A2\u30A4\u30B3\u30F3\u3092\u30EA\u30DC\u30F3\u306B\u8868\u793A\u3057\u307E\u3059\uFF08\u30D6\u30ED\u30C3\u30AF\u3092\u4F5C\u6210\uFF09\u3002\u30AA\u30D5\u306B\u3057\u3066\u3082\u30B3\u30DE\u30F3\u30C9\u30D1\u30EC\u30C3\u30C8\u304B\u3089\u30B3\u30DE\u30F3\u30C9\u306F\u4F7F\u3048\u307E\u3059\u3002",
   "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
   "settings.poll-interval-desc": "\u30B5\u30FC\u30D0\u30FC\u3092\u554F\u3044\u5408\u308F\u305B\u308B\u983B\u5EA6\u3002\u65E2\u5B9A\u306F 30\u3001\u6700\u5C0F 10\u3002",
   "settings.display-heading": "\u8868\u793A",
@@ -2929,6 +2954,8 @@ var strings13 = {
   "settings.allow-create-desc": "\u5340\u584A\u4E0A\u65B9\u7684\u8F38\u5165\u6B04\u4F4D\uFF08\u300C\u65B0\u589E\u4EFB\u52D9\u300D\u6307\u4EE4\u4ECD\u53EF\u4F7F\u7528\uFF09\u3002",
   "settings.show-meta": "\u4EFB\u52D9\u4E2D\u7E7C\u8CC7\u6599",
   "settings.show-meta-desc": "\u6A19\u984C\u4E0B\u65B9\u7684\u65E5\u671F\u3001\u512A\u5148\u9806\u5E8F\u3001\u5C08\u6848\u3001\u6A19\u7C64\u8207\u5FBD\u7AE0\u5217\u3002",
+  "settings.ribbon-icon": "\u5074\u908A\u6B04\u5716\u793A",
+  "settings.ribbon-icon-desc": "\u5728\u5074\u908A\u6B04\u986F\u793A\u958B\u555F\u5340\u584A\u7522\u751F\u5668\u7684\u5716\u793A\uFF08\u5EFA\u7ACB\u5340\u584A\uFF09\u3002\u95DC\u9589\u5F8C\uFF0C\u6307\u4EE4\u4ECD\u53EF\u5F9E\u6307\u4EE4\u9762\u677F\u4F7F\u7528\u3002",
   "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
   "settings.poll-interval-desc": "\u67E5\u8A62\u4F3A\u670D\u5668\u7684\u983B\u7387\u3002\u9810\u8A2D 30\uFF0C\u6700\u5C0F 10\u3002",
   "settings.display-heading": "\u986F\u793A",
@@ -5646,15 +5673,17 @@ var BlockBuilderModal = class extends import_obsidian10.Modal {
     info.setText(tf("builder.match-count")(tasks.length));
     const actions = footer.createDiv({ cls: "opentodo-builder-actions" });
     actions.createEl("button", { text: t("builder.cancel") }).onclick = () => this.close();
-    actions.createEl("button", {
-      cls: "mod-cta",
-      text: t("builder.insert")
-    }).onclick = () => {
-      const editor = this.activeEditor();
-      if (!editor) return;
-      this.onInsert(editor, this.buildCode());
-      this.close();
-    };
+    if (this.activeEditor()) {
+      actions.createEl("button", {
+        cls: "mod-cta",
+        text: t("builder.insert")
+      }).onclick = () => {
+        const editor = this.activeEditor();
+        if (!editor) return;
+        this.onInsert(editor, this.buildCode());
+        this.close();
+      };
+    }
   }
   /* ── One condition row ── */
   renderConditionRow(cond, idx) {
@@ -6153,6 +6182,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
         ).open();
       }
     });
+    this.syncRibbonIcon();
     this.addCommand({
       id: "quick-add",
       name: t("command.quick-add"),
@@ -6209,6 +6239,34 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
     if (this.sync.loadError) {
       this.started = false;
     }
+  }
+  /** Ribbon icon opening the block builder (null while hidden). */
+  ribbonEl = null;
+  /**
+   * Add or remove the ribbon icon to match the setting — called at startup
+   * and when the toggle changes (no reload needed).
+   */
+  syncRibbonIcon() {
+    const title = t("command.insert-block");
+    if (this.settings.ribbonIcon && !this.ribbonEl) {
+      this.ribbonEl = this.addRibbonIcon("list-plus", title, () => {
+        this.openBlockBuilder();
+      });
+    } else if (!this.settings.ribbonIcon && this.ribbonEl) {
+      this.ribbonEl.detach();
+      this.ribbonEl = null;
+      const ribbon = this.app.workspace.leftRibbon;
+      ribbon.removeRibbonAction?.(`${this.manifest.id}:${title}`);
+    }
+  }
+  /** The block builder modal, with the editor of the focused note if any. */
+  openBlockBuilder() {
+    new BlockBuilderModal(
+      this.app,
+      this.sync,
+      (ed, code) => ed.replaceSelection(code + "\n"),
+      () => this.app.workspace.activeEditor?.editor ?? null
+    ).open();
   }
   /**
    * "Create a project" / "Create a label": ask for a name (the modal lists
@@ -6456,6 +6514,11 @@ var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
             control: { type: "toggle", key: "showMeta", defaultValue: true }
           },
           {
+            name: t("settings.ribbon-icon"),
+            desc: t("settings.ribbon-icon-desc"),
+            control: { type: "toggle", key: "ribbonIcon", defaultValue: true }
+          },
+          {
             name: t("settings.poll-interval"),
             desc: t("settings.poll-interval-desc"),
             control: {
@@ -6520,6 +6583,7 @@ var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
       if (key === "allowEdit" || key === "inlineEdit" || key === "allowCreate" || key === "showMeta") {
         this.plugin.sync.refreshViews();
       }
+      if (key === "ribbonIcon") this.plugin.syncRibbonIcon();
     }
     this.plugin.saveSettingsDebounced();
   }

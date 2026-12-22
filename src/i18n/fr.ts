@@ -38,6 +38,8 @@ export const strings = {
   "settings.allow-create-desc": "Champ de saisie en haut des blocs (la commande « Ajouter une tâche » reste disponible).",
   "settings.show-meta": "Métadonnées des tâches",
   "settings.show-meta-desc": "Ligne date, priorité, projet, étiquettes et badges sous le titre.",
+  "settings.ribbon-icon": "Icône du ruban",
+  "settings.ribbon-icon-desc": "Affiche une icône du ruban qui ouvre le constructeur de bloc (Construire un bloc). Désactivée, la commande reste disponible dans la palette de commandes.",
   "settings.poll-interval": "Intervalle d'actualisation (secondes)",
   "settings.poll-interval-desc": "Fréquence d'interrogation du serveur. 30 par défaut, 10 minimum.",
   "settings.display-heading": "Affichage",

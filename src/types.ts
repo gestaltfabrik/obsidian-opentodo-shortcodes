@@ -125,6 +125,8 @@ export interface PluginSettings {
   allowCreate: boolean;
   /** Metadata line under the title (due, priority, project, labels, badges). */
   showMeta: boolean;
+  /** Ribbon icon opening the block builder (the command stays available). */
+  ribbonIcon: boolean;
   connectedUser: string | null;
   connectedVersion: string | null;
   /** Persisted sync cursor — enables incremental resume on startup. */
@@ -161,6 +163,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   inlineEdit: true,
   allowCreate: true,
   showMeta: true,
+  ribbonIcon: true,
   connectedUser: null,
   connectedVersion: null,
   syncCursor: 0,

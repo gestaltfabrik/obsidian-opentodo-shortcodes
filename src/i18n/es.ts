@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "Campo de entrada en la parte superior de los bloques (el comando «Añadir una tarea» sigue disponible).",
   "settings.show-meta": "Metadatos de las tareas",
   "settings.show-meta-desc": "Línea con fecha, prioridad, proyecto, etiquetas e insignias bajo el título.",
+  "settings.ribbon-icon": "Icono de la barra lateral",
+  "settings.ribbon-icon-desc": "Muestra un icono en la barra lateral que abre el constructor de bloques (Crear un bloque). Desactivado, el comando sigue disponible en la paleta de comandos.",
   "settings.poll-interval": "Intervalo de actualización (segundos)",
   "settings.poll-interval-desc": "Frecuencia de consulta al servidor. 30 por defecto, 10 mínimo.",
   "settings.display-heading": "Visualización",

@@ -77,6 +77,7 @@ Once connected, the screen shows the username and server version, then the displ
 | **Inline editing** | on | Clicking a task anywhere on its row edits the title in place. When off, the click opens the **Edit task** window instead (or the task page on the server when **Edit tasks** is off too). Ctrl/Cmd+click always opens the task in OpenTodo. |
 | **Add tasks** | on | Input field at the top of blocks (the "Add a task" command stays available either way). |
 | **Task metadata** | on | Line under the title: due date, priority, project, labels, badges. |
+| **Ribbon icon** | on | Ribbon icon that opens the block builder (same modal as the **Build a block** command, which stays in the command palette either way). |
 | **Refresh interval (seconds)** | 30 | How often the server is polled (minimum 10). |
 
 The per-block `noinput` option overrides **Add tasks**; `nometa` overrides **Task metadata**.
@@ -94,7 +95,7 @@ due = today
 Five commands are available from the command palette (Ctrl/Cmd+P):
 
 - **Refresh** - force a sync exchange;
-- **Build a block** - open a visual block builder: stack filter conditions (project, label, priority, dates, keywords…), combine them with AND/OR, pick block options (sort, limit, subtasks…), preview the generated code and the matching tasks live, then **insert it at the cursor or copy it to the clipboard**;
+- **Build a block** - open a visual block builder: stack filter conditions (project, label, priority, dates, keywords…), combine them with AND/OR, pick block options (sort, limit, subtasks…), preview the generated code and the matching tasks live, then **insert it at the cursor or copy it to the clipboard**. Also reachable from the ribbon icon (hide it with **Ribbon icon** in the settings); opened that way there is no editor, so only the copy button is offered;
 - **Add a task** - quick capture from anywhere in Obsidian (assign it a hotkey in Settings → Hotkeys): type a title and the quick-add syntax is parsed live (`@label`, `#project`, `p1`–`p4`, dates…), with a preview of what will be applied. Without a `#project` or a date, the task lands in the inbox.
 - **Create a project** and **Create a label** - ask for a name and create it on the server (no note or block needed, so a hotkey works). The dialog lists the closest existing names while you type and refuses a name that already exists.
 

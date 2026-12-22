@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "區塊上方的輸入欄位（「新增任務」指令仍可使用）。",
   "settings.show-meta": "任務中繼資料",
   "settings.show-meta-desc": "標題下方的日期、優先順序、專案、標籤與徽章列。",
+  "settings.ribbon-icon": "側邊欄圖示",
+  "settings.ribbon-icon-desc": "在側邊欄顯示開啟區塊產生器的圖示（建立區塊）。關閉後，指令仍可從指令面板使用。",
   "settings.poll-interval": "更新間隔（秒）",
   "settings.poll-interval-desc": "查詢伺服器的頻率。預設 30，最小 10。",
   "settings.display-heading": "顯示",

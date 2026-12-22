@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "Blokların üstündeki giriş alanı («Görev ekle» komutu kullanılabilir kalır).",
   "settings.show-meta": "Görev üst verileri",
   "settings.show-meta-desc": "Başlığın altında tarih, öncelik, proje, etiketler ve rozetler satırı.",
+  "settings.ribbon-icon": "Kenar çubuğu simgesi",
+  "settings.ribbon-icon-desc": "Blok oluşturucuyu açan bir simgeyi kenar çubuğunda gösterir (Blok oluştur). Kapalıyken komut, komut paletinde kullanılabilir kalır.",
   "settings.poll-interval": "Yenileme aralığı (saniye)",
   "settings.poll-interval-desc": "Sunucunun ne sıklıkla sorgulanacağı. Varsayılan 30, en az 10.",
   "settings.display-heading": "Görünüm",

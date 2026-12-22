@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "Pole wpisywania na górze bloków (polecenie „Dodaj zadanie” pozostaje dostępne).",
   "settings.show-meta": "Metadane zadań",
   "settings.show-meta-desc": "Wiersz z datą, priorytetem, projektem, etykietami i plakietkami pod tytułem.",
+  "settings.ribbon-icon": "Ikona na wstążce",
+  "settings.ribbon-icon-desc": "Pokazuje ikonę na wstążce, która otwiera kreator bloku (Utwórz blok). Wyłączona: polecenie nadal jest dostępne w palecie poleceń.",
   "settings.poll-interval": "Interwał odświeżania (sekundy)",
   "settings.poll-interval-desc": "Jak często odpytywany jest serwer. Domyślnie 30, minimum 10.",
   "settings.display-heading": "Wyświetlanie",

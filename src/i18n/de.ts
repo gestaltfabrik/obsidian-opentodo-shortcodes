@@ -40,6 +40,8 @@ export const strings: typeof frStrings = {
   "settings.allow-create-desc": "Eingabefeld oben in den Blöcken (der Befehl „Aufgabe hinzufügen“ bleibt verfügbar).",
   "settings.show-meta": "Aufgaben-Metadaten",
   "settings.show-meta-desc": "Zeile mit Fälligkeitsdatum, Priorität, Projekt, Labels und Abzeichen unter dem Titel.",
+  "settings.ribbon-icon": "Seitenleisten-Symbol",
+  "settings.ribbon-icon-desc": "Zeigt ein Symbol in der Seitenleiste, das den Block-Generator öffnet (Block erstellen). Deaktiviert bleibt der Befehl in der Befehlspalette verfügbar.",
   "settings.poll-interval": "Aktualisierungsintervall (Sekunden)",
   "settings.poll-interval-desc": "Wie oft der Server abgefragt wird. Standard 30, Minimum 10.",
   "settings.display-heading": "Anzeige",
