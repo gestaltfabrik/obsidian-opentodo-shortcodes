@@ -309,8 +309,10 @@ export class TaskEditorModal extends Modal {
       saveBtn.setAttribute("disabled", "true");
       deleteBtn.setAttribute("disabled", "true");
       try {
-        await this.engine.pushUpdateTask(this.task.id, patch);
-        new Notice(t("task-saved"));
+        const outcome = await this.engine.pushUpdateTask(this.task.id, patch);
+        // Offline: the change waits in the queue (badge on the row) instead
+        // of failing, and the modal closes like on a normal save.
+        new Notice(outcome === "queued" ? t("change-queued") : t("task-saved"));
         this.close();
       } catch (e: unknown) {
         // Keep the modal open so the edits aren't lost.

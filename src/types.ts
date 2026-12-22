@@ -42,6 +42,12 @@ export interface Task {
    * disk cache.
    */
   pending?: boolean;
+  /**
+   * Local-only flag: the task has unsent changes in the outbox (a queued
+   * update, replayed by the next successful sync exchange). Never sent,
+   * never persisted in the disk cache: it is recomputed from the queue.
+   */
+  queued?: boolean;
 }
 
 export interface Project {
@@ -97,13 +103,30 @@ export interface SyncResponse {
   rejected?: Array<{ op: string; reason: string }>;
 }
 
-/** A task creation waiting for the connection to come back (outbox). */
-export interface OutboxItem {
-  /** Idempotency-Key sent with the POST — also the id of the pending row. */
+/** Kind of write kept in the offline outbox. */
+export type OutboxKind = "create" | "update" | "delete";
+
+/**
+ * One write waiting for the connection to come back (outbox). The queue is
+ * replayed in order, so a task created offline and then edited sends its
+ * POST first and the operations queued behind it run against the server id
+ * the POST returned.
+ */
+export interface OutboxOp {
+  /**
+   * Create: the Idempotency-Key sent with the POST (and the local id of the
+   * placeholder row). Update/delete: a random key that only names the op.
+   */
   id: string;
-  /** Body of the POST /api/v1/tasks that could not be sent. */
-  payload: Partial<Task> & { title: string };
-  /** When the creation was queued (unix ms). */
+  kind: OutboxKind;
+  /** create: body of the POST /api/v1/tasks. update: the PATCH fields. */
+  payload: Partial<Task>;
+  /**
+   * update/delete: the task they touch. A `pending:<key>` id when the task
+   * itself is still a queued creation (resolved when its POST is replayed).
+   */
+  taskId?: string;
+  /** When the operation was queued (unix ms). */
   createdAt: number;
 }
 
@@ -140,10 +163,10 @@ export interface PluginSettings {
    */
   cache?: SyncCache | null;
   /**
-   * Creations made while the server was unreachable — replayed by the next
-   * successful sync exchange (see src/outbox.ts).
+   * Writes made while the server was unreachable, replayed in order by the
+   * next successful sync exchange (see src/outbox.ts).
    */
-  outbox?: OutboxItem[];
+  outbox?: OutboxOp[];
 }
 
 export interface SyncCache {

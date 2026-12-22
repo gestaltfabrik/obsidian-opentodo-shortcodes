@@ -1,7 +1,7 @@
 import { MarkdownRenderChild, setIcon, Notice, Menu, moment } from "obsidian";
 import type { App } from "obsidian";
 import type { Task, DueDate } from "./types";
-import type { SyncEngine } from "./sync";
+import type { SyncEngine, WriteOutcome } from "./sync";
 import { parseBlockOptions, type SortMode } from "./blockoptions";
 import { parseFilter, type FilterNode } from "./filter/parser";
 import { evaluateFilter } from "./filter/evaluator";
@@ -543,7 +543,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       row.addClass("ot-task--has-subtasks");
     }
     if (task.completed_at) row.addClass("ot-task--done");
-    if (task.pending) row.addClass("ot-task--pending");
+    if (task.pending || task.queued) row.addClass("ot-task--pending");
 
     if (task.due && !task.completed_at) {
       const today = todayStr();
@@ -556,11 +556,14 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     const prio = task.priority ?? 4;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
-    // A queued creation has no server id yet: no editing, completion, subtask
-    // or OpenTodo link until the outbox has sent it.
+    // `pending`: a queued creation, no server id yet (no OpenTodo link until
+    // the outbox has sent it). `queued`: the row has unsent changes, shown
+    // with the same badge. Both stay editable: new writes simply join the
+    // queue behind the ones already waiting.
     const pending = task.pending === true;
+    const queued = pending || task.queued === true;
     const inlineEdit = this.display().inlineEdit;
-    const canEdit = this.display().allowEdit && !pending;
+    const canEdit = this.display().allowEdit;
 
     // Checkbox (round, colored by priority) — a static marker in read-only mode
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
@@ -577,12 +580,14 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         const toggle = task.completed_at
           ? this.engine.pushReopenTask(task.id)
           : this.engine.pushCompleteTask(task.id);
-        toggle.catch((e: unknown) => {
-          const msg = e instanceof Error ? e.message : String(e);
-          noticeForError(msg, tf("update-failed")(msg));
-          // Re-enable so the user can retry without waiting for a re-render
-          checkBtn.removeAttribute("disabled");
-        });
+        toggle
+          .then((outcome) => this.notifyQueued(outcome))
+          .catch((e: unknown) => {
+            const msg = e instanceof Error ? e.message : String(e);
+            noticeForError(msg, tf("update-failed")(msg));
+            // Re-enable so the user can retry without waiting for a re-render
+            checkBtn.removeAttribute("disabled");
+          });
       });
     } else {
       const checkMark = checkWrap.createDiv({ cls: markCls + " ot-check--static" });
@@ -597,17 +602,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // settings; Ctrl/Cmd+click always opens the task in OpenTodo.
     const titleRow = body.createDiv({ cls: "ot-title-row" });
     const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
-    if (!pending) {
-      titleEl.setAttribute("role", "button");
-      titleEl.setAttribute("tabindex", "0");
-    }
+    titleEl.setAttribute("role", "button");
+    titleEl.setAttribute("tabindex", "0");
     // Read-only mode, or inline editing off: clicking the title no longer
-    // puts a field in place, so it gets the pointer cursor. A pending task
-    // has no click target yet.
-    if (!pending && (!canEdit || !inlineEdit)) titleEl.addClass("ot-title--open");
+    // puts a field in place, so it gets the pointer cursor.
+    if (!canEdit || !inlineEdit) titleEl.addClass("ot-title--open");
 
-    // Queued creation: say it is waiting, whatever the display settings.
-    if (pending) {
+    // Queued creation or queued changes: say it is waiting, whatever the
+    // display settings.
+    if (queued) {
       const badge = titleRow.createSpan({ cls: "ot-pending-badge", text: t("badge.pending") });
       badge.setAttribute("title", t("badge.pending"));
     }
@@ -630,14 +633,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
      * task page in OpenTodo, depending on the display settings.
      */
     const activateTask = (modifierClick: boolean) => {
-      // Nothing to edit, and no server task to open yet.
-      if (pending) return;
       // Selecting the text of a task to copy it must not open anything.
       if (this.containerEl.ownerDocument.getSelection()?.toString()) return;
       // Ctrl/Cmd+click always opens the task in OpenTodo; read-only mode
-      // has nothing else to offer.
+      // has nothing else to offer. A queued creation has no page there yet.
       if (!canEdit || modifierClick) {
-        this.openTaskInApp(task);
+        if (!pending) this.openTaskInApp(task);
         return;
       }
       if (inlineEdit) this.editTaskTitle(task);
@@ -663,29 +664,27 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // lands on dead text. The checkbox (mark as done) and the "+" subtask
     // button keep their own action, and the title has its own handler
     // (keyboard, Ctrl/Cmd+click).
-    if (!pending) {
-      row.addClass("ot-task--clickable");
-      // The checkbox and the "+" button stop the propagation themselves.
-      row.addEventListener("click", (e) => {
-        e.preventDefault();
-        activateTask(e.ctrlKey || e.metaKey);
-      });
-    }
+    row.addClass("ot-task--clickable");
+    // The checkbox and the "+" button stop the propagation themselves.
+    row.addEventListener("click", (e) => {
+      e.preventDefault();
+      activateTask(e.ctrlKey || e.metaKey);
+    });
 
-    // Context menu (right-click on the row)
-    if (canEdit) {
-      row.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        this.openTaskMenu(e, task);
-      });
-    } else if (pending) {
-      // A queued creation has no server task to edit, but a mistaken entry
-      // must be removable from the queue. Offered in read-only mode too:
-      // the item never left this device, dropping it is not an edit of the
-      // server data.
+    // Context menu (right-click on the row). A queued creation gets the
+    // reduced menu, in read-only mode too: it has no server task to edit, and
+    // a mistaken entry must be removable from the queue (the item never left
+    // this device, dropping it is not an edit of the server data). Editing it
+    // goes through the checkbox, the title and the "+" button, which all work.
+    if (pending) {
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         this.openQueuedMenu(e, task);
+      });
+    } else if (canEdit) {
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.openTaskMenu(e, task);
       });
     }
 
@@ -774,7 +773,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
   /**
    * Context menu of a queued creation: it has no server id yet, so there is
-   * nothing to edit - only dropping it from the queue (a mistaken entry).
+   * no server task to edit or open - only dropping it from the queue (a
+   * mistaken entry). The edits queued behind the creation go with it.
    */
   private openQueuedMenu(evt: MouseEvent, task: Task) {
     const menu = new Menu();
@@ -838,7 +838,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     );
 
     // The link to the server used to be an icon on the title row; it lives
-    // in the menu now (the row stays clean).
+    // in the menu now (the row stays clean). A queued creation never reaches
+    // this menu: it only has the reduced one (openQueuedMenu), without a
+    // server id to link to.
     menu.addItem((item) =>
       item.setTitle(t("view-on-server")).setIcon("external-link").onClick(() => {
         this.openTaskInApp(task);
@@ -865,14 +867,26 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     menu.showAtMouseEvent(evt);
   }
 
-  /** PATCH wrapper with error notice. */
-  private async updateTaskSafe(id: string, patch: Partial<Task>): Promise<void> {
+  /**
+   * PATCH wrapper with error notice. Returns how the write ended (null when
+   * it failed) so the caller can word its own notice: a change made offline
+   * waits in the queue instead of failing.
+   */
+  private async updateTaskSafe(id: string, patch: Partial<Task>): Promise<WriteOutcome | null> {
     try {
-      await this.engine.pushUpdateTask(id, patch);
+      const outcome = await this.engine.pushUpdateTask(id, patch);
+      this.notifyQueued(outcome);
+      return outcome;
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       noticeForError(msg, tf("update-failed")(msg));
+      return null;
     }
+  }
+
+  /** Say that a change was kept in the queue (the server was unreachable). */
+  private notifyQueued(outcome: WriteOutcome): void {
+    if (outcome === "queued") new Notice(t("change-queued"));
   }
 
   /** Inline title edit: replaces the row with an input, Enter saves. */
@@ -916,8 +930,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       // still be attached. Unrecognized text stays in the title.
       const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
       if (Object.keys(patch).length > 0) {
-        await this.updateTaskSafe(task.id, patch);
-        new Notice(t("title-saved"));
+        const outcome = await this.updateTaskSafe(task.id, patch);
+        // Queued offline: updateTaskSafe already said the change is waiting.
+        if (outcome === "sent") new Notice(t("title-saved"));
       }
       // Redraw (the update notified the store already, but a failed PATCH
       // does not: this also restores the row in that case).

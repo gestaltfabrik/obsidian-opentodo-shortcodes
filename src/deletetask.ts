@@ -26,8 +26,10 @@ export function confirmDeleteTask(
     confirmLabel: t("delete-task"),
     dimBackground: opts.dimBackground,
     onConfirm: async () => {
-      await engine.pushDeleteTask(task.id);
-      new Notice(t("task-deleted"));
+      // Offline, the deletion waits in the queue: the row is gone from the
+      // blocks right away and the delete is replayed with the rest.
+      const outcome = await engine.pushDeleteTask(task.id);
+      new Notice(outcome === "queued" ? t("change-queued") : t("task-deleted"));
       opts.onDeleted?.();
     },
   }).open();

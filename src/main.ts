@@ -256,8 +256,10 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         // screen (a queued creation or a replay changes the number).
         if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
-      onOutboxError: (item, msg) => {
-        new Notice(tf("outbox-dropped")(item.payload.title, msg));
+      onOutboxError: (op, msg, title) => {
+        // One op of the queue was refused for good (400, 404…) and dropped:
+        // the title comes from the engine (a delete has none in its payload).
+        new Notice(tf("outbox-dropped")(title, msg));
       },
       onOutboxSent: (count) => {
         new Notice(tf("outbox-flushed")(count));

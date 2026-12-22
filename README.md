@@ -107,7 +107,7 @@ The block displays:
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it was created offline (*Queued*). **Click a task to edit it inline** (anywhere on the row: Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
+Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it is waiting in the offline queue (*Queued*). **Click a task to edit it inline** (anywhere on the row: Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
@@ -118,7 +118,7 @@ Each task shows its title, due date, priority, project and labels, plus a badge 
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
 - **Add a subtask**: inherits the parent's project and due date
-- **Delete**: asks `Delete "task title"?` in a dialog (Cancel / Delete task), then removes the task on the server
+- **Delete**: asks `Delete "task title"?` in a dialog (Cancel / Delete task), then removes the task (sent at once, or queued when the server is unreachable)
 
 Inline title editing is not in the menu: just click the task (or click it with **Inline editing** switched off to open this dialog). Labels are edited in the **Edit task** dialog.
 
@@ -339,21 +339,26 @@ The plugin uses the same sync protocol as the OpenTodo application, and every re
 
 Tasks created from Obsidian carry an `obsidian` origin with an `obsidian://` link that lets you find the source note from OpenTodo.
 
-### Offline: creations are queued
+### Offline: changes are queued
 
-When the server is unreachable, a task you create (block input, quick-add, subtask) is not lost: it is **queued** and shown in the blocks with a *Queued* badge. The queue is replayed as soon as Obsidian reports that the network is back, otherwise by the next successful sync exchange: one poll interval after the connection returns, or right away with **Refresh**. If Obsidian started while offline, polling has not started yet: the queue is replayed at the next note switch, when the network returns, or with **Refresh**. Every creation carries an `Idempotency-Key`, so a retry can never create a duplicate.
+When the server is unreachable, a write made in Obsidian is not lost: it goes to a **queue** and is replayed by the next sync exchange that gets through. Every write the blocks offer is covered: creating a task (block input, quick-add, subtask), completing or reopening it, editing it (inline title, editor window, context-menu due date and priority) and deleting it.
+
+The rows concerned carry a *Queued* badge: a queued creation appears right away as a row of its own (it has no server id yet), and a task edited offline shows the change at once (ticked, renamed, rescheduled…) with the badge until it has been sent. The queue is replayed **in order**: a task created offline and then ticked offline is created first, and the tick follows on the id the server hands back.
+
+The queue is replayed as soon as Obsidian reports that the network is back, otherwise by the next successful sync exchange: one poll interval after the connection returns, or right away with **Refresh**. If Obsidian started while offline, polling has not started yet: the queue is replayed at the next note switch, when the network returns, or with **Refresh**. Every creation carries an `Idempotency-Key`, so a retry can never create a duplicate.
 
 The queue is stored in the plugin data, so it survives a restart of Obsidian. It is cleared when you disconnect from the server.
 
-A queued task stays read-only (no editing, completion or OpenTodo link) until it has been sent. A network failure, or a server error (5xx), simply postpones the replay to the next sync exchange. A creation the server refuses for good is dropped with a notice; when the token itself is refused (401), the whole queue is kept until the token is fixed.
+A queued row stays editable: further changes simply join the queue, and the fields of one task are folded into a single request. A queued creation has no page on the server yet, so **View on the server** and Ctrl/Cmd+click do nothing until it has been sent. A network failure, or a server error (5xx), simply postpones the replay to the next sync exchange. A change the server refuses for good is dropped with a notice, a 404 included (the task was deleted elsewhere in the meantime); when the token itself is refused (401), the whole queue is kept until the token is fixed.
 
-A mistaken entry can be given up before it is sent: **right-click the queued task** and pick **Remove from queue**. It is never sent and the row disappears (an entry already being sent cannot be recalled: if the server creates it, the row becomes the real task).
+A mistaken creation can be given up before it is sent: **right-click the queued task** and pick **Remove from queue**. It is never sent and the row disappears; deleting a queued task that never left this device cancels its creation outright (an entry already being sent cannot be recalled: if the server creates it, the row becomes the real task).
 
-While the queue is not empty, the plugin settings show how many creations are waiting, with a **Send now** button that forces a sync exchange.
+While the queue is not empty, the plugin settings show how many changes are waiting, with a **Send now** button that forces a sync exchange.
 
-**Known limitations (planned)**
+**Known limitations**
 
-- Only creations are queued. While offline, edits, completion, rescheduling and deletion still fail with an "offline" notice.
+- A queued change cannot be given up one by one: only a queued creation can be dropped from the queue. A queued edit or deletion is replayed, or dropped by the server.
+- The queue has no size limit and old entries are not purged.
 
 ### Known limitation: no real-time updates
 
@@ -372,8 +377,8 @@ The plugin talks to **your OpenTodo server only** and sends nothing anywhere els
 | `POST /api/v1/sync` | incremental sync: at startup, at every poll, and when you press Refresh |
 | `POST /api/v1/tasks` | creating a task or a subtask, and replaying a queued creation (with an `Idempotency-Key` header) |
 | `POST /api/v1/projects`, `POST /api/v1/labels` | creating a project or a label (palette command, the **+ Create** row of the suggestion popup, or the last entry of the project list and the `+ New label…` chip of the editor modal) |
-| `PATCH /api/v1/tasks/{id}` | editing a task: inline title, editor modal, completion, reopen, context-menu edits |
-| `DELETE /api/v1/tasks/{id}` | deleting a task |
+| `PATCH /api/v1/tasks/{id}` | editing a task: inline title, editor modal, completion, reopen, context-menu edits - sent right away, or replayed from the offline queue |
+| `DELETE /api/v1/tasks/{id}` | deleting a task (sent right away, or replayed from the offline queue) |
 
 Every request to your server carries your API token in an `Authorization: Bearer …` header and goes to the server address you configured. No telemetry, no analytics, no other endpoint, no third-party images or other assets.
 
@@ -381,7 +386,7 @@ Every request to your server carries your API token in an `Authorization: Bearer
 
 - **"OpenTodo API 401" / invalid token**: check the token in OpenTodo (Settings → Integrations → API tokens) and paste it again in the plugin settings; it is stored in Obsidian's secret storage, not in the vault.
 - **A block shows "No tasks match this filter"**: check the filter syntax (a parse error is shown in the block), then press **Refresh**.
-- **A task stays on *Queued***: the server has not answered yet. Switch notes or press **Refresh** (see [Offline: creations are queued](#offline-creations-are-queued)); if the token is refused, the queue waits until it is fixed. To give up on it, right-click the task and pick **Remove from queue**.
+- **A task shows *Queued***: the change has not reached the server yet. Switch notes or press **Refresh** (see [Offline: changes are queued](#offline-changes-are-queued)); if the token is refused, the queue waits until it is fixed. A queued creation can be given up: right-click the task and pick **Remove from queue**.
 - **Changes made in the OpenTodo app do not appear**: that is the polling, up to *Refresh interval* seconds (see [Known limitation](#known-limitation-no-real-time-updates)).
 
 ## Contributing

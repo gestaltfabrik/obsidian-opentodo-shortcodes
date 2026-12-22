@@ -185,14 +185,17 @@ var OpenTodoAPI = class {
 
 // src/outbox.ts
 var PENDING_ID_PREFIX = "pending:";
-function pendingTaskId(item) {
-  return PENDING_ID_PREFIX + item.id;
+function pendingTaskId(op) {
+  return PENDING_ID_PREFIX + op.id;
 }
-function pendingTaskFromItem(item) {
-  const p = item.payload;
+function isPendingTaskId(id) {
+  return id.startsWith(PENDING_ID_PREFIX);
+}
+function pendingTaskFromOp(op) {
+  const p = op.payload;
   return {
-    id: pendingTaskId(item),
-    title: p.title,
+    id: pendingTaskId(op),
+    title: p.title ?? "",
     description: p.description,
     project_id: p.project_id ?? null,
     parent_id: p.parent_id ?? null,
@@ -202,27 +205,36 @@ function pendingTaskFromItem(item) {
     labels: p.labels ?? [],
     completed_at: null,
     deleted_at: null,
-    created_at: item.createdAt,
+    created_at: op.createdAt,
     pending: true
   };
 }
 function normalizeOutbox(raw) {
   if (!Array.isArray(raw)) return [];
-  const items = [];
+  const ops = [];
   for (const entry of raw) {
     if (typeof entry !== "object" || entry === null) continue;
     const e = entry;
     if (typeof e.id !== "string" || e.id.length === 0) continue;
+    const kind = e.kind === void 0 ? "create" : e.kind;
+    if (kind !== "create" && kind !== "update" && kind !== "delete") continue;
     const payload = e.payload;
     if (typeof payload !== "object" || payload === null) continue;
-    if (typeof payload.title !== "string" || payload.title.length === 0) continue;
-    items.push({
+    const fields = payload;
+    if (kind === "create" && (typeof fields.title !== "string" || fields.title.length === 0)) {
+      continue;
+    }
+    if (kind !== "create" && (typeof e.taskId !== "string" || e.taskId.length === 0)) continue;
+    const op = {
       id: e.id,
-      payload,
+      kind,
+      payload: fields,
       createdAt: typeof e.createdAt === "number" ? e.createdAt : Date.now()
-    });
+    };
+    if (kind !== "create") op.taskId = e.taskId;
+    ops.push(op);
   }
-  return items;
+  return ops;
 }
 
 // src/neterror.ts
@@ -252,6 +264,9 @@ function isNetworkError(msg) {
 function isTransientServerError(e) {
   return e instanceof ApiError && e.status >= 500;
 }
+function isRetryableError(e, msg) {
+  return isNetworkError(msg) || isTransientServerError(e);
+}
 var SyncEngine = class {
   cursor = 0;
   generation = null;
@@ -270,7 +285,7 @@ var SyncEngine = class {
   syncInFlight = null;
   onSyncStateChange = null;
   onCacheChange = null;
-  /** Creations waiting for the connection (persisted in data.json). */
+  /** Writes waiting for the connection, in replay order (persisted in data.json). */
   outbox = [];
   flushInFlight = null;
   onOutboxChange = null;
@@ -301,13 +316,27 @@ var SyncEngine = class {
     this.materializeOutbox();
   }
   /**
-   * Put the queued creations back into the task map as pending placeholders,
-   * so blocks show them before (or without) the network.
+   * Rebuild the local view of the queue, so blocks show the queued writes
+   * before (or without) the network: a placeholder row per queued creation,
+   * the queued patches applied on top of the tasks they touch (a task
+   * created offline then edited shows the edited version), a queued deletion
+   * hidden, and the `queued` flag that badges the rows still waiting.
    */
   materializeOutbox() {
-    for (const item of this.outbox) {
-      const pending = pendingTaskFromItem(item);
-      this.tasks.set(pending.id, pending);
+    for (const task of this.tasks.values()) delete task.queued;
+    for (const op of this.outbox) {
+      if (op.kind === "create") this.tasks.set(pendingTaskId(op), pendingTaskFromOp(op));
+    }
+    for (const op of this.outbox) {
+      if (op.kind !== "delete" || !op.taskId) continue;
+      this.tasks.delete(op.taskId);
+    }
+    for (const op of this.outbox) {
+      if (op.kind !== "update" || !op.taskId) continue;
+      const target = this.tasks.get(op.taskId);
+      if (!target) continue;
+      Object.assign(target, op.payload);
+      target.queued = true;
     }
   }
   /**
@@ -329,8 +358,14 @@ var SyncEngine = class {
   snapshot() {
     return {
       savedAt: Date.now(),
-      // Pending rows are local only and come back from the outbox itself.
-      tasks: [...this.tasks.values()].filter((t2) => !t2.pending),
+      // Pending rows and the queued flag are local only: placeholders come
+      // back from the outbox itself and the flag is recomputed from it.
+      tasks: [...this.tasks.values()].filter((t2) => !t2.pending).map((t2) => {
+        const copy = { ...t2 };
+        delete copy.pending;
+        delete copy.queued;
+        return copy;
+      }),
       projects: [...this.projects.values()],
       labels: [...this.labels.values()],
       sections: [...this.sections.values()]
@@ -561,6 +596,9 @@ var SyncEngine = class {
    */
   async createOrQueue(payload) {
     const key = crypto.randomUUID();
+    if (payload.parent_id && isPendingTaskId(payload.parent_id)) {
+      return this.queueCreate(payload, key);
+    }
     try {
       const created = await this.api.createTask(payload, key);
       this.tasks.set(created.id, created);
@@ -569,54 +607,88 @@ var SyncEngine = class {
       return created;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (!isNetworkError(msg) && !isTransientServerError(e)) throw e;
+      if (!isRetryableError(e, msg)) throw e;
       return this.queueCreate(payload, key);
     }
   }
-  /** Creations waiting to be sent (settings counter). */
+  /** Writes waiting to be sent (settings counter). */
   get pendingCount() {
     return this.outbox.length;
   }
   /**
-   * Take an item out of the queue and drop its pending row. By identity, not
-   * by position: the user can remove an item while a replay is running, and
-   * a `shift()` would then drop the *next* item instead of the one that was
-   * sent.
+   * Take an op out of the queue, and its placeholder row when it was a
+   * creation. By identity, not by position: the user can remove an item while
+   * a replay is running, and a `shift()` would then drop the *next* item
+   * instead of the one that was sent.
    */
-  removeOutboxItem(item) {
-    const i = this.outbox.indexOf(item);
+  removeOutboxItem(op) {
+    const i = this.outbox.indexOf(op);
     if (i >= 0) this.outbox.splice(i, 1);
-    this.tasks.delete(pendingTaskId(item));
+    if (op.kind === "create") this.tasks.delete(pendingTaskId(op));
   }
   /**
    * Drop a queued creation for good: its pending row disappears from the
    * blocks and it is never sent (a mistaken entry). Takes the id of the
-   * pending row, the one the blocks show (`pending:<key>`). An item whose
-   * POST is already in flight cannot be recalled: if the server creates it,
-   * the row becomes the real task.
+   * pending row, the one the blocks show (`pending:<key>`). The edits queued
+   * behind the creation go with it; an item whose POST is already in flight
+   * cannot be recalled: if the server creates it, the row becomes the real
+   * task.
    */
   dropOutboxItem(pendingId) {
-    const item = this.outbox.find((i) => pendingTaskId(i) === pendingId);
-    if (!item) return;
-    this.removeOutboxItem(item);
+    if (!this.cancelQueuedCreate(pendingId)) return;
     this.onOutboxChange?.([...this.outbox]);
     this.notifyListeners();
   }
+  /**
+   * Take a queued creation out of the queue with the ops waiting behind it
+   * (edits made to that task while offline). The placeholder row goes too.
+   * Returns false when the id names no queued creation.
+   */
+  cancelQueuedCreate(pendingId) {
+    const i = this.outbox.findIndex(
+      (op) => op.kind === "create" && pendingTaskId(op) === pendingId
+    );
+    if (i < 0) return false;
+    this.outbox.splice(i, 1);
+    for (let j = this.outbox.length - 1; j >= 0; j--) {
+      if (this.outbox[j].taskId === pendingId) this.outbox.splice(j, 1);
+    }
+    this.tasks.delete(pendingId);
+    return true;
+  }
+  /**
+   * Remove the queued updates of a task (its deletion makes them moot).
+   * Returns true when something was removed.
+   */
+  dropQueuedUpdates(taskId) {
+    let dropped = false;
+    for (let i = this.outbox.length - 1; i >= 0; i--) {
+      const op = this.outbox[i];
+      if (op.kind === "update" && op.taskId === taskId) {
+        this.outbox.splice(i, 1);
+        dropped = true;
+      }
+    }
+    return dropped;
+  }
   /** Keep a failed creation in the outbox and show a placeholder right away. */
   queueCreate(payload, key) {
-    const item = { id: key, payload, createdAt: Date.now() };
-    this.outbox.push(item);
-    const pending = pendingTaskFromItem(item);
+    const op = { id: key, kind: "create", payload, createdAt: Date.now() };
+    this.outbox.push(op);
+    const pending = pendingTaskFromOp(op);
     this.tasks.set(pending.id, pending);
     this.onOutboxChange?.([...this.outbox]);
     this.notifyListeners();
     return pending;
   }
   /**
-   * Replay the queued creations now that the server answers again. Stops at
-   * the first network error or 5xx (transient: the queue is kept for the next
-   * poll) and at a 401/403 (the credentials are in cause, not the item); any
-   * other 4xx is a permanent refusal, so the item is dropped and reported.
+   * Replay the queue in order now that the server answers again: a task
+   * created offline is created first, then the ops queued for it run against
+   * the id the POST returned. Stops at the first network error or 5xx
+   * (transient: the queue is kept for the next poll) and at a 401/403 (the
+   * credentials are in cause, not the op); any other 4xx is a permanent
+   * refusal of that op - a 404 means the task is gone on the server (deleted
+   * elsewhere) - so the op is dropped and reported, and the queue goes on.
    */
   async flushOutbox() {
     if (this.outbox.length === 0) return;
@@ -625,22 +697,21 @@ var SyncEngine = class {
       let sent = 0;
       let dropped = false;
       while (this.outbox.length > 0) {
-        const item = this.outbox[0];
+        const op = this.outbox[0];
         try {
-          const created = await this.api.createTask(item.payload, item.id);
-          this.removeOutboxItem(item);
-          this.tasks.set(created.id, created);
+          await this.replayOp(op);
           sent++;
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
           if (isNetworkError(msg) || isTransientServerError(e)) break;
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
-          this.removeOutboxItem(item);
+          this.removeOutboxItem(op);
           dropped = true;
-          this.onOutboxError?.(item, msg);
+          this.onOutboxError?.(op, msg, this.opTitle(op));
         }
       }
       if (sent === 0 && !dropped) return;
+      this.materializeOutbox();
       this.onOutboxChange?.([...this.outbox]);
       this.notifyCacheChange();
       this.notifyListeners();
@@ -651,6 +722,51 @@ var SyncEngine = class {
     } finally {
       this.flushInFlight = null;
     }
+  }
+  /** Send one queued op to the server and apply its answer locally. */
+  async replayOp(op) {
+    if (op.kind === "create") {
+      const created = await this.api.createTask(
+        op.payload,
+        op.id
+      );
+      const pendingId = pendingTaskId(op);
+      this.removeOutboxItem(op);
+      this.tasks.delete(pendingId);
+      this.resolveTempId(pendingId, created.id);
+      this.tasks.set(created.id, created);
+      return;
+    }
+    const target = op.taskId ?? "";
+    if (!target || isPendingTaskId(target)) {
+      throw new ApiError(404, `OpenTodo API 404: task ${target} was never created`);
+    }
+    if (op.kind === "update") {
+      const updated = await this.api.updateTask(target, op.payload);
+      this.removeOutboxItem(op);
+      this.tasks.set(updated.id, updated);
+      return;
+    }
+    await this.api.deleteTask(target);
+    this.removeOutboxItem(op);
+    this.tasks.delete(target);
+  }
+  /**
+   * A queued creation got its server id: point the ops queued behind it (and
+   * the subtasks waiting for it as their parent) at that id.
+   */
+  resolveTempId(pendingId, serverId) {
+    for (const op of this.outbox) {
+      if (op.taskId === pendingId) op.taskId = serverId;
+      if (op.kind === "create" && op.payload.parent_id === pendingId) {
+        op.payload = { ...op.payload, parent_id: serverId };
+      }
+    }
+  }
+  /** Task title shown in the notices about a queued op. */
+  opTitle(op) {
+    if (op.kind === "create") return op.payload.title ?? "";
+    return (op.taskId ? this.tasks.get(op.taskId)?.title : void 0) ?? op.payload.title ?? "";
   }
   async pushCreateTask(task) {
     return this.createOrQueue(task);
@@ -678,32 +794,114 @@ var SyncEngine = class {
   }
   async pushCompleteTask(id) {
     const task = this.tasks.get(id);
-    if (!task) return;
-    const now = Date.now();
-    await this.api.updateTask(id, { completed_at: now });
-    task.completed_at = now;
-    this.notifyCacheChange();
-    this.notifyListeners();
+    if (!task) return "sent";
+    return this.patchOrQueue(id, { completed_at: Date.now() });
   }
   async pushReopenTask(id) {
     const task = this.tasks.get(id);
-    if (!task) return;
-    await this.api.updateTask(id, { completed_at: null });
-    task.completed_at = null;
-    this.notifyCacheChange();
-    this.notifyListeners();
+    if (!task) return "sent";
+    return this.patchOrQueue(id, { completed_at: null });
   }
   async pushUpdateTask(id, patch) {
-    const updated = await this.api.updateTask(id, patch);
-    this.tasks.set(updated.id, updated);
-    this.notifyCacheChange();
-    this.notifyListeners();
+    return this.patchOrQueue(id, patch);
   }
-  async pushDeleteTask(id) {
-    await this.api.deleteTask(id);
-    this.tasks.delete(id);
+  /**
+   * PATCH a task, or keep the change in the outbox when the server cannot be
+   * reached (offline, 5xx). The change is applied to the local task either
+   * way, so the block shows it and the row a *Queued* badge. A real refusal
+   * (400, 404…) is thrown as before.
+   */
+  async patchOrQueue(id, patch) {
+    if (isPendingTaskId(id)) return this.queueUpdate(id, patch);
+    if (this.outbox.some((op) => op.kind === "update" && op.taskId === id)) {
+      return this.queueUpdate(id, patch);
+    }
+    try {
+      const updated = await this.api.updateTask(id, patch);
+      this.tasks.set(updated.id, updated);
+      this.notifyCacheChange();
+      this.notifyListeners();
+      return "sent";
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!isRetryableError(e, msg)) throw e;
+      return this.queueUpdate(id, patch);
+    }
+  }
+  /**
+   * Keep a change in the outbox and apply it locally. The fields are folded
+   * into the pending patch of the same task when it already has one: a PATCH
+   * sets the fields it names, so the last value wins without sending twice.
+   */
+  queueUpdate(taskId, patch) {
+    const pending = this.outbox.find((op) => op.kind === "update" && op.taskId === taskId);
+    if (pending) {
+      Object.assign(pending.payload, patch);
+    } else {
+      this.outbox.push({
+        id: crypto.randomUUID(),
+        kind: "update",
+        payload: patch,
+        taskId,
+        createdAt: Date.now()
+      });
+    }
+    const task = this.tasks.get(taskId);
+    if (task) {
+      Object.assign(task, patch);
+      task.queued = true;
+    }
+    this.onOutboxChange?.([...this.outbox]);
     this.notifyCacheChange();
     this.notifyListeners();
+    return "queued";
+  }
+  /**
+   * DELETE a task, or queue the deletion when the server cannot be reached.
+   * A task created offline and never sent has nothing to delete on the
+   * server: its queued creation, and the edits waiting behind it, are simply
+   * dropped (the row is gone either way).
+   */
+  async pushDeleteTask(id) {
+    if (isPendingTaskId(id)) {
+      const cancelled = this.cancelQueuedCreate(id);
+      if (cancelled) {
+        this.onOutboxChange?.([...this.outbox]);
+        this.notifyListeners();
+      } else {
+        this.tasks.delete(id);
+        this.notifyListeners();
+      }
+      return "sent";
+    }
+    try {
+      await this.api.deleteTask(id);
+      this.tasks.delete(id);
+      if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
+      this.notifyCacheChange();
+      this.notifyListeners();
+      return "sent";
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!isRetryableError(e, msg)) throw e;
+      return this.queueDelete(id);
+    }
+  }
+  /** Keep a deletion in the outbox; the row disappears right away. */
+  queueDelete(taskId) {
+    this.dropQueuedUpdates(taskId);
+    this.outbox.push({
+      id: crypto.randomUUID(),
+      kind: "delete",
+      payload: {},
+      taskId,
+      createdAt: Date.now()
+    });
+    this.tasks.delete(taskId);
+    this.onOutboxChange?.([...this.outbox]);
+    this.notifyCacheChange();
+    this.notifyListeners();
+    return "queued";
   }
   async pushCreateSubtask(parentId, title, defaults) {
     const payload = { title };
@@ -980,10 +1178,11 @@ var strings = {
   "settings.poll-interval": "Intervalle d'actualisation (secondes)",
   "settings.poll-interval-desc": "Fr\xE9quence d'interrogation du serveur. 30 par d\xE9faut, 10 minimum.",
   "settings.display-heading": "Affichage",
-  "settings.queue-heading": "Cr\xE9ations en attente",
-  "settings.queue-pending-desc": "Cr\xE9\xE9es pendant que le serveur \xE9tait injoignable. Elles seront envoy\xE9es \xE0 la prochaine synchronisation r\xE9ussie.",
+  "settings.queue-heading": "Modifications en attente",
+  "settings.queue-pending-desc": "Cr\xE9\xE9es ou modifi\xE9es pendant que le serveur \xE9tait injoignable. Elles seront envoy\xE9es \xE0 la prochaine synchronisation r\xE9ussie.",
   "settings.send-now": "Envoyer maintenant",
   "offline-create": "Hors ligne - la modification n'a pas pu \xEAtre enregistr\xE9e. Reconnectez-vous et r\xE9essayez.",
+  "change-queued": "Hors ligne - la modification sera envoy\xE9e \xE0 la prochaine synchronisation.",
   "cancel": "Annuler",
   "create": "Cr\xE9er",
   "subtask-of": "Sous-t\xE2che de \xAB {title} \xBB",
@@ -1081,10 +1280,10 @@ var templates = {
   "project-created": (name) => `Projet cr\xE9\xE9 : ${name}`,
   "label-created": (name) => `\xC9tiquette cr\xE9\xE9e : ${name}`,
   "task-queued": (title) => `Hors ligne : \xAB ${title} \xBB est en attente, elle sera cr\xE9\xE9e au retour de la connexion`,
-  "outbox-flushed": (n) => `${n} t\xE2che${n !== 1 ? "s" : ""} en attente cr\xE9\xE9e${n !== 1 ? "s" : ""}`,
-  "outbox-dropped": (title, msg) => `T\xE2che en attente abandonn\xE9e : ${title} (${msg})`,
+  "outbox-flushed": (n) => `${n} modification${n !== 1 ? "s" : ""} en attente envoy\xE9e${n !== 1 ? "s" : ""}`,
+  "outbox-dropped": (title, msg) => `Modification en attente abandonn\xE9e : ${title} (${msg})`,
   "queue.removed": (title) => `Retir\xE9e de la file d'attente : ${title}`,
-  "settings.queue-pending": (n) => `${n} cr\xE9ation${n !== 1 ? "s" : ""} en attente d'envoi`,
+  "settings.queue-pending": (n) => `${n} modification${n !== 1 ? "s" : ""} en attente d'envoi`,
   "create-failed": (msg) => `\xC9chec de cr\xE9ation : ${msg}`,
   "update-failed": (msg) => `\xC9chec de mise \xE0 jour : ${msg}`,
   "delete-confirm": (title) => `Supprimer \xAB ${title} \xBB ?`,
@@ -1154,10 +1353,11 @@ var strings2 = {
   "settings.poll-interval": "Refresh interval (seconds)",
   "settings.poll-interval-desc": "How often the server is polled. 30 by default, 10 minimum.",
   "settings.display-heading": "Display",
-  "settings.queue-heading": "Pending creations",
-  "settings.queue-pending-desc": "Created while the server was unreachable. They are sent at the next successful sync.",
+  "settings.queue-heading": "Pending changes",
+  "settings.queue-pending-desc": "Created or edited while the server was unreachable. They are sent at the next successful sync.",
   "settings.send-now": "Send now",
   "offline-create": "Offline - the change could not be saved. Reconnect and try again.",
+  "change-queued": "Offline - the change will be sent at the next sync.",
   "cancel": "Cancel",
   "create": "Create",
   "subtask-of": 'Subtask of "{title}"',
@@ -1255,10 +1455,10 @@ var templates2 = {
   "project-created": (name) => `Project created: ${name}`,
   "label-created": (name) => `Label created: ${name}`,
   "task-queued": (title) => `Offline: "${title}" is queued, it will be created when the connection is back`,
-  "outbox-flushed": (n) => `${n} queued task${n !== 1 ? "s" : ""} created`,
-  "outbox-dropped": (title, msg) => `Queued task dropped: ${title} (${msg})`,
+  "outbox-flushed": (n) => `${n} queued change${n !== 1 ? "s" : ""} sent`,
+  "outbox-dropped": (title, msg) => `Queued change dropped: ${title} (${msg})`,
   "queue.removed": (title) => `Removed from the queue: ${title}`,
-  "settings.queue-pending": (n) => `${n} queued creation${n !== 1 ? "s" : ""} waiting to be sent`,
+  "settings.queue-pending": (n) => `${n} queued change${n !== 1 ? "s" : ""} waiting to be sent`,
   "create-failed": (msg) => `Creation failed: ${msg}`,
   "update-failed": (msg) => `Update failed: ${msg}`,
   "delete-confirm": (title) => `Delete "${title}"?`,
@@ -1327,10 +1527,11 @@ var strings3 = {
   "settings.poll-interval": "Aktualisierungsintervall (Sekunden)",
   "settings.poll-interval-desc": "Wie oft der Server abgefragt wird. Standard 30, Minimum 10.",
   "settings.display-heading": "Anzeige",
-  "settings.queue-heading": "Ausstehende Erstellungen",
-  "settings.queue-pending-desc": "Erstellt, w\xE4hrend der Server nicht erreichbar war. Sie werden bei der n\xE4chsten erfolgreichen Synchronisierung gesendet.",
+  "settings.queue-heading": "Ausstehende \xC4nderungen",
+  "settings.queue-pending-desc": "Erstellt oder ge\xE4ndert, w\xE4hrend der Server nicht erreichbar war. Sie werden bei der n\xE4chsten erfolgreichen Synchronisierung gesendet.",
   "settings.send-now": "Jetzt senden",
   "offline-create": "Offline - die \xC4nderung konnte nicht gespeichert werden. Verbindung wiederherstellen und erneut versuchen.",
+  "change-queued": "Offline - die \xC4nderung wird bei der n\xE4chsten Synchronisierung gesendet.",
   "cancel": "Abbrechen",
   "create": "Erstellen",
   "subtask-of": 'Teilaufgabe von "{title}"',
@@ -1428,10 +1629,10 @@ var templates3 = {
   "project-created": (name) => `Projekt erstellt: ${name}`,
   "label-created": (name) => `Label erstellt: ${name}`,
   "task-queued": (title) => `Offline: \u201E${title}\u201C wartet und wird erstellt, sobald die Verbindung wieder da ist`,
-  "outbox-flushed": (n) => `${n} ausstehende Aufgabe${n !== 1 ? "n" : ""} erstellt`,
-  "outbox-dropped": (title, msg) => `Ausstehende Aufgabe verworfen: ${title} (${msg})`,
+  "outbox-flushed": (n) => `${n} ausstehende \xC4nderung${n !== 1 ? "en" : ""} gesendet`,
+  "outbox-dropped": (title, msg) => `Ausstehende \xC4nderung verworfen: ${title} (${msg})`,
   "queue.removed": (title) => `Aus der Warteschlange entfernt: ${title}`,
-  "settings.queue-pending": (n) => n === 1 ? "1 ausstehende Erstellung wartet auf das Senden" : `${n} ausstehende Erstellungen warten auf das Senden`,
+  "settings.queue-pending": (n) => n === 1 ? "1 ausstehende \xC4nderung wartet auf das Senden" : `${n} ausstehende \xC4nderungen warten auf das Senden`,
   "create-failed": (msg) => `Erstellung fehlgeschlagen: ${msg}`,
   "update-failed": (msg) => `Aktualisierung fehlgeschlagen: ${msg}`,
   "delete-confirm": (title) => `"${title}" l\xF6schen?`,
@@ -1500,10 +1701,11 @@ var strings4 = {
   "settings.poll-interval": "Intervalo de actualizaci\xF3n (segundos)",
   "settings.poll-interval-desc": "Frecuencia de consulta al servidor. 30 por defecto, 10 m\xEDnimo.",
   "settings.display-heading": "Visualizaci\xF3n",
-  "settings.queue-heading": "Creaciones en cola",
-  "settings.queue-pending-desc": "Creadas mientras el servidor no era accesible. Se enviar\xE1n en la pr\xF3xima sincronizaci\xF3n correcta.",
+  "settings.queue-heading": "Cambios en cola",
+  "settings.queue-pending-desc": "Creadas o editadas mientras el servidor no era accesible. Se enviar\xE1n en la pr\xF3xima sincronizaci\xF3n correcta.",
   "settings.send-now": "Enviar ahora",
   "offline-create": "Sin conexi\xF3n - no se pudo guardar el cambio. Reconecta e int\xE9ntalo de nuevo.",
+  "change-queued": "Sin conexi\xF3n - el cambio se enviar\xE1 en la pr\xF3xima sincronizaci\xF3n.",
   "cancel": "Cancelar",
   "create": "Crear",
   "subtask-of": 'Subtarea de "{title}"',
@@ -1601,10 +1803,10 @@ var templates4 = {
   "project-created": (name) => `Proyecto creado: ${name}`,
   "label-created": (name) => `Etiqueta creada: ${name}`,
   "task-queued": (title) => `Sin conexi\xF3n: "${title}" est\xE1 en cola, se crear\xE1 cuando vuelva la conexi\xF3n`,
-  "outbox-flushed": (n) => `${n} tarea${n !== 1 ? "s" : ""} en cola creada${n !== 1 ? "s" : ""}`,
-  "outbox-dropped": (title, msg) => `Tarea en cola descartada: ${title} (${msg})`,
+  "outbox-flushed": (n) => `${n} cambio${n !== 1 ? "s" : ""} en cola enviado${n !== 1 ? "s" : ""}`,
+  "outbox-dropped": (title, msg) => `Cambio en cola descartado: ${title} (${msg})`,
   "queue.removed": (title) => `Quitada de la cola: ${title}`,
-  "settings.queue-pending": (n) => `${n} creacion${n !== 1 ? "es" : ""} en cola esperando env\xEDo`,
+  "settings.queue-pending": (n) => `${n} cambio${n !== 1 ? "s" : ""} en cola esperando env\xEDo`,
   "create-failed": (msg) => `Error al crear: ${msg}`,
   "update-failed": (msg) => `Error al actualizar: ${msg}`,
   "delete-confirm": (title) => `\xBFEliminar "${title}"?`,
@@ -1673,10 +1875,11 @@ var strings5 = {
   "settings.poll-interval": "Intervallo di aggiornamento (secondi)",
   "settings.poll-interval-desc": "Ogni quanto viene interrogato il server. 30 di default, 10 minimo.",
   "settings.display-heading": "Visualizzazione",
-  "settings.queue-heading": "Creazioni in coda",
-  "settings.queue-pending-desc": "Create mentre il server non era raggiungibile. Verranno inviate alla prossima sincronizzazione riuscita.",
+  "settings.queue-heading": "Modifiche in coda",
+  "settings.queue-pending-desc": "Create o modificate mentre il server non era raggiungibile. Verranno inviate alla prossima sincronizzazione riuscita.",
   "settings.send-now": "Invia ora",
   "offline-create": "Offline - non \xE8 stato possibile salvare la modifica. Riconnettiti e riprova.",
+  "change-queued": "Offline - la modifica verr\xE0 inviata alla prossima sincronizzazione.",
   "cancel": "Annulla",
   "create": "Crea",
   "subtask-of": 'Sottocomito di "{title}"',
@@ -1774,10 +1977,10 @@ var templates5 = {
   "project-created": (name) => `Progetto creato: ${name}`,
   "label-created": (name) => `Etichetta creata: ${name}`,
   "task-queued": (title) => `Offline: "${title}" \xE8 in coda, verr\xE0 creata quando torna la connessione`,
-  "outbox-flushed": (n) => `${n} attivit\xE0 in coda creat${n !== 1 ? "e" : ""}`,
-  "outbox-dropped": (title, msg) => `Attivit\xE0 in coda scartata: ${title} (${msg})`,
+  "outbox-flushed": (n) => `${n} modific${n !== 1 ? "he" : "a"} in coda inviat${n !== 1 ? "e" : "a"}`,
+  "outbox-dropped": (title, msg) => `Modifica in coda scartata: ${title} (${msg})`,
   "queue.removed": (title) => `Rimossa dalla coda: ${title}`,
-  "settings.queue-pending": (n) => `${n} creazion${n !== 1 ? "i" : "e"} in coda in attesa di invio`,
+  "settings.queue-pending": (n) => `${n} modific${n !== 1 ? "he" : "a"} in coda in attesa di invio`,
   "create-failed": (msg) => `Creazione fallita: ${msg}`,
   "update-failed": (msg) => `Aggiornamento non riuscito: ${msg}`,
   "delete-confirm": (title) => `Eliminare "${title}"?`,
@@ -1846,10 +2049,11 @@ var strings6 = {
   "settings.poll-interval": "Vernieuwingsinterval (seconden)",
   "settings.poll-interval-desc": "Hoe vaak de server wordt bevraagd. 30 standaard, 10 minimum.",
   "settings.display-heading": "Weergave",
-  "settings.queue-heading": "Creaties in de wachtrij",
-  "settings.queue-pending-desc": "Aangemaakt terwijl de server onbereikbaar was. Ze worden verzonden bij de volgende geslaagde synchronisatie.",
+  "settings.queue-heading": "Wijzigingen in de wachtrij",
+  "settings.queue-pending-desc": "Aangemaakt of gewijzigd terwijl de server onbereikbaar was. Ze worden verzonden bij de volgende geslaagde synchronisatie.",
   "settings.send-now": "Nu verzenden",
   "offline-create": "Offline - de wijziging kon niet worden opgeslagen. Maak opnieuw verbinding en probeer het opnieuw.",
+  "change-queued": "Offline - de wijziging wordt bij de volgende synchronisatie verzonden.",
   "cancel": "Annuleren",
   "create": "Aanmaken",
   "subtask-of": 'Subtaak van "{title}"',
@@ -1947,10 +2151,10 @@ var templates6 = {
   "project-created": (name) => `Project aangemaakt: ${name}`,
   "label-created": (name) => `Label aangemaakt: ${name}`,
   "task-queued": (title) => `Offline: "${title}" staat in de wachtrij en wordt aangemaakt zodra de verbinding terug is`,
-  "outbox-flushed": (n) => `${n} taak${n !== 1 ? "en" : ""} uit de wachtrij aangemaakt`,
-  "outbox-dropped": (title, msg) => `Taak uit de wachtrij verwijderd: ${title} (${msg})`,
+  "outbox-flushed": (n) => `${n} wijziging${n !== 1 ? "en" : ""} uit de wachtrij verzonden`,
+  "outbox-dropped": (title, msg) => `Wijziging uit de wachtrij verwijderd: ${title} (${msg})`,
   "queue.removed": (title) => `Uit de wachtrij verwijderd: ${title}`,
-  "settings.queue-pending": (n) => `${n} creatie${n !== 1 ? "s" : ""} in de wachtrij om te verzenden`,
+  "settings.queue-pending": (n) => `${n} wijziging${n !== 1 ? "en" : ""} in de wachtrij om te verzenden`,
   "create-failed": (msg) => `Aanmaken mislukt: ${msg}`,
   "update-failed": (msg) => `Bijwerken mislukt: ${msg}`,
   "delete-confirm": (title) => `"${title}" verwijderen?`,
@@ -2019,10 +2223,11 @@ var strings7 = {
   "settings.poll-interval": "Interwa\u0142 od\u015Bwie\u017Cania (sekundy)",
   "settings.poll-interval-desc": "Jak cz\u0119sto odpytywany jest serwer. Domy\u015Blnie 30, minimum 10.",
   "settings.display-heading": "Wy\u015Bwietlanie",
-  "settings.queue-heading": "Utworzenia w kolejce",
-  "settings.queue-pending-desc": "Utworzone, gdy serwer by\u0142 nieosi\u0105galny. Zostan\u0105 wys\u0142ane przy nast\u0119pnej udanej synchronizacji.",
+  "settings.queue-heading": "Zmiany w kolejce",
+  "settings.queue-pending-desc": "Utworzone lub zmienione, gdy serwer by\u0142 nieosi\u0105galny. Zostan\u0105 wys\u0142ane przy nast\u0119pnej udanej synchronizacji.",
   "settings.send-now": "Wy\u015Blij teraz",
   "offline-create": "Offline - nie uda\u0142o si\u0119 zapisa\u0107 zmiany. Po\u0142\u0105cz si\u0119 ponownie i spr\xF3buj jeszcze raz.",
+  "change-queued": "Offline - zmiana zostanie wys\u0142ana przy nast\u0119pnej synchronizacji.",
   "cancel": "Anuluj",
   "create": "Utw\xF3rz",
   "subtask-of": 'Podzadanie dla "{title}"',
@@ -2120,8 +2325,8 @@ var templates7 = {
   "project-created": (name) => `Projekt utworzony: ${name}`,
   "label-created": (name) => `Etykieta utworzona: ${name}`,
   "task-queued": (title) => `Offline: \u201E${title}\u201D czeka w kolejce i zostanie utworzone po powrocie po\u0142\u0105czenia`,
-  "outbox-flushed": (n) => `Z kolejki utworzono: ${n}`,
-  "outbox-dropped": (title, msg) => `Odrzucono zadanie z kolejki: ${title} (${msg})`,
+  "outbox-flushed": (n) => `Wys\u0142ano z kolejki: ${n}`,
+  "outbox-dropped": (title, msg) => `Odrzucono zmian\u0119 z kolejki: ${title} (${msg})`,
   "queue.removed": (title) => `Usuni\u0119to z kolejki: ${title}`,
   "settings.queue-pending": (n) => `Oczekuje na wys\u0142anie: ${n}`,
   "create-failed": (msg) => `Tworzenie nie powiod\u0142o si\u0119: ${msg}`,
@@ -2192,10 +2397,11 @@ var strings8 = {
   "settings.poll-interval": "Intervalo de atualiza\xE7\xE3o (segundos)",
   "settings.poll-interval-desc": "Frequ\xEAncia de consulta ao servidor. 30 por padr\xE3o, 10 m\xEDnimo.",
   "settings.display-heading": "Exibi\xE7\xE3o",
-  "settings.queue-heading": "Cria\xE7\xF5es na fila",
-  "settings.queue-pending-desc": "Criadas enquanto o servidor estava inacess\xEDvel. Ser\xE3o enviadas na pr\xF3xima sincroniza\xE7\xE3o bem-sucedida.",
+  "settings.queue-heading": "Altera\xE7\xF5es na fila",
+  "settings.queue-pending-desc": "Criadas ou editadas enquanto o servidor estava inacess\xEDvel. Ser\xE3o enviadas na pr\xF3xima sincroniza\xE7\xE3o bem-sucedida.",
   "settings.send-now": "Enviar agora",
   "offline-create": "Sem conex\xE3o - n\xE3o foi poss\xEDvel guardar a altera\xE7\xE3o. Reconecte e tente novamente.",
+  "change-queued": "Sem conex\xE3o - a altera\xE7\xE3o ser\xE1 enviada na pr\xF3xima sincroniza\xE7\xE3o.",
   "cancel": "Cancelar",
   "create": "Criar",
   "subtask-of": 'Subtarefa de "{title}"',
@@ -2293,10 +2499,10 @@ var templates8 = {
   "project-created": (name) => `Projeto criado: ${name}`,
   "label-created": (name) => `Etiqueta criada: ${name}`,
   "task-queued": (title) => `Offline: "${title}" est\xE1 na fila, ser\xE1 criada quando a conex\xE3o voltar`,
-  "outbox-flushed": (n) => `${n} tarefa${n !== 1 ? "s" : ""} da fila criada${n !== 1 ? "s" : ""}`,
-  "outbox-dropped": (title, msg) => `Tarefa da fila descartada: ${title} (${msg})`,
+  "outbox-flushed": (n) => `${n} altera\xE7${n !== 1 ? "\xF5es" : "\xE3o"} da fila enviada${n !== 1 ? "s" : ""}`,
+  "outbox-dropped": (title, msg) => `Altera\xE7\xE3o da fila descartada: ${title} (${msg})`,
   "queue.removed": (title) => `Removida da fila: ${title}`,
-  "settings.queue-pending": (n) => `${n} cria\xE7${n !== 1 ? "\xF5es" : "\xE3o"} na fila para enviar`,
+  "settings.queue-pending": (n) => `${n} altera\xE7${n !== 1 ? "\xF5es" : "\xE3o"} na fila para enviar`,
   "create-failed": (msg) => `Falha ao criar: ${msg}`,
   "update-failed": (msg) => `Falha ao atualizar: ${msg}`,
   "delete-confirm": (title) => `Excluir "${title}"?`,
@@ -2365,10 +2571,11 @@ var strings9 = {
   "settings.poll-interval": "Yenileme aral\u0131\u011F\u0131 (saniye)",
   "settings.poll-interval-desc": "Sunucunun ne s\u0131kl\u0131kla sorgulanaca\u011F\u0131. Varsay\u0131lan 30, en az 10.",
   "settings.display-heading": "G\xF6r\xFCn\xFCm",
-  "settings.queue-heading": "Kuyruktaki olu\u015Fturmalar",
-  "settings.queue-pending-desc": "Sunucuya ula\u015F\u0131lamad\u0131\u011F\u0131 s\u0131rada olu\u015Fturuldu. Bir sonraki ba\u015Far\u0131l\u0131 e\u015Fitlemede g\xF6nderilir.",
+  "settings.queue-heading": "Kuyruktaki de\u011Fi\u015Fiklikler",
+  "settings.queue-pending-desc": "Sunucuya ula\u015F\u0131lamad\u0131\u011F\u0131 s\u0131rada olu\u015Fturuldu veya d\xFCzenlendi. Bir sonraki ba\u015Far\u0131l\u0131 e\u015Fitlemede g\xF6nderilir.",
   "settings.send-now": "\u015Eimdi g\xF6nder",
   "offline-create": "\xC7evrimd\u0131\u015F\u0131 - de\u011Fi\u015Fiklik kaydedilemedi. Yeniden ba\u011Flan\u0131n ve tekrar deneyin.",
+  "change-queued": "\xC7evrimd\u0131\u015F\u0131 - de\u011Fi\u015Fiklik bir sonraki e\u015Fitlemede g\xF6nderilecek.",
   "cancel": "\u0130ptal",
   "create": "Olu\u015Ftur",
   "subtask-of": '"{title}" alt g\xF6revi',
@@ -2466,10 +2673,10 @@ var templates9 = {
   "project-created": (name) => `Proje olu\u015Fturuldu: ${name}`,
   "label-created": (name) => `Etiket olu\u015Fturuldu: ${name}`,
   "task-queued": (title) => `\xC7evrimd\u0131\u015F\u0131: "${title}" kuyrukta, ba\u011Flant\u0131 geri geldi\u011Finde olu\u015Fturulacak`,
-  "outbox-flushed": (n) => `Kuyruktan ${n} g\xF6rev olu\u015Fturuldu`,
-  "outbox-dropped": (title, msg) => `Kuyruktaki g\xF6rev at\u0131ld\u0131: ${title} (${msg})`,
+  "outbox-flushed": (n) => `Kuyruktan ${n} de\u011Fi\u015Fiklik g\xF6nderildi`,
+  "outbox-dropped": (title, msg) => `Kuyruktaki de\u011Fi\u015Fiklik at\u0131ld\u0131: ${title} (${msg})`,
   "queue.removed": (title) => `Kuyruktan kald\u0131r\u0131ld\u0131: ${title}`,
-  "settings.queue-pending": (n) => `G\xF6nderilmeyi bekleyen ${n} olu\u015Fturma`,
+  "settings.queue-pending": (n) => `G\xF6nderilmeyi bekleyen ${n} de\u011Fi\u015Fiklik`,
   "create-failed": (msg) => `Olu\u015Fturma ba\u015Far\u0131s\u0131z: ${msg}`,
   "update-failed": (msg) => `G\xFCncelleme ba\u015Far\u0131s\u0131z: ${msg}`,
   "delete-confirm": (title) => `"${title}" silinsin mi?`,
@@ -2538,10 +2745,11 @@ var strings10 = {
   "settings.poll-interval": "\u0418\u043D\u0442\u0435\u0440\u0432\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F (\u0441\u0435\u043A\u0443\u043D\u0434\u044B)",
   "settings.poll-interval-desc": "\u041A\u0430\u043A \u0447\u0430\u0441\u0442\u043E \u043E\u043F\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u0441\u0435\u0440\u0432\u0435\u0440. \u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E 30, \u043C\u0438\u043D\u0438\u043C\u0443\u043C 10.",
   "settings.display-heading": "\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435",
-  "settings.queue-heading": "\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
-  "settings.queue-pending-desc": "\u0421\u043E\u0437\u0434\u0430\u043D\u044B, \u043F\u043E\u043A\u0430 \u0441\u0435\u0440\u0432\u0435\u0440 \u0431\u044B\u043B \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D. \u0411\u0443\u0434\u0443\u0442 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u044B \u043F\u0440\u0438 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0439 \u0443\u0441\u043F\u0435\u0448\u043D\u043E\u0439 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438.",
+  "settings.queue-heading": "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
+  "settings.queue-pending-desc": "\u0421\u043E\u0437\u0434\u0430\u043D\u044B \u0438\u043B\u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u044B, \u043F\u043E\u043A\u0430 \u0441\u0435\u0440\u0432\u0435\u0440 \u0431\u044B\u043B \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D. \u0411\u0443\u0434\u0443\u0442 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u044B \u043F\u0440\u0438 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0439 \u0443\u0441\u043F\u0435\u0448\u043D\u043E\u0439 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438.",
   "settings.send-now": "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0441\u0435\u0439\u0447\u0430\u0441",
   "offline-create": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 - \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C. \u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
+  "change-queued": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 - \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0431\u0443\u0434\u0435\u0442 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E \u043F\u0440\u0438 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0439 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438.",
   "cancel": "\u041E\u0442\u043C\u0435\u043D\u0430",
   "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
   "subtask-of": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0434\u043B\u044F \xAB{title}\xBB",
@@ -2648,8 +2856,8 @@ var templates10 = {
   "project-created": (name) => `\u041F\u0440\u043E\u0435\u043A\u0442 \u0441\u043E\u0437\u0434\u0430\u043D: ${name}`,
   "label-created": (name) => `\u041C\u0435\u0442\u043A\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430: ${name}`,
   "task-queued": (title) => `\u041D\u0435\u0442 \u0441\u0435\u0442\u0438: \xAB${title}\xBB \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438, \u0437\u0430\u0434\u0430\u0447\u0430 \u0431\u0443\u0434\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u0430, \u043A\u043E\u0433\u0434\u0430 \u0441\u0432\u044F\u0437\u044C \u0432\u0435\u0440\u043D\u0451\u0442\u0441\u044F`,
-  "outbox-flushed": (n) => `\u0421\u043E\u0437\u0434\u0430\u043D\u043E \u0437\u0430\u0434\u0430\u0447 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438: ${n}`,
-  "outbox-dropped": (title, msg) => `\u0417\u0430\u0434\u0430\u0447\u0430 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043E\u0442\u0431\u0440\u043E\u0448\u0435\u043D\u0430: ${title} (${msg})`,
+  "outbox-flushed": (n) => `\u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438: ${n}`,
+  "outbox-dropped": (title, msg) => `\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043E\u0442\u0431\u0440\u043E\u0448\u0435\u043D\u043E: ${title} (${msg})`,
   "queue.removed": (title) => `\u0423\u0431\u0440\u0430\u043D\u043E \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438: ${title}`,
   "settings.queue-pending": (n) => `\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043D\u0430 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0443: ${n}`,
   "create-failed": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C: ${msg}`,
@@ -2720,10 +2928,11 @@ var strings11 = {
   "settings.poll-interval": "Interval de actualizare (secunde)",
   "settings.poll-interval-desc": "C\xE2t de des este interogat serverul. 30 implicit, minimum 10.",
   "settings.display-heading": "Afi\u0219are",
-  "settings.queue-heading": "Cre\u0103ri \xEEn coad\u0103",
-  "settings.queue-pending-desc": "Create c\xE2t serverul nu era accesibil. Vor fi trimise la urm\u0103toarea sincronizare reu\u0219it\u0103.",
+  "settings.queue-heading": "Modific\u0103ri \xEEn coad\u0103",
+  "settings.queue-pending-desc": "Create sau modificate c\xE2t serverul nu era accesibil. Vor fi trimise la urm\u0103toarea sincronizare reu\u0219it\u0103.",
   "settings.send-now": "Trimite acum",
   "offline-create": "F\u0103r\u0103 conexiune - modificarea nu a putut fi salvat\u0103. Reconecta\u021Bi-v\u0103 \u0219i \xEEncerca\u021Bi din nou.",
+  "change-queued": "F\u0103r\u0103 conexiune - modificarea va fi trimis\u0103 la urm\u0103toarea sincronizare.",
   "cancel": "Anulare",
   "create": "Creare",
   "subtask-of": "Subsarcin\u0103 a \u201E{title}\u201D",
@@ -2827,10 +3036,10 @@ var templates11 = {
   "project-created": (name) => `Proiect creat: ${name}`,
   "label-created": (name) => `Etichet\u0103 creat\u0103: ${name}`,
   "task-queued": (title) => `Offline: \u201E${title}\u201D este \xEEn coad\u0103 \u0219i va fi creat\u0103 c\xE2nd revine conexiunea`,
-  "outbox-flushed": (n) => `${n} sarcin${n !== 1 ? "i" : "\u0103"} din coad\u0103 creat${n !== 1 ? "e" : "\u0103"}`,
-  "outbox-dropped": (title, msg) => `Sarcin\u0103 din coad\u0103 abandonat\u0103: ${title} (${msg})`,
+  "outbox-flushed": (n) => `${n} modific${n !== 1 ? "\u0103ri" : "are"} din coad\u0103 trimis${n !== 1 ? "e" : "\u0103"}`,
+  "outbox-dropped": (title, msg) => `Modificare din coad\u0103 abandonat\u0103: ${title} (${msg})`,
   "queue.removed": (title) => `Scoas\u0103 din coad\u0103: ${title}`,
-  "settings.queue-pending": (n) => `${n} cre${n !== 1 ? "\u0103ri" : "are"} \xEEn coad\u0103, de trimis`,
+  "settings.queue-pending": (n) => `${n} modific${n !== 1 ? "\u0103ri" : "are"} \xEEn coad\u0103, de trimis`,
   "create-failed": (msg) => `Creare e\u0219uat\u0103: ${msg}`,
   "update-failed": (msg) => `Actualizare e\u0219uat\u0103: ${msg}`,
   "delete-confirm": (title) => `\u0218tergi "${title}"?`,
@@ -2899,10 +3108,11 @@ var strings12 = {
   "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
   "settings.poll-interval-desc": "\u30B5\u30FC\u30D0\u30FC\u3092\u554F\u3044\u5408\u308F\u305B\u308B\u983B\u5EA6\u3002\u65E2\u5B9A\u306F 30\u3001\u6700\u5C0F 10\u3002",
   "settings.display-heading": "\u8868\u793A",
-  "settings.queue-heading": "\u30AD\u30E5\u30FC\u5F85\u3061\u306E\u4F5C\u6210",
-  "settings.queue-pending-desc": "\u30B5\u30FC\u30D0\u30FC\u306B\u63A5\u7D9A\u3067\u304D\u306A\u3044\u9593\u306B\u4F5C\u6210\u3055\u308C\u307E\u3057\u305F\u3002\u6B21\u306E\u540C\u671F\u304C\u6210\u529F\u3057\u305F\u3068\u304D\u306B\u9001\u4FE1\u3055\u308C\u307E\u3059\u3002",
+  "settings.queue-heading": "\u30AD\u30E5\u30FC\u5F85\u3061\u306E\u5909\u66F4",
+  "settings.queue-pending-desc": "\u30B5\u30FC\u30D0\u30FC\u306B\u63A5\u7D9A\u3067\u304D\u306A\u3044\u9593\u306B\u4F5C\u6210\u307E\u305F\u306F\u7DE8\u96C6\u3055\u308C\u307E\u3057\u305F\u3002\u6B21\u306E\u540C\u671F\u304C\u6210\u529F\u3057\u305F\u3068\u304D\u306B\u9001\u4FE1\u3055\u308C\u307E\u3059\u3002",
   "settings.send-now": "\u4ECA\u3059\u3050\u9001\u4FE1",
   "offline-create": "\u30AA\u30D5\u30E9\u30A4\u30F3 - \u5909\u66F4\u3092\u4FDD\u5B58\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u63A5\u7D9A\u3092\u56DE\u5FA9\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "change-queued": "\u30AA\u30D5\u30E9\u30A4\u30F3 - \u5909\u66F4\u306F\u6B21\u306E\u540C\u671F\u3067\u9001\u4FE1\u3055\u308C\u307E\u3059\u3002",
   "cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
   "create": "\u4F5C\u6210",
   "subtask-of": "\u300C{title}\u300D\u306E\u30B5\u30D6\u30BF\u30B9\u30AF",
@@ -3000,10 +3210,10 @@ var templates12 = {
   "project-created": (name) => `\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${name}`,
   "label-created": (name) => `\u30E9\u30D9\u30EB\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F\uFF1A${name}`,
   "task-queued": (title) => `\u30AA\u30D5\u30E9\u30A4\u30F3\uFF1A${title} \u306F\u30AD\u30E5\u30FC\u306B\u5165\u308A\u307E\u3057\u305F\u3002\u63A5\u7D9A\u304C\u623B\u308B\u3068\u4F5C\u6210\u3055\u308C\u307E\u3059`,
-  "outbox-flushed": (n) => `\u30AD\u30E5\u30FC\u306E ${n} \u4EF6\u306E\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F`,
-  "outbox-dropped": (title, msg) => `\u30AD\u30E5\u30FC\u306E\u30BF\u30B9\u30AF\u3092\u7834\u68C4\u3057\u307E\u3057\u305F\uFF1A${title} (${msg})`,
+  "outbox-flushed": (n) => `\u30AD\u30E5\u30FC\u306E\u5909\u66F4 ${n} \u4EF6\u3092\u9001\u4FE1\u3057\u307E\u3057\u305F`,
+  "outbox-dropped": (title, msg) => `\u30AD\u30E5\u30FC\u306E\u5909\u66F4\u3092\u7834\u68C4\u3057\u307E\u3057\u305F\uFF1A${title} (${msg})`,
   "queue.removed": (title) => `\u30AD\u30E5\u30FC\u304B\u3089\u524A\u9664\u3057\u307E\u3057\u305F\uFF1A${title}`,
-  "settings.queue-pending": (n) => `\u9001\u4FE1\u5F85\u3061\u306E\u4F5C\u6210 ${n} \u4EF6`,
+  "settings.queue-pending": (n) => `\u9001\u4FE1\u5F85\u3061\u306E\u5909\u66F4 ${n} \u4EF6`,
   "create-failed": (msg) => `\u4F5C\u6210\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "update-failed": (msg) => `\u66F4\u65B0\u306B\u5931\u6557\u3057\u307E\u3057\u305F\uFF1A${msg}`,
   "delete-confirm": (title) => `\u300C${title}\u300D\u3092\u524A\u9664\u3057\u307E\u3059\u304B\uFF1F`,
@@ -3072,10 +3282,11 @@ var strings13 = {
   "settings.poll-interval": "\u66F4\u65B0\u9593\u9694\uFF08\u79D2\uFF09",
   "settings.poll-interval-desc": "\u67E5\u8A62\u4F3A\u670D\u5668\u7684\u983B\u7387\u3002\u9810\u8A2D 30\uFF0C\u6700\u5C0F 10\u3002",
   "settings.display-heading": "\u986F\u793A",
-  "settings.queue-heading": "\u4F47\u5217\u4E2D\u7684\u5EFA\u7ACB\u9805\u76EE",
-  "settings.queue-pending-desc": "\u5728\u4F3A\u670D\u5668\u7121\u6CD5\u9023\u7DDA\u6642\u5EFA\u7ACB\u3002\u4E0B\u4E00\u6B21\u540C\u6B65\u6210\u529F\u6642\u6703\u50B3\u9001\u3002",
+  "settings.queue-heading": "\u4F47\u5217\u4E2D\u7684\u8B8A\u66F4",
+  "settings.queue-pending-desc": "\u5728\u4F3A\u670D\u5668\u7121\u6CD5\u9023\u7DDA\u6642\u5EFA\u7ACB\u6216\u7DE8\u8F2F\u3002\u4E0B\u4E00\u6B21\u540C\u6B65\u6210\u529F\u6642\u6703\u50B3\u9001\u3002",
   "settings.send-now": "\u7ACB\u5373\u50B3\u9001",
   "offline-create": "\u96E2\u7DDA - \u7121\u6CD5\u5132\u5B58\u8B8A\u66F4\u3002\u8ACB\u91CD\u65B0\u9023\u7DDA\u5F8C\u518D\u8A66\u4E00\u6B21\u3002",
+  "change-queued": "\u96E2\u7DDA - \u8B8A\u66F4\u6703\u5728\u4E0B\u6B21\u540C\u6B65\u6642\u50B3\u9001\u3002",
   "cancel": "\u53D6\u6D88",
   "create": "\u5EFA\u7ACB",
   "subtask-of": "\u300C{title}\u300D\u7684\u5B50\u4EFB\u52D9",
@@ -3173,10 +3384,10 @@ var templates13 = {
   "project-created": (name) => `\u5DF2\u5EFA\u7ACB\u5C08\u6848\uFF1A${name}`,
   "label-created": (name) => `\u5DF2\u5EFA\u7ACB\u6A19\u7C64\uFF1A${name}`,
   "task-queued": (title) => `\u96E2\u7DDA\uFF1A\u5DF2\u5C07 ${title} \u52A0\u5165\u4F47\u5217\uFF0C\u9023\u7DDA\u6062\u5FA9\u5F8C\u6703\u5EFA\u7ACB`,
-  "outbox-flushed": (n) => `\u5DF2\u5EFA\u7ACB\u4F47\u5217\u4E2D\u7684 ${n} \u500B\u4EFB\u52D9`,
-  "outbox-dropped": (title, msg) => `\u5DF2\u6368\u68C4\u4F47\u5217\u4E2D\u7684\u4EFB\u52D9\uFF1A${title} (${msg})`,
+  "outbox-flushed": (n) => `\u5DF2\u50B3\u9001\u4F47\u5217\u4E2D\u7684 ${n} \u500B\u8B8A\u66F4`,
+  "outbox-dropped": (title, msg) => `\u5DF2\u6368\u68C4\u4F47\u5217\u4E2D\u7684\u8B8A\u66F4\uFF1A${title} (${msg})`,
   "queue.removed": (title) => `\u5DF2\u5F9E\u4F47\u5217\u79FB\u9664\uFF1A${title}`,
-  "settings.queue-pending": (n) => `\u6709 ${n} \u500B\u5EFA\u7ACB\u9805\u76EE\u5F85\u50B3\u9001`,
+  "settings.queue-pending": (n) => `\u6709 ${n} \u500B\u8B8A\u66F4\u5F85\u50B3\u9001`,
   "create-failed": (msg) => `\u5EFA\u7ACB\u5931\u6557\uFF1A${msg}`,
   "update-failed": (msg) => `\u66F4\u65B0\u5931\u6557\uFF1A${msg}`,
   "delete-confirm": (title) => `\u522A\u9664\u300C${title}\u300D\uFF1F`,
@@ -4629,8 +4840,8 @@ function confirmDeleteTask(app, engine, task, opts = {}) {
     confirmLabel: t("delete-task"),
     dimBackground: opts.dimBackground,
     onConfirm: async () => {
-      await engine.pushDeleteTask(task.id);
-      new import_obsidian7.Notice(t("task-deleted"));
+      const outcome = await engine.pushDeleteTask(task.id);
+      new import_obsidian7.Notice(outcome === "queued" ? t("change-queued") : t("task-deleted"));
       opts.onDeleted?.();
     }
   }).open();
@@ -4847,8 +5058,8 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
       saveBtn.setAttribute("disabled", "true");
       deleteBtn.setAttribute("disabled", "true");
       try {
-        await this.engine.pushUpdateTask(this.task.id, patch);
-        new import_obsidian8.Notice(t("task-saved"));
+        const outcome = await this.engine.pushUpdateTask(this.task.id, patch);
+        new import_obsidian8.Notice(outcome === "queued" ? t("change-queued") : t("task-saved"));
         this.close();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -5347,7 +5558,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       row.addClass("ot-task--has-subtasks");
     }
     if (task.completed_at) row.addClass("ot-task--done");
-    if (task.pending) row.addClass("ot-task--pending");
+    if (task.pending || task.queued) row.addClass("ot-task--pending");
     if (task.due && !task.completed_at) {
       const today = todayStr();
       if (task.due.date < today) {
@@ -5359,8 +5570,9 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     const prio = task.priority ?? 4;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
     const pending = task.pending === true;
+    const queued = pending || task.queued === true;
     const inlineEdit = this.display().inlineEdit;
-    const canEdit = this.display().allowEdit && !pending;
+    const canEdit = this.display().allowEdit;
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
     const markCls = "ot-check" + (task.completed_at ? " ot-check--done" : "");
     if (canEdit) {
@@ -5371,7 +5583,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         e.stopPropagation();
         checkBtn.setAttribute("disabled", "true");
         const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
-        toggle.catch((e2) => {
+        toggle.then((outcome) => this.notifyQueued(outcome)).catch((e2) => {
           const msg = e2 instanceof Error ? e2.message : String(e2);
           noticeForError(msg, tf("update-failed")(msg));
           checkBtn.removeAttribute("disabled");
@@ -5385,12 +5597,10 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     const body = row.createDiv({ cls: "ot-task-body" });
     const titleRow = body.createDiv({ cls: "ot-title-row" });
     const titleEl = titleRow.createSpan({ cls: "ot-title", text: task.title });
-    if (!pending) {
-      titleEl.setAttribute("role", "button");
-      titleEl.setAttribute("tabindex", "0");
-    }
-    if (!pending && (!canEdit || !inlineEdit)) titleEl.addClass("ot-title--open");
-    if (pending) {
+    titleEl.setAttribute("role", "button");
+    titleEl.setAttribute("tabindex", "0");
+    if (!canEdit || !inlineEdit) titleEl.addClass("ot-title--open");
+    if (queued) {
       const badge = titleRow.createSpan({ cls: "ot-pending-badge", text: t("badge.pending") });
       badge.setAttribute("title", t("badge.pending"));
     }
@@ -5405,10 +5615,9 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       });
     }
     const activateTask = (modifierClick) => {
-      if (pending) return;
       if (this.containerEl.ownerDocument.getSelection()?.toString()) return;
       if (!canEdit || modifierClick) {
-        this.openTaskInApp(task);
+        if (!pending) this.openTaskInApp(task);
         return;
       }
       if (inlineEdit) this.editTaskTitle(task);
@@ -5425,22 +5634,20 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         activateTask(e.ctrlKey || e.metaKey);
       }
     });
-    if (!pending) {
-      row.addClass("ot-task--clickable");
-      row.addEventListener("click", (e) => {
-        e.preventDefault();
-        activateTask(e.ctrlKey || e.metaKey);
-      });
-    }
-    if (canEdit) {
-      row.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        this.openTaskMenu(e, task);
-      });
-    } else if (pending) {
+    row.addClass("ot-task--clickable");
+    row.addEventListener("click", (e) => {
+      e.preventDefault();
+      activateTask(e.ctrlKey || e.metaKey);
+    });
+    if (pending) {
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         this.openQueuedMenu(e, task);
+      });
+    } else if (canEdit) {
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.openTaskMenu(e, task);
       });
     }
     const hasChildren = children && children.length > 0;
@@ -5511,7 +5718,8 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
   }
   /**
    * Context menu of a queued creation: it has no server id yet, so there is
-   * nothing to edit - only dropping it from the queue (a mistaken entry).
+   * no server task to edit or open - only dropping it from the queue (a
+   * mistaken entry). The edits queued behind the creation go with it.
    */
   openQueuedMenu(evt, task) {
     const menu = new import_obsidian9.Menu();
@@ -5579,14 +5787,25 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     );
     menu.showAtMouseEvent(evt);
   }
-  /** PATCH wrapper with error notice. */
+  /**
+   * PATCH wrapper with error notice. Returns how the write ended (null when
+   * it failed) so the caller can word its own notice: a change made offline
+   * waits in the queue instead of failing.
+   */
   async updateTaskSafe(id, patch) {
     try {
-      await this.engine.pushUpdateTask(id, patch);
+      const outcome = await this.engine.pushUpdateTask(id, patch);
+      this.notifyQueued(outcome);
+      return outcome;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       noticeForError(msg, tf("update-failed")(msg));
+      return null;
     }
+  }
+  /** Say that a change was kept in the queue (the server was unreachable). */
+  notifyQueued(outcome) {
+    if (outcome === "queued") new import_obsidian9.Notice(t("change-queued"));
   }
   /** Inline title edit: replaces the row with an input, Enter saves. */
   editTaskTitle(task) {
@@ -5616,8 +5835,8 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       const raw = input.value.trim();
       const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
       if (Object.keys(patch).length > 0) {
-        await this.updateTaskSafe(task.id, patch);
-        new import_obsidian9.Notice(t("title-saved"));
+        const outcome = await this.updateTaskSafe(task.id, patch);
+        if (outcome === "sent") new import_obsidian9.Notice(t("title-saved"));
       }
       this.render();
     };
@@ -6490,8 +6709,8 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
         this.saveSettingsDebounced();
         if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
-      onOutboxError: (item, msg) => {
-        new import_obsidian12.Notice(tf("outbox-dropped")(item.payload.title, msg));
+      onOutboxError: (op, msg, title) => {
+        new import_obsidian12.Notice(tf("outbox-dropped")(title, msg));
       },
       onOutboxSent: (count) => {
         new import_obsidian12.Notice(tf("outbox-flushed")(count));

@@ -1,7 +1,7 @@
 import { ApiError } from "./api";
 import type { OpenTodoAPI } from "./api";
-import type { Task, Project, Label, Section, SyncOp, DueDate, SyncCache, OutboxItem } from "./types";
-import { normalizeOutbox, pendingTaskFromItem, pendingTaskId } from "./outbox";
+import type { Task, Project, Label, Section, SyncOp, DueDate, SyncCache, OutboxOp } from "./types";
+import { isPendingTaskId, normalizeOutbox, pendingTaskFromOp, pendingTaskId } from "./outbox";
 import { isNetworkError } from "./neterror";
 
 type Entity = Task | Project | Label | Section;
@@ -9,11 +9,23 @@ type Entity = Task | Project | Label | Section;
 /**
  * 5xx: the server is momentarily unable to answer (restart, reverse proxy
  * waiting for the back-end, overload). Like a network error, it says nothing
- * about the request itself, so the outbox keeps the item for a later poll.
+ * about the request itself, so the outbox keeps the op for a later poll.
  */
 function isTransientServerError(e: unknown): boolean {
   return e instanceof ApiError && e.status >= 500;
 }
+
+/** Offline or a bad moment on the server: the write can wait in the outbox. */
+function isRetryableError(e: unknown, msg: string): boolean {
+  return isNetworkError(msg) || isTransientServerError(e);
+}
+
+/**
+ * How a write ended: applied on the server right away, or kept in the outbox
+ * for a later replay. "sent" also covers a write that had nothing to send: a
+ * task created offline and deleted before its creation ever left the device.
+ */
+export type WriteOutcome = "sent" | "queued";
 
 /**
  * Read-only view of the synced data used by the renderer and filter
@@ -60,11 +72,11 @@ export class SyncEngine implements SyncStore {
   private onSyncStateChange: ((state: { cursor: number; generation: string | null }) => void) | null = null;
   private onCacheChange: (() => void) | null = null;
 
-  /** Creations waiting for the connection (persisted in data.json). */
-  private outbox: OutboxItem[] = [];
+  /** Writes waiting for the connection, in replay order (persisted in data.json). */
+  private outbox: OutboxOp[] = [];
   private flushInFlight: Promise<void> | null = null;
-  private onOutboxChange: ((items: OutboxItem[]) => void) | null = null;
-  private onOutboxError: ((item: OutboxItem, message: string) => void) | null = null;
+  private onOutboxChange: ((ops: OutboxOp[]) => void) | null = null;
+  private onOutboxError: ((op: OutboxOp, message: string, title: string) => void) | null = null;
   private onOutboxSent: ((count: number) => void) | null = null;
 
   /** Non-null when the initial load failed (server unreachable). */
@@ -92,13 +104,13 @@ export class SyncEngine implements SyncStore {
       initialCache?: SyncCache | null;
       /** Called whenever the data snapshot should be persisted (debounced by the caller). */
       onCacheChange?: () => void;
-      /** Persisted creations still waiting for the connection. */
-      initialOutbox?: OutboxItem[] | null;
+      /** Persisted writes still waiting for the connection. */
+      initialOutbox?: OutboxOp[] | null;
       /** Called whenever the outbox content changes (for persistence). */
-      onOutboxChange?: (items: OutboxItem[]) => void;
-      /** A queued creation was refused by the server (4xx) and dropped. */
-      onOutboxError?: (item: OutboxItem, message: string) => void;
-      /** N queued creations went through once the connection came back. */
+      onOutboxChange?: (ops: OutboxOp[]) => void;
+      /** A queued op was refused by the server (4xx) and dropped. */
+      onOutboxError?: (op: OutboxOp, message: string, title: string) => void;
+      /** N queued ops went through once the connection came back. */
       onOutboxSent?: (count: number) => void;
     },
   ) {
@@ -118,13 +130,27 @@ export class SyncEngine implements SyncStore {
   }
 
   /**
-   * Put the queued creations back into the task map as pending placeholders,
-   * so blocks show them before (or without) the network.
+   * Rebuild the local view of the queue, so blocks show the queued writes
+   * before (or without) the network: a placeholder row per queued creation,
+   * the queued patches applied on top of the tasks they touch (a task
+   * created offline then edited shows the edited version), a queued deletion
+   * hidden, and the `queued` flag that badges the rows still waiting.
    */
   private materializeOutbox() {
-    for (const item of this.outbox) {
-      const pending = pendingTaskFromItem(item);
-      this.tasks.set(pending.id, pending);
+    for (const task of this.tasks.values()) delete task.queued;
+    for (const op of this.outbox) {
+      if (op.kind === "create") this.tasks.set(pendingTaskId(op), pendingTaskFromOp(op));
+    }
+    for (const op of this.outbox) {
+      if (op.kind !== "delete" || !op.taskId) continue;
+      this.tasks.delete(op.taskId);
+    }
+    for (const op of this.outbox) {
+      if (op.kind !== "update" || !op.taskId) continue;
+      const target = this.tasks.get(op.taskId);
+      if (!target) continue;
+      Object.assign(target, op.payload);
+      target.queued = true;
     }
   }
 
@@ -152,8 +178,16 @@ export class SyncEngine implements SyncStore {
   snapshot(): SyncCache {
     return {
       savedAt: Date.now(),
-      // Pending rows are local only and come back from the outbox itself.
-      tasks: [...this.tasks.values()].filter((t) => !t.pending),
+      // Pending rows and the queued flag are local only: placeholders come
+      // back from the outbox itself and the flag is recomputed from it.
+      tasks: [...this.tasks.values()]
+        .filter((t) => !t.pending)
+        .map((t) => {
+          const copy = { ...t };
+          delete copy.pending;
+          delete copy.queued;
+          return copy;
+        }),
       projects: [...this.projects.values()],
       labels: [...this.labels.values()],
       sections: [...this.sections.values()],
@@ -421,6 +455,11 @@ export class SyncEngine implements SyncStore {
    */
   private async createOrQueue(payload: Partial<Task> & { title: string }): Promise<Task> {
     const key = crypto.randomUUID();
+    // A subtask of a task that is itself still a queued creation cannot go
+    // before its parent: queue it, the parent id is resolved on replay.
+    if (payload.parent_id && isPendingTaskId(payload.parent_id)) {
+      return this.queueCreate(payload, key);
+    }
     try {
       const created = await this.api.createTask(payload, key);
       this.tasks.set(created.id, created);
@@ -429,48 +468,81 @@ export class SyncEngine implements SyncStore {
       return created;
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (!isNetworkError(msg) && !isTransientServerError(e)) throw e;
+      if (!isRetryableError(e, msg)) throw e;
       return this.queueCreate(payload, key);
     }
   }
 
-  /** Creations waiting to be sent (settings counter). */
+  /** Writes waiting to be sent (settings counter). */
   get pendingCount(): number {
     return this.outbox.length;
   }
 
   /**
-   * Take an item out of the queue and drop its pending row. By identity, not
-   * by position: the user can remove an item while a replay is running, and
-   * a `shift()` would then drop the *next* item instead of the one that was
-   * sent.
+   * Take an op out of the queue, and its placeholder row when it was a
+   * creation. By identity, not by position: the user can remove an item while
+   * a replay is running, and a `shift()` would then drop the *next* item
+   * instead of the one that was sent.
    */
-  private removeOutboxItem(item: OutboxItem): void {
-    const i = this.outbox.indexOf(item);
+  private removeOutboxItem(op: OutboxOp): void {
+    const i = this.outbox.indexOf(op);
     if (i >= 0) this.outbox.splice(i, 1);
-    this.tasks.delete(pendingTaskId(item));
+    if (op.kind === "create") this.tasks.delete(pendingTaskId(op));
   }
 
   /**
    * Drop a queued creation for good: its pending row disappears from the
    * blocks and it is never sent (a mistaken entry). Takes the id of the
-   * pending row, the one the blocks show (`pending:<key>`). An item whose
-   * POST is already in flight cannot be recalled: if the server creates it,
-   * the row becomes the real task.
+   * pending row, the one the blocks show (`pending:<key>`). The edits queued
+   * behind the creation go with it; an item whose POST is already in flight
+   * cannot be recalled: if the server creates it, the row becomes the real
+   * task.
    */
   dropOutboxItem(pendingId: string): void {
-    const item = this.outbox.find((i) => pendingTaskId(i) === pendingId);
-    if (!item) return;
-    this.removeOutboxItem(item);
+    if (!this.cancelQueuedCreate(pendingId)) return;
     this.onOutboxChange?.([...this.outbox]);
     this.notifyListeners();
   }
 
+  /**
+   * Take a queued creation out of the queue with the ops waiting behind it
+   * (edits made to that task while offline). The placeholder row goes too.
+   * Returns false when the id names no queued creation.
+   */
+  private cancelQueuedCreate(pendingId: string): boolean {
+    const i = this.outbox.findIndex(
+      (op) => op.kind === "create" && pendingTaskId(op) === pendingId,
+    );
+    if (i < 0) return false;
+    this.outbox.splice(i, 1);
+    for (let j = this.outbox.length - 1; j >= 0; j--) {
+      if (this.outbox[j].taskId === pendingId) this.outbox.splice(j, 1);
+    }
+    this.tasks.delete(pendingId);
+    return true;
+  }
+
+  /**
+   * Remove the queued updates of a task (its deletion makes them moot).
+   * Returns true when something was removed.
+   */
+  private dropQueuedUpdates(taskId: string): boolean {
+    let dropped = false;
+    for (let i = this.outbox.length - 1; i >= 0; i--) {
+      const op = this.outbox[i];
+      if (op.kind === "update" && op.taskId === taskId) {
+        this.outbox.splice(i, 1);
+        dropped = true;
+      }
+    }
+    return dropped;
+  }
+
   /** Keep a failed creation in the outbox and show a placeholder right away. */
   private queueCreate(payload: Partial<Task> & { title: string }, key: string): Task {
-    const item: OutboxItem = { id: key, payload, createdAt: Date.now() };
-    this.outbox.push(item);
-    const pending = pendingTaskFromItem(item);
+    const op: OutboxOp = { id: key, kind: "create", payload, createdAt: Date.now() };
+    this.outbox.push(op);
+    const pending = pendingTaskFromOp(op);
     this.tasks.set(pending.id, pending);
     this.onOutboxChange?.([...this.outbox]);
     this.notifyListeners();
@@ -478,10 +550,13 @@ export class SyncEngine implements SyncStore {
   }
 
   /**
-   * Replay the queued creations now that the server answers again. Stops at
-   * the first network error or 5xx (transient: the queue is kept for the next
-   * poll) and at a 401/403 (the credentials are in cause, not the item); any
-   * other 4xx is a permanent refusal, so the item is dropped and reported.
+   * Replay the queue in order now that the server answers again: a task
+   * created offline is created first, then the ops queued for it run against
+   * the id the POST returned. Stops at the first network error or 5xx
+   * (transient: the queue is kept for the next poll) and at a 401/403 (the
+   * credentials are in cause, not the op); any other 4xx is a permanent
+   * refusal of that op - a 404 means the task is gone on the server (deleted
+   * elsewhere) - so the op is dropped and reported, and the queue goes on.
    */
   private async flushOutbox(): Promise<void> {
     if (this.outbox.length === 0) return;
@@ -490,11 +565,9 @@ export class SyncEngine implements SyncStore {
       let sent = 0;
       let dropped = false;
       while (this.outbox.length > 0) {
-        const item = this.outbox[0];
+        const op = this.outbox[0];
         try {
-          const created = await this.api.createTask(item.payload, item.id);
-          this.removeOutboxItem(item);
-          this.tasks.set(created.id, created);
+          await this.replayOp(op);
           sent++;
         } catch (e: unknown) {
           const msg = e instanceof Error ? e.message : String(e);
@@ -504,13 +577,17 @@ export class SyncEngine implements SyncStore {
           // Credentials refused (bad or revoked token): the whole queue would
           // fail the same way, so keep it and leave the user to fix the token.
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
-          // Permanent refusal of this item (400, 409, 422…): drop it, report it.
-          this.removeOutboxItem(item);
+          // Permanent refusal of this op (400, 404, 409, 422…): drop it, report it.
+          this.removeOutboxItem(op);
           dropped = true;
-          this.onOutboxError?.(item, msg);
+          this.onOutboxError?.(op, msg, this.opTitle(op));
         }
       }
       if (sent === 0 && !dropped) return;
+      // What is left is replayed on top of the local tasks (a task whose
+      // first op went through but whose second one is still queued keeps its
+      // badge and its patched fields).
+      this.materializeOutbox();
       this.onOutboxChange?.([...this.outbox]);
       this.notifyCacheChange();
       this.notifyListeners();
@@ -521,6 +598,58 @@ export class SyncEngine implements SyncStore {
     } finally {
       this.flushInFlight = null;
     }
+  }
+
+  /** Send one queued op to the server and apply its answer locally. */
+  private async replayOp(op: OutboxOp): Promise<void> {
+    if (op.kind === "create") {
+      const created = await this.api.createTask(
+        op.payload as Partial<Task> & { title: string },
+        op.id,
+      );
+      const pendingId = pendingTaskId(op);
+      this.removeOutboxItem(op);
+      this.tasks.delete(pendingId);
+      // Ops queued behind this creation (edited offline) now have a server
+      // id to point at, and stay replayable if the queue has to wait again.
+      this.resolveTempId(pendingId, created.id);
+      this.tasks.set(created.id, created);
+      return;
+    }
+    const target = op.taskId ?? "";
+    if (!target || isPendingTaskId(target)) {
+      // The creation it waited behind left the queue: there is nothing to
+      // touch on the server (reported as a dropped op, like a 404).
+      throw new ApiError(404, `OpenTodo API 404: task ${target} was never created`);
+    }
+    if (op.kind === "update") {
+      const updated = await this.api.updateTask(target, op.payload);
+      this.removeOutboxItem(op);
+      this.tasks.set(updated.id, updated);
+      return;
+    }
+    await this.api.deleteTask(target);
+    this.removeOutboxItem(op);
+    this.tasks.delete(target);
+  }
+
+  /**
+   * A queued creation got its server id: point the ops queued behind it (and
+   * the subtasks waiting for it as their parent) at that id.
+   */
+  private resolveTempId(pendingId: string, serverId: string): void {
+    for (const op of this.outbox) {
+      if (op.taskId === pendingId) op.taskId = serverId;
+      if (op.kind === "create" && op.payload.parent_id === pendingId) {
+        op.payload = { ...op.payload, parent_id: serverId };
+      }
+    }
+  }
+
+  /** Task title shown in the notices about a queued op. */
+  private opTitle(op: OutboxOp): string {
+    if (op.kind === "create") return op.payload.title ?? "";
+    return (op.taskId ? this.tasks.get(op.taskId)?.title : undefined) ?? op.payload.title ?? "";
   }
 
   async pushCreateTask(task: Partial<Task> & { title: string }): Promise<Task> {
@@ -550,37 +679,128 @@ export class SyncEngine implements SyncStore {
     return created;
   }
 
-  async pushCompleteTask(id: string): Promise<void> {
+  async pushCompleteTask(id: string): Promise<WriteOutcome> {
     const task = this.tasks.get(id);
-    if (!task) return;
-    const now = Date.now();
-    await this.api.updateTask(id, { completed_at: now });
-    task.completed_at = now;
-    this.notifyCacheChange();
-    this.notifyListeners();
+    if (!task) return "sent";
+    return this.patchOrQueue(id, { completed_at: Date.now() });
   }
 
-  async pushReopenTask(id: string): Promise<void> {
+  async pushReopenTask(id: string): Promise<WriteOutcome> {
     const task = this.tasks.get(id);
-    if (!task) return;
-    await this.api.updateTask(id, { completed_at: null });
-    task.completed_at = null;
-    this.notifyCacheChange();
-    this.notifyListeners();
+    if (!task) return "sent";
+    return this.patchOrQueue(id, { completed_at: null });
   }
 
-  async pushUpdateTask(id: string, patch: Partial<Task>): Promise<void> {
-    const updated = await this.api.updateTask(id, patch);
-    this.tasks.set(updated.id, updated);
-    this.notifyCacheChange();
-    this.notifyListeners();
+  async pushUpdateTask(id: string, patch: Partial<Task>): Promise<WriteOutcome> {
+    return this.patchOrQueue(id, patch);
   }
 
-  async pushDeleteTask(id: string): Promise<void> {
-    await this.api.deleteTask(id);
-    this.tasks.delete(id);
+  /**
+   * PATCH a task, or keep the change in the outbox when the server cannot be
+   * reached (offline, 5xx). The change is applied to the local task either
+   * way, so the block shows it and the row a *Queued* badge. A real refusal
+   * (400, 404…) is thrown as before.
+   */
+  private async patchOrQueue(id: string, patch: Partial<Task>): Promise<WriteOutcome> {
+    // A task created offline has no server id yet: its change can only wait
+    // in the queue, behind the POST that will create it. An earlier change
+    // of the same task is still waiting too: stay behind it, or the older
+    // queued patch would overwrite this one on the next replay.
+    if (isPendingTaskId(id)) return this.queueUpdate(id, patch);
+    if (this.outbox.some((op) => op.kind === "update" && op.taskId === id)) {
+      return this.queueUpdate(id, patch);
+    }
+    try {
+      const updated = await this.api.updateTask(id, patch);
+      this.tasks.set(updated.id, updated);
+      this.notifyCacheChange();
+      this.notifyListeners();
+      return "sent";
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!isRetryableError(e, msg)) throw e;
+      return this.queueUpdate(id, patch);
+    }
+  }
+
+  /**
+   * Keep a change in the outbox and apply it locally. The fields are folded
+   * into the pending patch of the same task when it already has one: a PATCH
+   * sets the fields it names, so the last value wins without sending twice.
+   */
+  private queueUpdate(taskId: string, patch: Partial<Task>): WriteOutcome {
+    const pending = this.outbox.find((op) => op.kind === "update" && op.taskId === taskId);
+    if (pending) {
+      Object.assign(pending.payload, patch);
+    } else {
+      this.outbox.push({
+        id: crypto.randomUUID(),
+        kind: "update",
+        payload: patch,
+        taskId,
+        createdAt: Date.now(),
+      });
+    }
+    const task = this.tasks.get(taskId);
+    if (task) {
+      Object.assign(task, patch);
+      task.queued = true;
+    }
+    this.onOutboxChange?.([...this.outbox]);
     this.notifyCacheChange();
     this.notifyListeners();
+    return "queued";
+  }
+
+  /**
+   * DELETE a task, or queue the deletion when the server cannot be reached.
+   * A task created offline and never sent has nothing to delete on the
+   * server: its queued creation, and the edits waiting behind it, are simply
+   * dropped (the row is gone either way).
+   */
+  async pushDeleteTask(id: string): Promise<WriteOutcome> {
+    if (isPendingTaskId(id)) {
+      const cancelled = this.cancelQueuedCreate(id);
+      if (cancelled) {
+        this.onOutboxChange?.([...this.outbox]);
+        this.notifyListeners();
+      } else {
+        // No creation left in the queue: nothing was ever sent for it.
+        this.tasks.delete(id);
+        this.notifyListeners();
+      }
+      return "sent";
+    }
+    try {
+      await this.api.deleteTask(id);
+      this.tasks.delete(id);
+      // The queued edits of that task died with it.
+      if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
+      this.notifyCacheChange();
+      this.notifyListeners();
+      return "sent";
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!isRetryableError(e, msg)) throw e;
+      return this.queueDelete(id);
+    }
+  }
+
+  /** Keep a deletion in the outbox; the row disappears right away. */
+  private queueDelete(taskId: string): WriteOutcome {
+    this.dropQueuedUpdates(taskId);
+    this.outbox.push({
+      id: crypto.randomUUID(),
+      kind: "delete",
+      payload: {},
+      taskId,
+      createdAt: Date.now(),
+    });
+    this.tasks.delete(taskId);
+    this.onOutboxChange?.([...this.outbox]);
+    this.notifyCacheChange();
+    this.notifyListeners();
+    return "queued";
   }
 
   async pushCreateSubtask(

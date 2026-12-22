@@ -487,7 +487,9 @@ body.theme-dark {
   color: var(--ot-recurrence);
 }
 
-/* Queued creation (offline outbox): a discreet pill next to the title */
+/* Queued write (offline outbox: a creation, or a change not sent yet): a
+   discreet pill next to the title. The row keeps its normal cursor and stays
+   editable - new writes simply join the queue. */
 .ot-pending-badge {
   flex: none;
   align-self: center;
@@ -498,11 +500,6 @@ body.theme-dark {
   color: var(--text-muted);
   background: var(--background-modifier-hover);
   border: 1px dashed var(--background-modifier-border);
-}
-
-/* A queued task cannot be edited or opened yet */
-.ot-task--pending .ot-title {
-  cursor: default;
 }
 
 .ot-habit {

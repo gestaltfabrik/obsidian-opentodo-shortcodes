@@ -1,8 +1,12 @@
-import type { OutboxItem, Task } from "./types";
+import type { OutboxKind, OutboxOp, Task } from "./types";
 
 /**
- * Offline outbox: creations made while the server is unreachable are kept
- * in data.json and replayed by the next successful sync exchange.
+ * Offline outbox: writes made while the server is unreachable are kept in
+ * data.json and replayed by the next successful sync exchange. Each entry is
+ * one operation (create, update or delete) and the queue is replayed in
+ * order: a task created offline and then edited sends its POST first, and
+ * the operations queued behind it are pointed at the server id the POST
+ * returned.
  *
  * Kept free of Obsidian imports so it can be unit-tested directly (same
  * rule as blockoptions.ts). The network side lives in SyncEngine.
@@ -12,8 +16,8 @@ import type { OutboxItem, Task } from "./types";
 export const PENDING_ID_PREFIX = "pending:";
 
 /** Local id of the placeholder row shown in blocks while the create is queued. */
-export function pendingTaskId(item: OutboxItem): string {
-  return PENDING_ID_PREFIX + item.id;
+export function pendingTaskId(op: OutboxOp): string {
+  return PENDING_ID_PREFIX + op.id;
 }
 
 /** True when the id belongs to a queued creation (no server id yet). */
@@ -22,15 +26,15 @@ export function isPendingTaskId(id: string): boolean {
 }
 
 /**
- * Placeholder task for the blocks, built from the queued payload. It feeds
- * the filter and the renderer like a real task; the renderer keeps it
- * read-only and marks it (see `Task.pending`).
+ * Placeholder task for the blocks, built from a queued creation's payload.
+ * It feeds the filter and the renderer like a real task; the renderer marks
+ * it (see `Task.pending`).
  */
-export function pendingTaskFromItem(item: OutboxItem): Task {
-  const p = item.payload;
+export function pendingTaskFromOp(op: OutboxOp): Task {
+  const p = op.payload;
   return {
-    id: pendingTaskId(item),
-    title: p.title,
+    id: pendingTaskId(op),
+    title: p.title ?? "",
     description: p.description,
     project_id: p.project_id ?? null,
     parent_id: p.parent_id ?? null,
@@ -40,31 +44,44 @@ export function pendingTaskFromItem(item: OutboxItem): Task {
     labels: p.labels ?? [],
     completed_at: null,
     deleted_at: null,
-    created_at: item.createdAt,
+    created_at: op.createdAt,
     pending: true,
   };
 }
 
 /**
- * Validate what was read back from data.json: keep only the entries a
- * replay can use (an idempotency key and a title), drop the rest. A corrupt
- * outbox must never throw at startup.
+ * Validate what was read back from data.json: keep only the operations a
+ * replay can use, drop the rest. A corrupt outbox must never throw at
+ * startup. Entries written before the queue held modifications have no
+ * `kind`: they are creations.
  */
-export function normalizeOutbox(raw: unknown): OutboxItem[] {
+export function normalizeOutbox(raw: unknown): OutboxOp[] {
   if (!Array.isArray(raw)) return [];
-  const items: OutboxItem[] = [];
+  const ops: OutboxOp[] = [];
   for (const entry of raw) {
     if (typeof entry !== "object" || entry === null) continue;
-    const e = entry as Partial<OutboxItem>;
+    const e = entry as Partial<OutboxOp>;
     if (typeof e.id !== "string" || e.id.length === 0) continue;
-    const payload = e.payload as Partial<Task> | undefined;
+    const kind: OutboxKind | undefined = e.kind === undefined ? "create" : e.kind;
+    if (kind !== "create" && kind !== "update" && kind !== "delete") continue;
+    // The file is JSON: check the shapes by hand (the typing is only a claim).
+    const payload: unknown = e.payload;
     if (typeof payload !== "object" || payload === null) continue;
-    if (typeof payload.title !== "string" || payload.title.length === 0) continue;
-    items.push({
+    const fields = payload as Partial<Task>;
+    // A creation needs its title (the POST body); an update or a delete
+    // needs the task it touches.
+    if (kind === "create" && (typeof fields.title !== "string" || fields.title.length === 0)) {
+      continue;
+    }
+    if (kind !== "create" && (typeof e.taskId !== "string" || e.taskId.length === 0)) continue;
+    const op: OutboxOp = {
       id: e.id,
-      payload: payload as OutboxItem["payload"],
+      kind,
+      payload: fields,
       createdAt: typeof e.createdAt === "number" ? e.createdAt : Date.now(),
-    });
+    };
+    if (kind !== "create") op.taskId = e.taskId;
+    ops.push(op);
   }
-  return items;
+  return ops;
 }

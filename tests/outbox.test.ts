@@ -3,18 +3,19 @@ import { SyncEngine } from "../src/sync";
 import { isNetworkError } from "../src/neterror";
 import {
   normalizeOutbox,
-  pendingTaskFromItem,
+  pendingTaskFromOp,
   pendingTaskId,
   isPendingTaskId,
   PENDING_ID_PREFIX,
 } from "../src/outbox";
-import type { OutboxItem, Task } from "../src/types";
+import type { OutboxOp, Task } from "../src/types";
 import { ApiError } from "../src/api";
 import type { OpenTodoAPI } from "../src/api";
 
 describe("outbox helpers", () => {
-  const item: OutboxItem = {
+  const item: OutboxOp = {
     id: "key-1",
+    kind: "create",
     payload: {
       title: "Milk",
       project_id: "p1",
@@ -26,7 +27,7 @@ describe("outbox helpers", () => {
   };
 
   it("builds a pending placeholder task with the payload fields", () => {
-    const task = pendingTaskFromItem(item);
+    const task = pendingTaskFromOp(item);
     expect(task.id).toBe(PENDING_ID_PREFIX + "key-1");
     expect(task.id).toBe(pendingTaskId(item));
     expect(isPendingTaskId(task.id)).toBe(true);
@@ -41,7 +42,8 @@ describe("outbox helpers", () => {
   });
 
   it("falls back to the defaults for an empty payload", () => {
-    const task = pendingTaskFromItem({ id: "k", payload: { title: "Solo" }, createdAt: 5 });
+    const op: OutboxOp = { id: "k", kind: "create", payload: { title: "Solo" }, createdAt: 5 };
+    const task = pendingTaskFromOp(op);
     expect(task.project_id).toBeNull();
     expect(task.priority).toBe(4);
     expect(task.due).toBeNull();
@@ -81,6 +83,29 @@ describe("outbox helpers", () => {
     expect(typeof entry.createdAt).toBe("number");
     expect(entry.createdAt).toBeGreaterThan(0);
   });
+
+  it("normalizeOutbox reads entries queued before the queue held edits as creations", () => {
+    // data.json written by 0.7.x: no `kind` field at all.
+    const ops = normalizeOutbox([{ id: "k", payload: { title: "Old entry" }, createdAt: 1 }]);
+    expect(ops).toHaveLength(1);
+    expect(ops[0].kind).toBe("create");
+  });
+
+  it("normalizeOutbox keeps updates and deletes, with the task they touch", () => {
+    const ops = normalizeOutbox([
+      { id: "u1", kind: "update", taskId: "srv-1", payload: { completed_at: 12 }, createdAt: 2 },
+      { id: "d1", kind: "delete", taskId: "srv-2", payload: {}, createdAt: 3 },
+      // An update without its target cannot be replayed.
+      { id: "u2", kind: "update", payload: { title: "Orphan" }, createdAt: 4 },
+      // An unknown kind is not something we know how to replay.
+      { id: "x1", kind: "archive", taskId: "srv-3", payload: {}, createdAt: 5 },
+      // A creation still needs its title (the POST body).
+      { id: "c1", kind: "create", payload: {}, createdAt: 6 },
+    ]);
+    expect(ops.map((op) => op.id)).toEqual(["u1", "d1"]);
+    expect(ops[0]).toMatchObject({ kind: "update", taskId: "srv-1", payload: { completed_at: 12 } });
+    expect(ops[1]).toMatchObject({ kind: "delete", taskId: "srv-2" });
+  });
 });
 
 describe("isNetworkError", () => {
@@ -119,6 +144,18 @@ function fakeApi() {
     offline: false,
     failure: null as ApiError | null,
     createCalls: [] as Array<{ payload: Partial<Task> & { title: string }; key?: string }>,
+    updateCalls: [] as Array<{ id: string; patch: Partial<Task> }>,
+    deleteCalls: [] as string[],
+    /** What the server holds, per task id (a stub is made up when unknown). */
+    tasks: new Map<string, Task>(),
+    /** Fail one specific call (kind, task id) instead of every one. */
+    failureFor: null as null | ((kind: string, id?: string) => ApiError | null),
+  };
+  const fails = (kind: "create" | "update" | "delete", id?: string) => {
+    if (state.offline) throw new Error("net::ERR_INTERNET_DISCONNECTED");
+    if (state.failure) throw state.failure;
+    const specific = state.failureFor?.(kind, id);
+    if (specific) throw specific;
   };
   const api = {
     state,
@@ -132,9 +169,8 @@ function fakeApi() {
     }),
     createTask: async (payload: Partial<Task> & { title: string }, key?: string): Promise<Task> => {
       state.createCalls.push({ payload, key });
-      if (state.offline) throw new Error("net::ERR_INTERNET_DISCONNECTED");
-      if (state.failure) throw state.failure;
-      return {
+      fails("create");
+      const created: Task = {
         id: `srv-${key}`,
         title: payload.title,
         project_id: payload.project_id ?? null,
@@ -145,22 +181,72 @@ function fakeApi() {
         deleted_at: null,
         created_at: 2,
       };
+      state.tasks.set(created.id, created);
+      return { ...created };
+    },
+    updateTask: async (id: string, patch: Partial<Task>): Promise<Task> => {
+      state.updateCalls.push({ id, patch });
+      fails("update", id);
+      const current = state.tasks.get(id) ?? {
+        id,
+        title: "Server title",
+        project_id: null,
+        priority: 4,
+        due: null,
+        labels: [],
+        completed_at: null,
+        deleted_at: null,
+        created_at: 1,
+      };
+      const updated = { ...current, ...patch };
+      state.tasks.set(id, updated);
+      return { ...updated };
+    },
+    deleteTask: async (id: string): Promise<void> => {
+      state.deleteCalls.push(id);
+      fails("delete", id);
+      state.tasks.delete(id);
     },
   };
   return api;
 }
 
-function makeEngine(api: ReturnType<typeof fakeApi>, initialOutbox: OutboxItem[] = []) {
+/**
+ * A task that exists on the server and in the engine, as after an initial
+ * load: the starting point of an offline edit.
+ */
+function seed(
+  api: ReturnType<typeof fakeApi>,
+  engine: SyncEngine,
+  task: Partial<Task> & { id: string },
+): Task {
+  const full: Task = {
+    title: "Milk",
+    project_id: null,
+    priority: 4,
+    due: null,
+    labels: [],
+    completed_at: null,
+    deleted_at: null,
+    created_at: 1,
+    ...task,
+  };
+  api.state.tasks.set(full.id, { ...full });
+  engine.tasks.set(full.id, full);
+  return full;
+}
+
+function makeEngine(api: ReturnType<typeof fakeApi>, initialOutbox: OutboxOp[] = []) {
   const events = {
-    outbox: [] as OutboxItem[][],
-    errors: [] as Array<{ item: OutboxItem; message: string }>,
+    outbox: [] as OutboxOp[][],
+    errors: [] as Array<{ item: OutboxOp; message: string; title: string }>,
     sent: [] as number[],
   };
   const engine = new SyncEngine(api as unknown as OpenTodoAPI, {
     pollInterval: 30_000,
     initialOutbox,
-    onOutboxChange: (items) => events.outbox.push(items),
-    onOutboxError: (item, message) => events.errors.push({ item, message }),
+    onOutboxChange: (ops) => events.outbox.push(ops),
+    onOutboxError: (item, message, title) => events.errors.push({ item, message, title }),
     onOutboxSent: (count) => events.sent.push(count),
   });
   return { engine, events };
@@ -340,8 +426,8 @@ describe("SyncEngine offline outbox", () => {
   it("restores the queued creations at startup and keeps them out of the cache", async () => {
     const api = fakeApi();
     api.state.offline = true;
-    const queued: OutboxItem[] = [
-      { id: "k1", payload: { title: "From yesterday" }, createdAt: 10 },
+    const queued: OutboxOp[] = [
+      { id: "k1", kind: "create", payload: { title: "From yesterday" }, createdAt: 10 },
     ];
     const { engine } = makeEngine(api, queued);
 
@@ -354,9 +440,9 @@ describe("SyncEngine offline outbox", () => {
 
   it("replays a restored queue without duplicating it in the cache", async () => {
     const api = fakeApi();
-    const queued: OutboxItem[] = [
-      { id: "k1", payload: { title: "One" }, createdAt: 10 },
-      { id: "k2", payload: { title: "Two" }, createdAt: 11 },
+    const queued: OutboxOp[] = [
+      { id: "k1", kind: "create", payload: { title: "One" }, createdAt: 10 },
+      { id: "k2", kind: "create", payload: { title: "Two" }, createdAt: 11 },
     ];
     const { engine, events } = makeEngine(api, queued);
 
@@ -426,9 +512,9 @@ describe("SyncEngine offline outbox", () => {
 
   it("dropping the item being replayed keeps the rest of the queue", async () => {
     const api = fakeApi();
-    const queued: OutboxItem[] = [
-      { id: "k1", payload: { title: "One" }, createdAt: 10 },
-      { id: "k2", payload: { title: "Two" }, createdAt: 11 },
+    const queued: OutboxOp[] = [
+      { id: "k1", kind: "create", payload: { title: "One" }, createdAt: 10 },
+      { id: "k2", kind: "create", payload: { title: "Two" }, createdAt: 11 },
     ];
     // Hold the first create so the user can drop it mid-flight: the queue
     // used to be shifted by position, which then removed the *next* item.
@@ -456,5 +542,321 @@ describe("SyncEngine offline outbox", () => {
     expect(engine.tasks.has("srv-k2")).toBe(true);
     expect(engine.tasks.has("srv-k1")).toBe(true);
     expect(engine.pendingCount).toBe(0);
+  });
+});
+
+describe("SyncEngine offline outbox: updates and deletes", () => {
+  it("queues a completion made offline and applies it locally", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    const task = seed(api, engine, { id: "srv-1" });
+
+    const outcome = await engine.pushCompleteTask("srv-1");
+
+    expect(outcome).toBe("queued");
+    expect(task.completed_at).toBeGreaterThan(0);
+    expect(task.queued).toBe(true);
+    expect(engine.pendingCount).toBe(1);
+    const op = events.outbox[events.outbox.length - 1][0];
+    expect(op).toMatchObject({ kind: "update", taskId: "srv-1" });
+    expect(op.payload.completed_at).toBeGreaterThan(0);
+  });
+
+  it("replays a queued update on the next successful sync", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1" });
+    await engine.pushCompleteTask("srv-1");
+
+    api.state.offline = false;
+    await engine.refresh();
+
+    expect(api.state.updateCalls).toHaveLength(2);
+    expect(api.state.updateCalls[1].id).toBe("srv-1");
+    expect(api.state.updateCalls[1].patch.completed_at).toBeGreaterThan(0);
+    expect(events.sent).toEqual([1]);
+    expect(engine.pendingCount).toBe(0);
+    const after = engine.tasks.get("srv-1")!;
+    expect(after.completed_at).toBeGreaterThan(0);
+    expect(after.queued).toBeUndefined();
+  });
+
+  it("folds every change of one task into a single queued patch", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    const task = seed(api, engine, { id: "srv-1" });
+
+    await engine.pushCompleteTask("srv-1");
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+    await engine.pushReopenTask("srv-1");
+
+    // One op, last value of each field (a PATCH sets what it names).
+    expect(engine.pendingCount).toBe(1);
+    const op = events.outbox[events.outbox.length - 1][0];
+    expect(op.payload).toEqual({ completed_at: null, priority: 1 });
+    expect(task.priority).toBe(1);
+    expect(task.completed_at).toBeNull();
+
+    api.state.offline = false;
+    await engine.refresh();
+    expect(api.state.updateCalls.at(-1)).toEqual({
+      id: "srv-1",
+      patch: { completed_at: null, priority: 1 },
+    });
+    expect(events.sent).toEqual([1]);
+  });
+
+  it("keeps a new change behind a queued one instead of overtaking it", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "srv-1" });
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+
+    // The connection is back, but the queue has not been replayed yet: a
+    // PATCH sent now would be overwritten by the older queued one.
+    api.state.offline = false;
+    const outcome = await engine.pushUpdateTask("srv-1", { priority: 2 });
+
+    expect(outcome).toBe("queued");
+    expect(api.state.updateCalls).toHaveLength(1);
+    expect(engine.pendingCount).toBe(1);
+
+    await engine.refresh();
+    expect(api.state.updateCalls.at(-1)).toEqual({ id: "srv-1", patch: { priority: 2 } });
+    expect(api.state.tasks.get("srv-1")!.priority).toBe(2);
+
+    // With nothing queued, the write goes straight to the server again.
+    expect(await engine.pushUpdateTask("srv-1", { title: "New" })).toBe("sent");
+    expect(api.state.tasks.get("srv-1")!.title).toBe("New");
+  });
+
+  it("sends the creation first, then the change with the server id", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+
+    const pending = await engine.pushCreateTask({ title: "Milk" });
+    const outcome = await engine.pushCompleteTask(pending.id);
+
+    expect(outcome).toBe("queued");
+    expect(engine.pendingCount).toBe(2);
+    const placeholder = engine.tasks.get(pending.id)!;
+    expect(placeholder.completed_at).toBeGreaterThan(0);
+    expect(placeholder.queued).toBe(true);
+
+    api.state.offline = false;
+    await engine.refresh();
+
+    const key = api.state.createCalls[0].key;
+    const serverId = `srv-${key}`;
+    // POST first (same key as the failed attempt), then PATCH on its id.
+    expect(api.state.createCalls.map((c) => c.key)).toEqual([key, key]);
+    expect(api.state.updateCalls).toHaveLength(1);
+    expect(api.state.updateCalls[0].id).toBe(serverId);
+    expect(api.state.updateCalls[0].patch.completed_at).toBeGreaterThan(0);
+
+    expect(engine.tasks.has(pending.id)).toBe(false);
+    const real = engine.tasks.get(serverId)!;
+    expect(real.completed_at).toBeGreaterThan(0);
+    expect(real.queued).toBeUndefined();
+    expect(engine.pendingCount).toBe(0);
+    expect(events.sent).toEqual([2]);
+  });
+
+  it("keeps the temporary id resolved when the queue has to wait again", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+    const pending = await engine.pushCreateTask({ title: "Milk" });
+    await engine.pushUpdateTask(pending.id, { title: "Milk!" });
+
+    // The POST goes through, the PATCH that follows hits a 502: the queue
+    // waits again, and the op behind must now name the server id.
+    api.state.offline = false;
+    api.state.failureFor = (kind) =>
+      kind === "update" ? new ApiError(502, "OpenTodo API 502: Bad Gateway") : null;
+    await engine.refresh();
+
+    const key = api.state.createCalls[0].key;
+    const serverId = `srv-${key}`;
+    expect(engine.pendingCount).toBe(1);
+    expect(engine.tasks.has(pending.id)).toBe(false);
+    expect(engine.tasks.has(serverId)).toBe(true);
+
+    api.state.failureFor = null;
+    await engine.refresh();
+    expect(api.state.updateCalls.at(-1)).toEqual({ id: serverId, patch: { title: "Milk!" } });
+    expect(engine.pendingCount).toBe(0);
+    expect(engine.tasks.get(serverId)!.title).toBe("Milk!");
+  });
+
+  it("points a queued subtask at the server id of its queued parent", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+
+    const parent = await engine.pushCreateTask({ title: "Parent" });
+    const child = await engine.pushCreateSubtask(parent.id, "Child", { projectId: null, due: null });
+
+    expect(child.pending).toBe(true);
+    expect(child.parent_id).toBe(parent.id);
+    // Nothing was even attempted for the child: it cannot go before its parent.
+    expect(api.state.createCalls.map((c) => c.payload.title)).toEqual(["Parent"]);
+
+    api.state.offline = false;
+    await engine.refresh();
+
+    const serverId = `srv-${parent.id.slice(PENDING_ID_PREFIX.length)}`;
+    const childCalls = api.state.createCalls.filter((c) => c.payload.title === "Child");
+    expect(childCalls).toHaveLength(1);
+    expect(childCalls[0].payload.parent_id).toBe(serverId);
+    expect(engine.pendingCount).toBe(0);
+  });
+
+  it("queues a deletion and hides the row right away", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1" });
+
+    const outcome = await engine.pushDeleteTask("srv-1");
+
+    expect(outcome).toBe("queued");
+    expect(engine.tasks.has("srv-1")).toBe(false);
+    expect(engine.pendingCount).toBe(1);
+    expect(events.outbox[events.outbox.length - 1][0]).toMatchObject({
+      kind: "delete",
+      taskId: "srv-1",
+    });
+
+    api.state.offline = false;
+    await engine.refresh();
+    expect(api.state.deleteCalls).toEqual(["srv-1", "srv-1"]);
+    expect(engine.pendingCount).toBe(0);
+    expect(events.sent).toEqual([1]);
+  });
+
+  it("drops the queued changes of a task when its deletion goes through", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "srv-1" });
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+
+    // Back online, but the queued patch has not been replayed yet.
+    api.state.offline = false;
+    await engine.pushDeleteTask("srv-1");
+
+    expect(api.state.deleteCalls).toEqual(["srv-1"]);
+    expect(engine.pendingCount).toBe(0);
+    expect(engine.tasks.has("srv-1")).toBe(false);
+  });
+
+  it("deleting a queued creation cancels it without sending anything", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    const pending = await engine.pushCreateTask({ title: "Milk" });
+    await engine.pushCompleteTask(pending.id);
+    expect(engine.pendingCount).toBe(2);
+
+    const outcome = await engine.pushDeleteTask(pending.id);
+
+    expect(outcome).toBe("sent");
+    expect(engine.pendingCount).toBe(0);
+    expect(engine.tasks.has(pending.id)).toBe(false);
+    expect(events.outbox[events.outbox.length - 1]).toEqual([]);
+
+    api.state.offline = false;
+    await engine.refresh();
+    // Only the failed offline POST was ever attempted: no create, no delete.
+    expect(api.state.createCalls).toHaveLength(1);
+    expect(api.state.deleteCalls).toEqual([]);
+  });
+
+  it("drops an op the server refuses with a 404, reports it, and goes on", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Gone elsewhere" });
+    seed(api, engine, { id: "srv-2", title: "Still there" });
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+    await engine.pushUpdateTask("srv-2", { priority: 1 });
+
+    api.state.offline = false;
+    api.state.failureFor = (kind, id) =>
+      kind === "update" && id === "srv-1" ? new ApiError(404, "OpenTodo API 404: not found") : null;
+    await engine.refresh();
+
+    // The refused op is dropped and reported with the task title; the next
+    // one is sent in the same pass.
+    expect(events.errors).toHaveLength(1);
+    expect(events.errors[0].message).toMatch(/404/);
+    expect(events.errors[0].title).toBe("Gone elsewhere");
+    expect(engine.pendingCount).toBe(0);
+    expect(events.sent).toEqual([1]);
+    expect(api.state.tasks.get("srv-2")!.priority).toBe(1);
+  });
+
+  it("keeps a queued deletion when the server only refuses the update token", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1" });
+    await engine.pushDeleteTask("srv-1");
+
+    api.state.offline = false;
+    api.state.failure = new ApiError(401, "OpenTodo API 401: invalid token");
+    await engine.refresh();
+
+    expect(events.errors).toHaveLength(0);
+    expect(engine.pendingCount).toBe(1);
+    expect(engine.tasks.has("srv-1")).toBe(false);
+  });
+
+  it("restores queued updates and deletions on top of the cached tasks", () => {
+    const api = fakeApi();
+    const task = (id: string, title: string): Task => ({
+      id,
+      title,
+      project_id: null,
+      priority: 4,
+      due: null,
+      labels: [],
+      completed_at: null,
+      deleted_at: null,
+      created_at: 1,
+    });
+    const engine = new SyncEngine(api as unknown as OpenTodoAPI, {
+      pollInterval: 30_000,
+      initialOutbox: [
+        { id: "u1", kind: "update", taskId: "srv-1", payload: { completed_at: 99, priority: 1 }, createdAt: 1 },
+        { id: "d1", kind: "delete", taskId: "srv-2", payload: {}, createdAt: 2 },
+      ],
+      initialCache: {
+        savedAt: 1,
+        tasks: [task("srv-1", "Milk"), task("srv-2", "Bread")],
+        projects: [],
+        labels: [],
+        sections: [],
+      },
+    });
+
+    const kept = engine.tasks.get("srv-1")!;
+    expect(kept.completed_at).toBe(99);
+    expect(kept.priority).toBe(1);
+    expect(kept.queued).toBe(true);
+    expect(engine.tasks.has("srv-2")).toBe(false);
+
+    // The disk cache keeps server truth: the local flags stay out of it (they
+    // are recomputed from the queue on the next startup).
+    const snap = engine.snapshot();
+    expect(snap.tasks).toHaveLength(1);
+    expect(snap.tasks[0].queued).toBeUndefined();
+    expect(snap.tasks[0].pending).toBeUndefined();
   });
 });
