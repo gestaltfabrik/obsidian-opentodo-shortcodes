@@ -20,8 +20,14 @@ export function evaluateFilter(
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
     if (!includeCompleted && task.completed_at) return false;
-    const proj = engine.projects.get(task.project_id ?? "");
-    if (proj?.archived) return false;
+    // A task whose project is archived, trashed or simply unknown is hidden,
+    // as the OpenTodo apps do: deleting a project leaves its tasks' project_id
+    // alone and the server stops listing the project, so the project row is
+    // missing here until it is restored or purged.
+    if (task.project_id) {
+      const proj = engine.projects.get(task.project_id);
+      if (!proj || proj.deleted_at || proj.archived) return false;
+    }
     return evalNode(filter, task, engine, parentIds);
   });
 }
@@ -49,6 +55,8 @@ function evalNode(
   parentIds: Set<string>,
 ): boolean {
   switch (node.type) {
+    case "all":
+      return true;
     case "and":
       return evalNode(node.left, task, engine, parentIds) && evalNode(node.right, task, engine, parentIds);
     case "or":
@@ -302,7 +310,56 @@ function resolvePeriod(name: string): ResolvedDate | null {
     }
   }
 
+  // Explicit periods: YYYY-MM (a whole month) and YYYY-Www (an ISO week,
+  // Monday to Sunday). Both parse as `{ kind: "period" }` in the parser.
+  const month = lower.match(/^(\d{4})-(\d{2})$/);
+  if (month) {
+    const year = Number(month[1]);
+    const m = Number(month[2]);
+    if (m < 1 || m > 12) return null;
+    const start = new Date(year, m - 1, 1);
+    const end = new Date(year, m, 0);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
+
+  const week = lower.match(/^(\d{4})-w(\d{2})$/);
+  if (week) {
+    const start = isoWeekStart(Number(week[1]), Number(week[2]));
+    if (!start) return null;
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
+
   return null;
+}
+
+/**
+ * Monday of ISO week `week` of `year`, or null when that week does not exist
+ * (1 to 52, or 53 in a long year). ISO 8601: week 1 is the one holding the
+ * year's first Thursday, so it can start in December of the year before.
+ */
+function isoWeekStart(year: number, week: number): Date | null {
+  if (week < 1 || week > 53) return null;
+  const jan4 = new Date(year, 0, 4);
+  const jan4Day = jan4.getDay() === 0 ? 7 : jan4.getDay();
+  const monday = new Date(year, 0, 4 - (jan4Day - 1) + (week - 1) * 7);
+  // Week 53 of a short year rolls into the next year's week 1: the week
+  // number read back is the check.
+  const info = isoWeekInfo(monday);
+  if (info.year !== year || info.week !== week) return null;
+  return monday;
+}
+
+/** ISO week number and week-year of a date (the Thursday decides both). */
+function isoWeekInfo(date: Date): { year: number; week: number } {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = d.getDay() === 0 ? 7 : d.getDay();
+  d.setDate(d.getDate() + 4 - day);
+  const year = d.getFullYear();
+  const yearStart = new Date(year, 0, 1);
+  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return { year, week };
 }
 
 function weekdayIndex(name: string): number {
@@ -352,10 +409,13 @@ function evalKeyword(name: string, task: Task, parentIds: Set<string>): boolean 
       return task.parent_id !== null && task.parent_id !== undefined;
     case "has subtasks":
       return parentIds.has(task.id);
+    // Truthiness on purpose, like the visibility filter above: an entity
+    // rebuilt from sync ops may not carry the field yet (undefined), and it
+    // must not be "open" for one filter and completed for another.
     case "completed":
-      return task.completed_at !== null;
+      return !!task.completed_at;
     case "open":
-      return task.completed_at === null;
+      return !task.completed_at;
   }
   return false;
 }
@@ -363,15 +423,15 @@ function evalKeyword(name: string, task: Task, parentIds: Set<string>): boolean 
 function evalNoField(field: string, task: Task, parentIds: Set<string>): boolean {
   switch (field) {
     case "date":
-      return task.due === null;
+      return !task.due;
     case "time":
-      return task.due === null || !task.due.time;
+      return !task.due || !task.due.time;
     case "deadline":
       return !task.deadline;
     case "start":
       return task.start === null || task.start === undefined;
     case "project":
-      return task.project_id === null;
+      return !task.project_id;
     case "labels":
       return !task.labels || task.labels.length === 0;
     case "estimate":
@@ -384,11 +444,13 @@ function evalNoField(field: string, task: Task, parentIds: Set<string>): boolean
 
 function evalSearch(field: "title" | "notes" | "both", text: string, task: Task): boolean {
   const lower = text.toLowerCase();
+  // `?? ""`: a task rebuilt from sync ops may still be missing its title or
+  // description; searching it must not throw and take the whole block down.
   if (field === "title" || field === "both") {
-    if (task.title.toLowerCase().includes(lower)) return true;
+    if ((task.title ?? "").toLowerCase().includes(lower)) return true;
   }
   if (field === "notes" || field === "both") {
-    if (task.description?.toLowerCase().includes(lower)) return true;
+    if ((task.description ?? "").toLowerCase().includes(lower)) return true;
   }
   return false;
 }

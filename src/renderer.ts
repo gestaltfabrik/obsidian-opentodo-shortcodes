@@ -349,7 +349,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
           cmp = a.created_at - b.created_at;
           break;
         case "title":
-          cmp = a.title.localeCompare(b.title);
+          // `?? ""`: an entity rebuilt from sync ops may not carry a title yet.
+          cmp = (a.title ?? "").localeCompare(b.title ?? "");
           break;
         case "priority":
         default:

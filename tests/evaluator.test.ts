@@ -493,3 +493,99 @@ describe("evaluateFilter — boolean combinations", () => {
     expect(filterTasks("no subtasks", engine, tasks).map((t) => t.title)).toEqual(["sub", "lonely"]);
   });
 });
+
+// ─── Corrections du 22/12/2026 : B1 (filtre vide), B2 (périodes), B3 (projet), B4 (coquilles) ───
+
+describe("evaluateFilter — empty filter (B1)", () => {
+  const { engine, work } = setupEngine();
+
+  it("lists the open tasks, like a block that only carries options", () => {
+    const tasks = [
+      makeTask({ title: "open" }),
+      makeTask({ title: "inWork", project_id: work.id }),
+      makeTask({ title: "done", completed_at: Date.now() }),
+      makeTask({ title: "dead", deleted_at: Date.now() }),
+    ];
+    expect(filterTasks("", engine, tasks).map((t) => t.title)).toEqual(["open", "inWork"]);
+  });
+});
+
+describe("evaluateFilter — project visibility (B3)", () => {
+  const { engine } = setupEngine();
+
+  it("hides tasks whose project is in the trash", () => {
+    const trashed = makeProject({ name: "Trashed", deleted_at: Date.now() });
+    engine.projects.set(trashed.id, trashed);
+    const tasks = [
+      makeTask({ title: "alive" }),
+      makeTask({ title: "inTrash", project_id: trashed.id }),
+    ];
+    expect(filterTasks("", engine, tasks).map((t) => t.title)).toEqual(["alive"]);
+  });
+
+  it("hides tasks whose project is unknown (deleted server-side, not listed)", () => {
+    const tasks = [makeTask({ title: "orphan", project_id: "ghost-project" })];
+    expect(filterTasks("", engine, tasks)).toEqual([]);
+    expect(filterTasks("#Work", engine, tasks)).toEqual([]);
+  });
+});
+
+describe("evaluateFilter — explicit periods (B2)", () => {
+  const { engine } = setupEngine();
+
+  it("due = YYYY-MM matches the whole month", () => {
+    const tasks = [
+      makeTask({ title: "dec1", due: { date: "2026-12-01" } }),
+      makeTask({ title: "dec31", due: { date: "2026-12-31" } }),
+      makeTask({ title: "nov30", due: { date: "2026-11-30" } }),
+    ];
+    expect(filterTasks("due = 2026-12", engine, tasks).map((t) => t.title)).toEqual([
+      "dec1",
+      "dec31",
+    ]);
+    expect(filterTasks("due < 2026-12", engine, tasks).map((t) => t.title)).toEqual(["nov30"]);
+    expect(filterTasks("due >= 2026-12", engine, tasks).map((t) => t.title)).toEqual([
+      "dec1",
+      "dec31",
+    ]);
+  });
+
+  it("due = YYYY-Www matches the ISO week (Monday to Sunday)", () => {
+    const tasks = [
+      makeTask({ title: "prevSunday", due: { date: "2026-11-29" } }),
+      makeTask({ title: "monday", due: { date: "2026-11-30" } }),
+      makeTask({ title: "sunday", due: { date: "2026-12-06" } }),
+      makeTask({ title: "nextMonday", due: { date: "2026-12-07" } }),
+    ];
+    expect(filterTasks("due = 2026-W49", engine, tasks).map((t) => t.title)).toEqual([
+      "monday",
+      "sunday",
+    ]);
+  });
+
+  it("a week that does not exist matches nothing, without throwing", () => {
+    const tasks = [makeTask({ title: "any", due: { date: "2025-12-29" } })];
+    expect(filterTasks("due = 2025-W53", engine, tasks)).toEqual([]);
+    expect(filterTasks("due = 2026-13", engine, tasks)).toEqual([]);
+  });
+});
+
+describe("evaluateFilter — entities rebuilt from sync ops (B4)", () => {
+  const { engine } = setupEngine();
+
+  it("does not throw on a shell without title", () => {
+    const shell = { id: "shell-1" } as unknown as Task;
+    expect(() => filterTasks("search:milk", engine, [shell])).not.toThrow();
+    expect(filterTasks("search:milk", engine, [shell])).toEqual([]);
+    expect(filterTasks("notes:milk", engine, [shell])).toEqual([]);
+  });
+
+  it("treats a missing completed_at / due / labels as open, undated, unlabelled", () => {
+    const shell = { id: "shell-2", title: "shell" } as unknown as Task;
+    expect(filterTasks("open", engine, [shell]).map((t) => t.id)).toEqual(["shell-2"]);
+    expect(filterTasks("completed", engine, [shell])).toEqual([]);
+    expect(filterTasks("no date", engine, [shell]).map((t) => t.id)).toEqual(["shell-2"]);
+    expect(filterTasks("no labels", engine, [shell]).map((t) => t.id)).toEqual(["shell-2"]);
+    expect(filterTasks("no project", engine, [shell]).map((t) => t.id)).toEqual(["shell-2"]);
+  });
+});

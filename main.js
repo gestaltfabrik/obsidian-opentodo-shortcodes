@@ -261,6 +261,28 @@ function isNetworkError(msg) {
 }
 
 // src/sync.ts
+function blankTask(id) {
+  return {
+    id,
+    title: "",
+    project_id: null,
+    priority: 4,
+    due: null,
+    labels: [],
+    completed_at: null,
+    deleted_at: null,
+    created_at: 0
+  };
+}
+function blankProject(id) {
+  return { id, name: "", parent_id: null, deleted_at: null };
+}
+function blankLabel(id) {
+  return { id, name: "", deleted_at: null };
+}
+function blankSection(id) {
+  return { id, name: "", project_id: "", deleted_at: null };
+}
 function isTransientServerError(e) {
   return e instanceof ApiError && e.status >= 500;
 }
@@ -479,23 +501,23 @@ var SyncEngine = class {
   applyOp(op) {
     switch (op.entity) {
       case "task":
-        this.applyEntityOp(this.tasks, op);
+        this.applyEntityOp(this.tasks, op, blankTask);
         break;
       case "project":
-        this.applyEntityOp(this.projects, op);
+        this.applyEntityOp(this.projects, op, blankProject);
         break;
       case "label":
-        this.applyEntityOp(this.labels, op);
+        this.applyEntityOp(this.labels, op, blankLabel);
         break;
       case "section":
-        this.applyEntityOp(this.sections, op);
+        this.applyEntityOp(this.sections, op, blankSection);
         break;
     }
   }
-  applyEntityOp(map, op) {
+  applyEntityOp(map, op, blank) {
     let entity = map.get(op.entityId);
     if (!entity) {
-      entity = { id: op.entityId };
+      entity = blank(op.entityId);
       map.set(op.entityId, entity);
     }
     entity[op.field] = op.value;
@@ -3668,7 +3690,9 @@ var TokenStream = class {
   }
 };
 function parseFilter(input) {
-  const stream = new TokenStream(input.trim());
+  const trimmed = input.trim();
+  if (trimmed === "") return { type: "all" };
+  const stream = new TokenStream(trimmed);
   const node = parseOr(stream);
   if (!stream.atEnd()) {
     throw new ParseError(tp("unexpected-text")(stream.pos + 1), stream.pos + 1);
@@ -3913,8 +3937,10 @@ function evaluateFilter(filter, tasks, engine, opts) {
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
     if (!includeCompleted && task.completed_at) return false;
-    const proj = engine.projects.get(task.project_id ?? "");
-    if (proj?.archived) return false;
+    if (task.project_id) {
+      const proj = engine.projects.get(task.project_id);
+      if (!proj || proj.deleted_at || proj.archived) return false;
+    }
     return evalNode(filter, task, engine, parentIds);
   });
 }
@@ -3935,6 +3961,8 @@ function filterMentionsCompleted(node) {
 }
 function evalNode(node, task, engine, parentIds) {
   switch (node.type) {
+    case "all":
+      return true;
     case "and":
       return evalNode(node.left, task, engine, parentIds) && evalNode(node.right, task, engine, parentIds);
     case "or":
@@ -4126,9 +4154,9 @@ function resolvePeriod(name) {
     }
     if (unit === "month") {
       const year = now.getFullYear();
-      const month = now.getMonth() + offset;
-      const start = new Date(year, month, 1);
-      const end = new Date(year, month + 1, 0);
+      const month2 = now.getMonth() + offset;
+      const start = new Date(year, month2, 1);
+      const end = new Date(year, month2 + 1, 0);
       return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
     }
     if (unit === "quarter") {
@@ -4141,7 +4169,42 @@ function resolvePeriod(name) {
       return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
     }
   }
+  const month = lower.match(/^(\d{4})-(\d{2})$/);
+  if (month) {
+    const year = Number(month[1]);
+    const m = Number(month[2]);
+    if (m < 1 || m > 12) return null;
+    const start = new Date(year, m - 1, 1);
+    const end = new Date(year, m, 0);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
+  const week = lower.match(/^(\d{4})-w(\d{2})$/);
+  if (week) {
+    const start = isoWeekStart(Number(week[1]), Number(week[2]));
+    if (!start) return null;
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
   return null;
+}
+function isoWeekStart(year, week) {
+  if (week < 1 || week > 53) return null;
+  const jan4 = new Date(year, 0, 4);
+  const jan4Day = jan4.getDay() === 0 ? 7 : jan4.getDay();
+  const monday = new Date(year, 0, 4 - (jan4Day - 1) + (week - 1) * 7);
+  const info = isoWeekInfo(monday);
+  if (info.year !== year || info.week !== week) return null;
+  return monday;
+}
+function isoWeekInfo(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = d.getDay() === 0 ? 7 : d.getDay();
+  d.setDate(d.getDate() + 4 - day);
+  const year = d.getFullYear();
+  const yearStart = new Date(year, 0, 1);
+  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
+  return { year, week };
 }
 function weekdayIndex(name) {
   const days = {
@@ -4192,25 +4255,28 @@ function evalKeyword(name, task, parentIds) {
       return task.parent_id !== null && task.parent_id !== void 0;
     case "has subtasks":
       return parentIds.has(task.id);
+    // Truthiness on purpose, like the visibility filter above: an entity
+    // rebuilt from sync ops may not carry the field yet (undefined), and it
+    // must not be "open" for one filter and completed for another.
     case "completed":
-      return task.completed_at !== null;
+      return !!task.completed_at;
     case "open":
-      return task.completed_at === null;
+      return !task.completed_at;
   }
   return false;
 }
 function evalNoField(field, task, parentIds) {
   switch (field) {
     case "date":
-      return task.due === null;
+      return !task.due;
     case "time":
-      return task.due === null || !task.due.time;
+      return !task.due || !task.due.time;
     case "deadline":
       return !task.deadline;
     case "start":
       return task.start === null || task.start === void 0;
     case "project":
-      return task.project_id === null;
+      return !task.project_id;
     case "labels":
       return !task.labels || task.labels.length === 0;
     case "estimate":
@@ -4223,10 +4289,10 @@ function evalNoField(field, task, parentIds) {
 function evalSearch(field, text, task) {
   const lower = text.toLowerCase();
   if (field === "title" || field === "both") {
-    if (task.title.toLowerCase().includes(lower)) return true;
+    if ((task.title ?? "").toLowerCase().includes(lower)) return true;
   }
   if (field === "notes" || field === "both") {
-    if (task.description?.toLowerCase().includes(lower)) return true;
+    if ((task.description ?? "").toLowerCase().includes(lower)) return true;
   }
   return false;
 }
@@ -5388,7 +5454,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
           cmp = a.created_at - b.created_at;
           break;
         case "title":
-          cmp = a.title.localeCompare(b.title);
+          cmp = (a.title ?? "").localeCompare(b.title ?? "");
           break;
         case "priority":
         default:
@@ -6341,14 +6407,8 @@ var BlockBuilderModal = class extends import_obsidian10.Modal {
   }
   /* ── Matching tasks (real evaluation via the plugin's filter engine) ── */
   matchingTasks() {
-    const filterStr = this.buildFilterString();
-    if (!filterStr.trim()) {
-      return [...this.engine.tasks.values()].filter(
-        (task) => !task.deleted_at && !task.completed_at
-      );
-    }
     try {
-      const node = parseFilter(filterStr);
+      const node = parseFilter(this.buildFilterString());
       return evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
     } catch {
       return [];

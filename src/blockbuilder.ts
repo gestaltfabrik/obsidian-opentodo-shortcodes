@@ -397,15 +397,11 @@ export class BlockBuilderModal extends Modal {
   /* ── Matching tasks (real evaluation via the plugin's filter engine) ── */
 
   private matchingTasks(): Task[] {
-    const filterStr = this.buildFilterString();
-    if (!filterStr.trim()) {
-      // No conditions: all open tasks (same as an empty block filter).
-      return [...this.engine.tasks.values()].filter(
-        (task) => !task.deleted_at && !task.completed_at,
-      );
-    }
+    // An empty filter is an `all` node: the evaluator applies the same
+    // visibility rules as a rendered block (deleted, completed, archived or
+    // trashed project), so the preview cannot promise tasks the block hides.
     try {
-      const node: FilterNode = parseFilter(filterStr);
+      const node: FilterNode = parseFilter(this.buildFilterString());
       return evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
     } catch {
       return [];

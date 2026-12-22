@@ -2,6 +2,7 @@ import { matchDatePhrase, matchPeriodWords } from "../localized-dates";
 import { tp } from "../i18n";
 
 export type FilterNode =
+  | { type: "all" }
   | { type: "and"; left: FilterNode; right: FilterNode }
   | { type: "or"; left: FilterNode; right: FilterNode }
   | { type: "not"; child: FilterNode }
@@ -207,7 +208,14 @@ class TokenStream {
 }
 
 export function parseFilter(input: string): FilterNode {
-  const stream = new TokenStream(input.trim());
+  const trimmed = input.trim();
+  // An empty filter matches everything: a block that only carries options
+  // (`sort: due`, `noinput`…) and the empty code the block builder produces
+  // when no condition is picked both mean "the open tasks". The visibility
+  // rules (deleted, completed, archived project) still apply, in the
+  // evaluator.
+  if (trimmed === "") return { type: "all" };
+  const stream = new TokenStream(trimmed);
   const node = parseOr(stream);
   if (!stream.atEnd()) {
     throw new ParseError(tp("unexpected-text")(stream.pos + 1), stream.pos + 1);

@@ -185,6 +185,8 @@ Filters use OpenTodo's query syntax. They are evaluated client-side on all synce
 | Days of the week | `monday`, `friday` |
 | `DD/MM/YYYY` | `05/12/2026` |
 | `YYYY-MM-DD` | `2026-12-05` |
+| `YYYY-MM` | `2026-12` (the whole month) |
+| `YYYY-Www` | `2026-W49` (the ISO week, Monday to Sunday) |
 | `N days` / `N days ago` | `3 days`, `7 days ago` |
 | `this/last/next week/month/quarter` | `this week`, `next month` |
 
@@ -246,6 +248,10 @@ more: 10
 > **Note:** `limit` and `more` are mutually exclusive. If both are present, `limit` takes precedence.
 >
 > With `sections`, `limit` and `more` apply **per section**.
+>
+> A block with options only (no filter line, e.g. just `sort: due`) lists every open task. So does the empty block the **Build a block** window produces when no condition is picked.
+>
+> Tasks of a project that is archived, in the Trash, or no longer listed by the server are hidden, as they are in the OpenTodo apps.
 
 ## Quick task creation
 

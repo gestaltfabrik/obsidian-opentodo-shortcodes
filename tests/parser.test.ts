@@ -271,9 +271,12 @@ describe("parseFilter", () => {
     expect(() => parseFilter("todayish")).toThrow();
   });
 
-  it("rejects empty input", () => {
-    expect(() => parseFilter("")).toThrow();
-    expect(() => parseFilter("   ")).toThrow();
+  it("an empty filter is the `all` node", () => {
+    // A block that only carries options (`sort: due`, `noinput`…) or the
+    // empty code the block builder generates when no condition is picked.
+    expect(parseFilter("")).toEqual({ type: "all" });
+    expect(parseFilter("   ")).toEqual({ type: "all" });
+    expect(parseFilter("\n\t ")).toEqual({ type: "all" });
   });
 
   it("rejects dangling operators", () => {

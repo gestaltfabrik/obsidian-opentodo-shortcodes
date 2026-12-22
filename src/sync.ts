@@ -7,6 +7,41 @@ import { isNetworkError } from "./neterror";
 type Entity = Task | Project | Label | Section;
 
 /**
+ * Empty entities used when a sync op names something this device has never
+ * seen (created on another device while the plugin was not running). The
+ * ops that follow fill the fields; these defaults keep the untouched ones
+ * usable instead of `undefined`: a task without `due` read as "has no date"
+ * by one filter and "not this" by another, and a missing `title` made the
+ * `search:` filter throw and took the whole block down. The server refuses
+ * empty titles, so `title: ""` only ever means "not received yet".
+ */
+function blankTask(id: string): Task {
+  return {
+    id,
+    title: "",
+    project_id: null,
+    priority: 4,
+    due: null,
+    labels: [],
+    completed_at: null,
+    deleted_at: null,
+    created_at: 0,
+  };
+}
+
+function blankProject(id: string): Project {
+  return { id, name: "", parent_id: null, deleted_at: null };
+}
+
+function blankLabel(id: string): Label {
+  return { id, name: "", deleted_at: null };
+}
+
+function blankSection(id: string): Section {
+  return { id, name: "", project_id: "", deleted_at: null };
+}
+
+/**
  * 5xx: the server is momentarily unable to answer (restart, reverse proxy
  * waiting for the back-end, overload). Like a network error, it says nothing
  * about the request itself, so the outbox keeps the op for a later poll.
@@ -320,24 +355,24 @@ export class SyncEngine implements SyncStore {
   private applyOp(op: SyncOp) {
     switch (op.entity) {
       case "task":
-        this.applyEntityOp(this.tasks, op);
+        this.applyEntityOp(this.tasks, op, blankTask);
         break;
       case "project":
-        this.applyEntityOp(this.projects, op);
+        this.applyEntityOp(this.projects, op, blankProject);
         break;
       case "label":
-        this.applyEntityOp(this.labels, op);
+        this.applyEntityOp(this.labels, op, blankLabel);
         break;
       case "section":
-        this.applyEntityOp(this.sections, op);
+        this.applyEntityOp(this.sections, op, blankSection);
         break;
     }
   }
 
-  private applyEntityOp<T extends Entity>(map: Map<string, T>, op: SyncOp) {
+  private applyEntityOp<T extends Entity>(map: Map<string, T>, op: SyncOp, blank: (id: string) => T) {
     let entity = map.get(op.entityId);
     if (!entity) {
-      entity = { id: op.entityId } as T;
+      entity = blank(op.entityId);
       map.set(op.entityId, entity);
     }
     (entity as unknown as Record<string, unknown>)[op.field] = op.value;
