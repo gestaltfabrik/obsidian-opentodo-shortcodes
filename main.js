@@ -4703,13 +4703,30 @@ function buildQuickAddPatch(task, qa) {
 // src/autocomplete.ts
 function tokenAtCaret(value, caret) {
   const pos = Math.min(Math.max(caret, 0), value.length);
-  const before = value.slice(0, pos);
-  const after = value.slice(pos);
-  const left = before.match(/[^\s]+$/)?.[0] ?? "";
-  const right = after.match(/^[^\s]+/)?.[0] ?? "";
-  const word = left + right;
-  if (!word || word[0] !== "#" && word[0] !== "@" || word.length < 2) return null;
-  return { token: word, start: pos - left.length };
+  let i = 0;
+  while (i < value.length) {
+    if (/\s/.test(value[i])) {
+      i++;
+      continue;
+    }
+    const start = i;
+    const quoted = (value[i] === "#" || value[i] === "@") && value[i + 1] === '"';
+    let end;
+    if (quoted) {
+      const close = value.indexOf('"', i + 2);
+      end = close < 0 ? value.length : close + 1;
+    } else {
+      end = i;
+      while (end < value.length && !/\s/.test(value[end])) end++;
+    }
+    if (pos >= start && pos <= end) {
+      const token = value.slice(start, end);
+      if (token[0] !== "#" && token[0] !== "@" || token.length < 2) return null;
+      return { token, start };
+    }
+    i = Math.max(end, i + 1);
+  }
+  return null;
 }
 function formatAcceptedToken(prefix, name) {
   return /\s/.test(name) ? `${prefix}"${name}"` : prefix + name;

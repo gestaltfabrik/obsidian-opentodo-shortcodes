@@ -44,9 +44,37 @@ describe("tokenAtCaret", () => {
   });
 
   it("quoted token under the caret is detected for further refinement", () => {
-    // Inside #"Nom avec espaces": the current word runs to the nearest
-    // whitespace around the caret, quotes included.
-    expect(tokenAtCaret('Fix #"Nom av', 8)).toEqual({ token: '#"Nom', start: 4 });
+    // Inside #"Nom avec espaces": an open quote runs to the end of the field,
+    // so the whole name being typed is the token.
+    expect(tokenAtCaret('Fix #"Nom av', 8)).toEqual({ token: '#"Nom av', start: 4 });
+  });
+
+  it("keeps a quoted token whole, spaces included", () => {
+    expect(tokenAtCaret('@"urgenta mare"', 16)).toEqual({
+      token: '@"urgenta mare"',
+      start: 0,
+    });
+    expect(tokenAtCaret('@"urgenta mare"', 6)).toEqual({
+      token: '@"urgenta mare"',
+      start: 0,
+    });
+    expect(tokenAtCaret('Call the client @"urgenta mare" now', 25)).toEqual({
+      token: '@"urgenta mare"',
+      start: 16,
+    });
+  });
+
+  it("still finds the next token after a quoted one", () => {
+    expect(tokenAtCaret('@"urgenta mare" @x', 18)).toEqual({ token: "@x", start: 16 });
+    // Caret right after the closing quote, before the space: the quoted token.
+    expect(tokenAtCaret('@"urgenta mare" @x', 15)).toEqual({
+      token: '@"urgenta mare"',
+      start: 0,
+    });
+  });
+
+  it("ignores a quoted string with no #/@ prefix", () => {
+    expect(tokenAtCaret('say "urgenta mare"', 19)).toBeNull();
   });
 });
 
