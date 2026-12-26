@@ -379,13 +379,18 @@ export class SyncEngine implements SyncStore {
     }
   }
 
-  /** One sync exchange request at the current cursor. */
+  /**
+   * One sync exchange request at the current cursor. No `features`: the only
+   * one the API documents is `push_only` (write-only devices), and this client
+   * pulls (B13 sent `clock_skew`, an encryption error code, which meant
+   * nothing there and would break the exchange if the server ever validated
+   * the list).
+   */
   private requestOps(): Promise<SyncResponse> {
     return this.api.sync({
       device: this.deviceId,
       cursor: this.cursor,
       ops: [],
-      features: ["clock_skew"],
     });
   }
 
@@ -671,6 +676,12 @@ export class SyncEngine implements SyncStore {
           // Permanent refusal of this op (400, 404, 409, 422…): drop it, report it.
           this.removeOutboxItem(op);
           dropped = true;
+          // The local task still carries the refused change (the outbox was
+          // replayed onto it): take the server's version back. A dropped
+          // creation has no task to restore (its placeholder row is gone).
+          if (op.kind !== "create" && op.taskId && !isPendingTaskId(op.taskId)) {
+            await this.refreshTaskFromServer(op.taskId);
+          }
           this.onOutboxError?.(op, msg, this.opTitle(op));
         }
       }
@@ -688,6 +699,31 @@ export class SyncEngine implements SyncStore {
       await this.flushInFlight;
     } finally {
       this.flushInFlight = null;
+    }
+  }
+
+  /**
+   * Replace a task with the server's version. Called after a queued op was
+   * refused: `materializeOutbox` had already written the op's fields into the
+   * cached task, and nothing else would ever revert them (the server never
+   * accepted the change, and its next poll only carries ops for changes it
+   * did record), so the blocks - and the snapshot on disk - would keep a
+   * value the server never took. A 404 means the task is gone there: it
+   * leaves the maps. Any other failure (network, 5xx) leaves the local copy
+   * alone, the next full load will replace it.
+   */
+  private async refreshTaskFromServer(taskId: string): Promise<void> {
+    try {
+      const fresh = await this.api.getTask(taskId);
+      this.tasks.set(fresh.id, fresh);
+    } catch (e: unknown) {
+      if (e instanceof ApiError && e.status === 404) {
+        this.tasks.delete(taskId);
+        return;
+      }
+      // Anything else (network, 5xx): the local copy stays until the next
+      // full load replaces it. Logged so a silent stale row can be diagnosed.
+      console.warn(`[opentodo-shortcodes] refresh of task ${taskId} failed:`, e);
     }
   }
 

@@ -108,6 +108,8 @@ interface ServerState {
   restTasks: Task[];
   /** Cursors the engine asked for, in order. */
   syncCalls: number[];
+  /** The whole request bodies, in order. */
+  syncBodies: Array<Record<string, unknown>>;
   restCalls: number;
 }
 
@@ -118,11 +120,13 @@ function server(init: Partial<ServerState> & { ops?: SyncOp[] }): { api: OpenTod
     restTasks: [],
     syncCalls: [],
     restCalls: 0,
+    syncBodies: [],
     ...init,
   };
   const api = {
     async sync(req: { cursor: number }) {
       state.syncCalls.push(req.cursor);
+      state.syncBodies.push(req as unknown as Record<string, unknown>);
       const from = Math.min(req.cursor, state.ops.length);
       return {
         applied: 0,
@@ -294,5 +298,25 @@ describe("log generation and cursor", () => {
 
     await engine.refresh();
     expect(states).toEqual([]);
+  });
+});
+
+describe("sync request body", () => {
+  it("carries no features: only push_only is documented, and this client pulls", async () => {
+    const { api, state } = server({ generation: "g1", ops: [] });
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCursor: 0,
+      initialGeneration: "g1",
+    });
+
+    await engine.refresh();
+
+    expect(state.syncBodies.length).toBeGreaterThan(0);
+    for (const body of state.syncBodies) {
+      // B13: "clock_skew" was an encryption error code, not a sync feature.
+      expect(body).not.toHaveProperty("features");
+      expect(Object.keys(body).sort()).toEqual(["cursor", "device", "ops"]);
+    }
   });
 });

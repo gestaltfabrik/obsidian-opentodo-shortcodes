@@ -88,6 +88,11 @@ export class OpenTodoAPI {
     return resp.tasks;
   }
 
+  /** GET /api/v1/tasks/{id} - the task as the server holds it (404 when gone). */
+  async getTask(id: string): Promise<Task> {
+    return this.request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}`);
+  }
+
   async getProjects(): Promise<Project[]> {
     const resp = await this.request<{ projects: Project[] }>("/api/v1/projects");
     return resp.projects;

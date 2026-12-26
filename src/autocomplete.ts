@@ -35,6 +35,20 @@ export function formatAcceptedToken(prefix: "#" | "@", name: string): string {
   return /\s/.test(name) ? `${prefix}"${name}"` : prefix + name;
 }
 
+/**
+ * The name being typed in a `#project` / `@label` token: the quotes of the
+ * quoted form (`@"urgent"`, or an unfinished `@"urg`) are syntax, not part
+ * of the name. They must not reach the suggestion filter nor the name
+ * offered for creation: that is how a label literally named `"urgent"`,
+ * quotes included, used to be created. Pure function - unit-tested directly.
+ */
+export function typedName(token: string): string {
+  const raw = token.slice(1);
+  if (!raw.startsWith('"')) return raw;
+  const inner = raw.slice(1);
+  return inner.endsWith('"') ? inner.slice(0, -1) : inner;
+}
+
 /** Existing names of one kind (# project, @ label), sorted, live ones only.
  * Shared with the "create" modals' duplicate check. */
 export function listNames(engine: SyncStore, prefix: "#" | "@"): string[] {
@@ -56,6 +70,9 @@ export function createCandidate(typed: string, matches: string[]): string | null
   const name = typed.trim();
   if (name.length < 2) return null;
   if (!/\p{L}/u.test(name)) return null;
+  // A quote cannot be written back in the quick-add syntax (it opens the
+  // quoted form), so a name carrying one would be unusable.
+  if (name.includes('"')) return null;
   const lower = name.toLowerCase();
   return matches.some((n) => n.toLowerCase() === lower) ? null : name;
 }
@@ -138,11 +155,12 @@ export function attachAutocomplete(
 
   const show = (token: string, start: number) => {
     const prefix = token[0] as "#" | "@";
-    const query = token.slice(1).toLowerCase();
+    const typed = typedName(token);
+    const query = typed.toLowerCase();
     const matches = listNames(engine, prefix).filter(
       (name) => name.toLowerCase().includes(query),
     );
-    const createName = opts?.onCreate ? createCandidate(token.slice(1), matches) : null;
+    const createName = opts?.onCreate ? createCandidate(typed, matches) : null;
     if (matches.length === 0 && !createName) {
       dismiss();
       return;

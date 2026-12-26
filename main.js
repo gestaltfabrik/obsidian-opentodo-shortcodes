@@ -114,6 +114,10 @@ var OpenTodoAPI = class {
     const resp = await this.request(`/api/v1/tasks${qs}`);
     return resp.tasks;
   }
+  /** GET /api/v1/tasks/{id} - the task as the server holds it (404 when gone). */
+  async getTask(id) {
+    return this.request(`/api/v1/tasks/${encodeURIComponent(id)}`);
+  }
   async getProjects() {
     const resp = await this.request("/api/v1/projects");
     return resp.projects;
@@ -509,13 +513,18 @@ var SyncEngine = class {
       console.warn("[opentodo-shortcodes] sync rejected operations:", resp.rejected);
     }
   }
-  /** One sync exchange request at the current cursor. */
+  /**
+   * One sync exchange request at the current cursor. No `features`: the only
+   * one the API documents is `push_only` (write-only devices), and this client
+   * pulls (B13 sent `clock_skew`, an encryption error code, which meant
+   * nothing there and would break the exchange if the server ever validated
+   * the list).
+   */
   requestOps() {
     return this.api.sync({
       device: this.deviceId,
       cursor: this.cursor,
-      ops: [],
-      features: ["clock_skew"]
+      ops: []
     });
   }
   /**
@@ -759,6 +768,9 @@ var SyncEngine = class {
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
           this.removeOutboxItem(op);
           dropped = true;
+          if (op.kind !== "create" && op.taskId && !isPendingTaskId(op.taskId)) {
+            await this.refreshTaskFromServer(op.taskId);
+          }
           this.onOutboxError?.(op, msg, this.opTitle(op));
         }
       }
@@ -773,6 +785,28 @@ var SyncEngine = class {
       await this.flushInFlight;
     } finally {
       this.flushInFlight = null;
+    }
+  }
+  /**
+   * Replace a task with the server's version. Called after a queued op was
+   * refused: `materializeOutbox` had already written the op's fields into the
+   * cached task, and nothing else would ever revert them (the server never
+   * accepted the change, and its next poll only carries ops for changes it
+   * did record), so the blocks - and the snapshot on disk - would keep a
+   * value the server never took. A 404 means the task is gone there: it
+   * leaves the maps. Any other failure (network, 5xx) leaves the local copy
+   * alone, the next full load will replace it.
+   */
+  async refreshTaskFromServer(taskId) {
+    try {
+      const fresh = await this.api.getTask(taskId);
+      this.tasks.set(fresh.id, fresh);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        this.tasks.delete(taskId);
+        return;
+      }
+      console.warn(`[opentodo-shortcodes] refresh of task ${taskId} failed:`, e);
     }
   }
   /** Send one queued op to the server and apply its answer locally. */
@@ -3739,7 +3773,7 @@ var TokenStream = class {
       return this.readQuotedName();
     }
     const start = this.pos;
-    while (this.pos < this.input.length && !/[&|!()=<>]/.test(this.input[this.pos])) {
+    while (this.pos < this.input.length && !/[&|!()=<>]/.test(this.input[this.pos]) && this.input[this.pos] !== "\n" && this.input[this.pos] !== "\r") {
       this.pos++;
     }
     const result = this.input.substring(start, this.pos).trim();
@@ -3769,6 +3803,27 @@ var TokenStream = class {
     }
     throw new ParseError(tp("unterminated-quote"), this.pos + 1);
   }
+  /**
+   * Whether what follows the current position continues the conjunction
+   * (`and`), and consumes the separator. Two ways: an explicit `&`, or a
+   * line break between two terms: the block's filter can be laid out one
+   * condition per line, the way the block options already are. A line that
+   * starts with `|` (or a closing paren, or nothing) is left to the caller,
+   * so `a\n| b` keeps being an OR.
+   */
+  termBoundaryAnd() {
+    let crossedLine = false;
+    while (this.pos < this.input.length && /\s/.test(this.input[this.pos])) {
+      if (this.input[this.pos] === "\n" || this.input[this.pos] === "\r") crossedLine = true;
+      this.pos++;
+    }
+    if (this.input[this.pos] === "&") {
+      this.pos++;
+      return true;
+    }
+    const next = this.input[this.pos];
+    return crossedLine && next !== void 0 && next !== "|" && next !== ")";
+  }
   atEnd() {
     this.skipWhitespace();
     return this.pos >= this.input.length;
@@ -3797,7 +3852,7 @@ function parseOr(s) {
 }
 function parseAnd(s) {
   let left = parseUnary(s);
-  while (s.match("&")) {
+  while (s.termBoundaryAnd()) {
     const right = parseUnary(s);
     left = { type: "and", left, right };
   }
@@ -4659,6 +4714,12 @@ function tokenAtCaret(value, caret) {
 function formatAcceptedToken(prefix, name) {
   return /\s/.test(name) ? `${prefix}"${name}"` : prefix + name;
 }
+function typedName(token) {
+  const raw = token.slice(1);
+  if (!raw.startsWith('"')) return raw;
+  const inner = raw.slice(1);
+  return inner.endsWith('"') ? inner.slice(0, -1) : inner;
+}
 function listNames(engine, prefix) {
   const source = prefix === "#" ? [...engine.projects.values()].filter((p) => !p.deleted_at && !p.archived) : [...engine.labels.values()].filter((l) => !l.deleted_at);
   return source.map((x) => x.name).sort((a, b) => a.localeCompare(b));
@@ -4667,6 +4728,7 @@ function createCandidate(typed, matches) {
   const name = typed.trim();
   if (name.length < 2) return null;
   if (!/\p{L}/u.test(name)) return null;
+  if (name.includes('"')) return null;
   const lower = name.toLowerCase();
   return matches.some((n) => n.toLowerCase() === lower) ? null : name;
 }
@@ -4683,11 +4745,12 @@ function attachAutocomplete(input, engine, opts) {
   };
   const show = (token, start) => {
     const prefix = token[0];
-    const query = token.slice(1).toLowerCase();
+    const typed = typedName(token);
+    const query = typed.toLowerCase();
     const matches = listNames(engine, prefix).filter(
       (name) => name.toLowerCase().includes(query)
     );
-    const createName = opts?.onCreate ? createCandidate(token.slice(1), matches) : null;
+    const createName = opts?.onCreate ? createCandidate(typed, matches) : null;
     if (matches.length === 0 && !createName) {
       dismiss();
       return;
@@ -7174,15 +7237,11 @@ var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
   }
   /** Test the credentials and start syncing (Connect button). */
   async connect() {
-    this.plugin.api.updateCredentials(
-      this.plugin.settings.serverUrl,
-      this.plugin.resolveToken()
-    );
+    const serverUrl = this.plugin.settings.serverUrl;
+    const token = this.plugin.resolveToken();
+    const probe = new OpenTodoAPI(serverUrl, token);
     try {
-      const [health, me] = await Promise.all([
-        this.plugin.api.healthz(),
-        this.plugin.api.me()
-      ]);
+      const [health, me] = await Promise.all([probe.healthz(), probe.me()]);
       const meUser = me.user;
       const userName = meUser?.name ?? meUser?.email ?? "?";
       this.plugin.settings.connectedUser = userName;

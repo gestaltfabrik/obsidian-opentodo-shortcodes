@@ -636,15 +636,16 @@ class OpenTodoSettingsTab extends PluginSettingTab {
 
   /** Test the credentials and start syncing (Connect button). */
   private async connect() {
-    this.plugin.api.updateCredentials(
-      this.plugin.settings.serverUrl,
-      this.plugin.resolveToken(),
-    );
+    const serverUrl = this.plugin.settings.serverUrl;
+    const token = this.plugin.resolveToken();
+    // Test on a throwaway client: applying the credentials first would leave
+    // the live client, and the poll running against it, on an address or a
+    // token that was just refused (the old ones being gone from the settings
+    // already, since the fields save as you type). restartSync() applies them
+    // once the test has passed.
+    const probe = new OpenTodoAPI(serverUrl, token);
     try {
-      const [health, me] = await Promise.all([
-        this.plugin.api.healthz(),
-        this.plugin.api.me(),
-      ]);
+      const [health, me] = await Promise.all([probe.healthz(), probe.me()]);
       const meUser = me.user as Record<string, unknown> | undefined;
       const userName = (meUser?.name as string | undefined)
         ?? (meUser?.email as string | undefined)

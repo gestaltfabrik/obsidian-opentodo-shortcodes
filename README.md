@@ -99,7 +99,7 @@ Five commands are available from the command palette (Ctrl/Cmd+P):
 - **Add a task** - quick capture from anywhere in Obsidian (assign it a hotkey in Settings → Hotkeys): type a title and the quick-add syntax is parsed live (`@label`, `#project`, `p1`–`p4`, dates…), with a preview of what will be applied. Without a `#project` or a date, the task lands in the inbox.
 - **Create a project** and **Create a label** - ask for a name and create it on the server (no note or block needed, so a hotkey works). The dialog lists the closest existing names while you type and refuses a name that already exists.
 
-While typing a `#project` or `@label` token in the task input fields (block input, quick capture, subtask modal, inline title editing), a suggestion popup lists matching existing names: navigate with the arrow keys, accept with Enter/Tab. Names with spaces are quoted automatically. When the typed name matches nothing exactly (2 characters minimum), the last row of the popup offers **+ Create "name"**: accepting it creates the project or label on the server and completes the token.
+While typing a `#project` or `@label` token in the task input fields (block input, quick capture, subtask modal, inline title editing), a suggestion popup lists matching existing names: navigate with the arrow keys, accept with Enter/Tab. Names with spaces are quoted automatically. When the typed name matches nothing exactly (2 characters minimum), the last row of the popup offers **+ Create "name"**: accepting it creates the project or label on the server and completes the token. The quotes of the quoted form (`@"urgent"`) are syntax: the suggestions and the name offered for creation are those of the name itself, without the quotes.
 
 The block displays:
 
@@ -135,6 +135,16 @@ Filters use OpenTodo's query syntax. They are evaluated client-side on all synce
 | `!` | NOT |
 | `(…)` | Grouping |
 
+A line break between two terms also means AND, so the filter can be laid out one condition per line, the way the block options are. A line that starts with `|` or `&` keeps that operator, and the two forms can be mixed:
+
+````markdown
+```opentodo
+search:invoice
+due = this week
+!completed
+```
+````
+
 ### Available filters
 
 | Filter | Example | Description |
@@ -147,6 +157,7 @@ Filters use OpenTodo's query syntax. They are evaluated client-side on all synce
 | `deadline = …` | `deadline <= friday` | Deadline |
 | `created = …` | `created = this week` | Creation date |
 | `start = …` | `start > today` | Start date |
+| `completed = …` | `completed = today` | Completion date (the day the task was ticked, in the device's local time; completed tasks are listed without needing `show: completed`) |
 | `overdue` | `overdue` | Overdue tasks |
 | `today` | `today` | Today's tasks |
 | `tomorrow` | `tomorrow` | Tomorrow's tasks |
@@ -303,6 +314,8 @@ Filters and quick-add understand French keywords and date values. The English sy
 | `reporté` / `disponible` | `deferred` / `available` |
 
 Two prefixed filters also take a French name: `assigné:` for `assignee:` (with `aucun`, `personne` for `none` and `quelqu'un` for `any`) and `estimation:` for `estimate`.
+
+The compared fields themselves stay English, even in French: write `due = today`, `completed = today` (not `terminé = today`).
 
 ### Date values (after `=`, `<`, `>`, `before`, `after`…)
 

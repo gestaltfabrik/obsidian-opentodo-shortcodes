@@ -165,7 +165,12 @@ class TokenStream {
       return this.readQuotedName();
     }
     const start = this.pos;
-    while (this.pos < this.input.length && !/[&|!()=<>]/.test(this.input[this.pos])) {
+    while (
+      this.pos < this.input.length &&
+      !/[&|!()=<>]/.test(this.input[this.pos]) &&
+      this.input[this.pos] !== "\n" &&
+      this.input[this.pos] !== "\r"
+    ) {
       this.pos++;
     }
     const result = this.input.substring(start, this.pos).trim();
@@ -195,6 +200,28 @@ class TokenStream {
       }
     }
     throw new ParseError(tp("unterminated-quote"), this.pos + 1);
+  }
+
+  /**
+   * Whether what follows the current position continues the conjunction
+   * (`and`), and consumes the separator. Two ways: an explicit `&`, or a
+   * line break between two terms: the block's filter can be laid out one
+   * condition per line, the way the block options already are. A line that
+   * starts with `|` (or a closing paren, or nothing) is left to the caller,
+   * so `a\n| b` keeps being an OR.
+   */
+  termBoundaryAnd(): boolean {
+    let crossedLine = false;
+    while (this.pos < this.input.length && /\s/.test(this.input[this.pos])) {
+      if (this.input[this.pos] === "\n" || this.input[this.pos] === "\r") crossedLine = true;
+      this.pos++;
+    }
+    if (this.input[this.pos] === "&") {
+      this.pos++;
+      return true;
+    }
+    const next = this.input[this.pos];
+    return crossedLine && next !== undefined && next !== "|" && next !== ")";
   }
 
   atEnd(): boolean {
@@ -234,7 +261,7 @@ function parseOr(s: TokenStream): FilterNode {
 
 function parseAnd(s: TokenStream): FilterNode {
   let left = parseUnary(s);
-  while (s.match("&")) {
+  while (s.termBoundaryAnd()) {
     const right = parseUnary(s);
     left = { type: "and", left, right };
   }

@@ -4,6 +4,7 @@ import {
   formatAcceptedToken,
   listNames,
   createCandidate,
+  typedName,
 } from "../src/autocomplete";
 import { MockSyncEngine } from "./helpers";
 
@@ -101,6 +102,29 @@ describe("createCandidate", () => {
     expect(createCandidate("proj1", [])).toBe("proj1");
     expect(createCandidate("Été", [])).toBe("Été");
     expect(createCandidate("v2", [])).toBe("v2");
+  });
+
+  it("offers nothing for a name carrying a quote (unusable in the syntax)", () => {
+    expect(createCandidate('"urgent"', [])).toBeNull();
+    expect(createCandidate('a"b', [])).toBeNull();
+  });
+});
+
+describe("typedName", () => {
+  it("returns the name with the # / @ prefix removed", () => {
+    expect(typedName("@urgent")).toBe("urgent");
+    expect(typedName("#villa")).toBe("villa");
+  });
+
+  it("drops the quotes of the quoted form, closed or still open", () => {
+    expect(typedName('@"urgent"')).toBe("urgent");
+    expect(typedName('@"urg')).toBe("urg");
+    expect(typedName('#"Projet Maison')).toBe("Projet Maison");
+  });
+
+  it("returns an empty name for a lone prefix", () => {
+    expect(typedName("@")).toBe("");
+    expect(typedName('@"')).toBe("");
   });
 });
 

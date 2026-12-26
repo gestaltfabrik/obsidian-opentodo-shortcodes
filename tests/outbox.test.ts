@@ -146,12 +146,13 @@ function fakeApi() {
     createCalls: [] as Array<{ payload: Partial<Task> & { title: string }; key?: string }>,
     updateCalls: [] as Array<{ id: string; patch: Partial<Task> }>,
     deleteCalls: [] as string[],
+    getCalls: [] as string[],
     /** What the server holds, per task id (a stub is made up when unknown). */
     tasks: new Map<string, Task>(),
     /** Fail one specific call (kind, task id) instead of every one. */
     failureFor: null as null | ((kind: string, id?: string) => ApiError | null),
   };
-  const fails = (kind: "create" | "update" | "delete", id?: string) => {
+  const fails = (kind: "create" | "update" | "delete" | "get", id?: string) => {
     if (state.offline) throw new Error("net::ERR_INTERNET_DISCONNECTED");
     if (state.failure) throw state.failure;
     const specific = state.failureFor?.(kind, id);
@@ -206,6 +207,13 @@ function fakeApi() {
       state.deleteCalls.push(id);
       fails("delete", id);
       state.tasks.delete(id);
+    },
+    getTask: async (id: string): Promise<Task> => {
+      state.getCalls.push(id);
+      fails("get", id);
+      const current = state.tasks.get(id);
+      if (!current) throw new ApiError(404, "OpenTodo API 404: not found");
+      return { ...current };
     },
   };
   return api;
@@ -800,6 +808,62 @@ describe("SyncEngine offline outbox: updates and deletes", () => {
     expect(engine.pendingCount).toBe(0);
     expect(events.sent).toEqual([1]);
     expect(api.state.tasks.get("srv-2")!.priority).toBe(1);
+  });
+
+  it("takes the server's version back when a queued edit is refused", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Milk", priority: 4 });
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+    // The optimistic value is what the blocks (and the cache) show meanwhile.
+    expect(engine.tasks.get("srv-1")!.priority).toBe(1);
+
+    api.state.offline = false;
+    api.state.failureFor = (kind) =>
+      kind === "update" ? new ApiError(400, "OpenTodo API 400: invalid_input") : null;
+    await engine.refresh();
+
+    expect(events.errors).toHaveLength(1);
+    // The refused change is gone instead of staying on the task for good.
+    expect(api.state.getCalls).toEqual(["srv-1"]);
+    expect(engine.tasks.get("srv-1")!.priority).toBe(4);
+    expect(engine.tasks.get("srv-1")!.queued).toBeUndefined();
+  });
+
+  it("drops the task from the maps when the server no longer has it", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Gone elsewhere" });
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+
+    api.state.offline = false;
+    api.state.failureFor = (kind) =>
+      kind === "update" ? new ApiError(404, "OpenTodo API 404: not found") : null;
+    api.state.tasks.delete("srv-1");
+    await engine.refresh();
+
+    expect(events.errors).toHaveLength(1);
+    expect(engine.tasks.has("srv-1")).toBe(false);
+  });
+
+  it("brings a task back when the server refused its queued deletion", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Milk" });
+    await engine.pushDeleteTask("srv-1");
+    expect(engine.tasks.has("srv-1")).toBe(false);
+
+    api.state.offline = false;
+    api.state.failureFor = (kind) =>
+      kind === "delete" ? new ApiError(409, "OpenTodo API 409: conflict") : null;
+    await engine.refresh();
+
+    expect(events.errors).toHaveLength(1);
+    expect(engine.tasks.get("srv-1")?.title).toBe("Milk");
+    expect(engine.tasks.get("srv-1")?.queued).toBeUndefined();
   });
 
   it("keeps a queued deletion when the server only refuses the update token", async () => {

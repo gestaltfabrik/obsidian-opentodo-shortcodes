@@ -429,4 +429,41 @@ describe("parseFilter", () => {
     expect(parseFilter("aujourd'hui")).toEqual(parseFilter("today"));
     expect(parseFilter("demain & !terminé")).toEqual(parseFilter("tomorrow & !completed"));
   });
+
+  // ─── One condition per line ───
+
+  it("treats a line break between two terms as an and", () => {
+    expect(parseFilter("search:milk\ndue = today")).toEqual(parseFilter("search:milk & due = today"));
+    expect(parseFilter("overdue\nno project\np1")).toEqual(parseFilter("overdue & no project & p1"));
+    expect(parseFilter("#Work\r\n@urgent")).toEqual(parseFilter("#Work & @urgent"));
+  });
+
+  it("keeps an explicit operator on the next line working", () => {
+    expect(parseFilter("due = today\n| overdue")).toEqual(parseFilter("due = today | overdue"));
+    expect(parseFilter("due = today\n& p1")).toEqual(parseFilter("due = today & p1"));
+    expect(parseFilter("(due = today\noverdue)")).toEqual(parseFilter("due = today & overdue"));
+  });
+
+  it("ends a period or a date phrase at the line break", () => {
+    expect(parseFilter("due = this week\np1")).toEqual(parseFilter("due = this week & p1"));
+    expect(parseFilter("due = dans 3 jours\np1")).toEqual(parseFilter("due = dans 3 jours & p1"));
+  });
+
+  it("ends a multi-word value at the line break", () => {
+    expect(parseFilter("search:milk\ndue = today")).toEqual({
+      type: "and",
+      left: { type: "search", field: "both", text: "milk" },
+      right: {
+        type: "comparison",
+        field: "due",
+        op: "=",
+        value: { kind: "relative", name: "today" },
+      },
+    });
+    expect(parseFilter("section:In progress\n!completed")).toEqual(parseFilter("section:In progress & !completed"));
+  });
+
+  it("rejects two terms on one line with no operator", () => {
+    expect(() => parseFilter("search:milk due = today")).toThrow();
+  });
 });
