@@ -31,6 +31,24 @@ export function addDays(dateStr: string, n: number): string {
 }
 
 /**
+ * Whether `YYYY-MM-DD` names a real calendar day. Typed dates used to be taken
+ * as they came: `31/02/2026` became `2026-02-31`, which compares as a string
+ * (so `due < 31/02/2026` matched everything before March) and equals nothing.
+ */
+export function isValidDateStr(dateStr: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  // What the calendar gives back: 31 February comes out as 3 March.
+  const d = new Date(0);
+  d.setUTCFullYear(year, month - 1, day);
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
+/**
  * Same due date: same day and same time (an absent time is an all-day date,
  * the same as an explicit null). Used by the "did the user change this
  * field?" checks: a PATCH is only sent when the answer is false.

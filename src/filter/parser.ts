@@ -1,5 +1,6 @@
 import { matchDatePhrase, matchPeriodWords } from "../localized-dates";
 import { tp } from "../i18n";
+import { isValidDateStr } from "../dates";
 
 export type FilterNode =
   | { type: "all" }
@@ -353,9 +354,14 @@ function parseAtom(s: TokenStream): FilterNode {
     const savedPos = s.pos;
     if (s.matchWord("priority")) {
       s.skipWhitespace();
-      if (tryReadOp(s) === "=") {
+      const op = tryReadOp(s);
+      if (op === "=") {
         const value = readPriorityValue(s);
         if (value !== null) return { type: "priority", value };
+      } else if (op) {
+        // `priority > p2`: the four levels are named, there is no scale to
+        // compare. Said plainly - it used to fall through to "Unknown term".
+        throw new ParseError(tp("invalid-comparison")("priority"), savedPos + 1);
       }
       s.pos = savedPos;
     }
@@ -398,14 +404,17 @@ function parseAtom(s: TokenStream): FilterNode {
 
   // assignee:any / assignee:none / assignee:<account id or pattern>
   if (s.match("assignee:") || s.match("assigné:")) {
-    const value = s.readName().toLowerCase();
-    if (value === "none" || value === "aucun" || value === "personne") {
-      return { type: "assignee", value: "none" };
+    return assigneeNode(s.readName().toLowerCase());
+  }
+  // The same written as a field: `assignee = bob`. It used to answer
+  // "Unknown term" for a filter that exists.
+  for (const field of ["assignee", "assigné"]) {
+    const savedPos = s.pos;
+    if (s.matchWord(field)) {
+      s.skipWhitespace();
+      if (tryReadOp(s) === "=") return assigneeNode(s.readName().toLowerCase());
+      s.pos = savedPos;
     }
-    if (value === "any" || value === "anyone" || value === "quelqu'un") {
-      return { type: "assignee", value: "any" };
-    }
-    return { type: "assignee", value };
   }
 
   // estimate:30 / estimate > 30 / estimation <= 2h (minutes; m/min/h suffixes)
@@ -456,13 +465,30 @@ function parseAtom(s: TokenStream): FilterNode {
   throw new ParseError(tp("unknown-term")(s.pos + 1), s.pos + 1);
 }
 
+/** `assignee:` / `assignee =` value: none, any, or an account id or pattern. */
+function assigneeNode(value: string): FilterNode {
+  if (value === "none" || value === "aucun" || value === "personne") {
+    return { type: "assignee", value: "none" };
+  }
+  if (value === "any" || value === "anyone" || value === "quelqu'un") {
+    return { type: "assignee", value: "any" };
+  }
+  return { type: "assignee", value };
+}
+
 function tryReadOp(s: TokenStream): CompareOp | null {
   s.skipWhitespace();
   if (s.match("<=")) return "<=";
   if (s.match(">=")) return ">=";
   if (s.match("<")) return "<";
   if (s.match(">")) return ">";
-  if (s.match("=")) return "=";
+  if (s.match("=")) {
+    // `due == today`: the doubled equals is read as one. It used to leave
+    // "= today" to the value reader, which answered "Expected a date value at
+    // position 6" for a filter that was nearly right.
+    s.match("=");
+    return "=";
+  }
   if (s.matchWord("before")) return "before";
   if (s.matchWord("after")) return "after";
   return null;
@@ -566,13 +592,22 @@ function readDateValue(s: TokenStream): DateValue {
   // DD/MM/YYYY
   const dmy = s.remaining().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
   if (dmy) {
+    const date = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    // 31/02/2026 is not a day: taken as it came, it compared as a string (so
+    // `due < 31/02/2026` matched everything before March) and equalled nothing.
+    if (!isValidDateStr(date)) throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
     s.pos += dmy[0].length;
-    return { kind: "absolute", date: `${dmy[3]}-${dmy[2]}-${dmy[1]}` };
+    return { kind: "absolute", date };
   }
 
   // YYYY-MM-DD
   const dateMatch = s.remaining().match(/^(\d{4}-\d{2}-\d{2})/);
   if (dateMatch) {
+    // Thrown here, not skipped: let through, "2026-02-31" would be read as the
+    // month period 2026-02 by the branch below.
+    if (!isValidDateStr(dateMatch[1])) {
+      throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
+    }
     s.pos += dateMatch[1].length;
     return { kind: "absolute", date: dateMatch[1] };
   }

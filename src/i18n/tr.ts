@@ -129,6 +129,7 @@ export const strings: typeof frStrings = {
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Daha fazla göster (${n})`,
   "builder.match-count": (n) => `${n} eşleşen görev`,
+  "task-checkbox": (done: boolean) => (done ? "Görevi yeniden aç" : "Görevi tamamlandı olarak işaretle"),
   "parse-error": {
     "expected-name": "İsim bekleniyor",
     "unterminated-quote": "Kapatılmamış tırnak işareti",
@@ -137,6 +138,7 @@ export const templates: typeof frTemplates = {
     "invalid-energy": (val: string) => `Geçersiz enerji düzeyi: ${val} (deep, medium veya low)`,
     "unknown-term": (pos: number) => `${pos} konumunda bilinmeyen terim`,
     "expected-date": (pos: number) => `${pos} konumunda tarih değeri bekleniyor`,
+    "invalid-comparison": (field: string) => `${field} için geçersiz karşılaştırma: yalnızca = kabul edilir`,
   },
   "task-count": (open, done) => {
     let s = `${open} görev`;

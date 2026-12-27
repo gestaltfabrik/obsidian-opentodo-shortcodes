@@ -32,24 +32,30 @@ export function isPendingTaskId(id: string): boolean {
  * it (see `Task.pending`).
  */
 export function pendingTaskFromOp(op: OutboxOp): Task {
-  const p = op.payload;
-  // A blank task, then only the fields a creation carries: `patchEntity` skips
-  // what the payload leaves undefined, so the defaults above hold.
-  return patchEntity(
+  // The placeholder is the task the POST will create, so every field the
+  // payload carries rides along: a hand-written list of fields dropped the
+  // ones it did not name (`origin`, `deadline`, `start`, `estimate_minutes`),
+  // and a row created offline no longer read like the one the server holds.
+  // `patchEntity` skips what the payload leaves undefined, so the blank
+  // task's defaults hold.
+  const payload: Partial<Task> = { ...op.payload };
+  // The payload comes back from a JSON file: the identity and the local-only
+  // flags are ours, never its.
+  delete payload.id;
+  delete payload.pending;
+  delete payload.queued;
+  delete payload.created_at;
+  delete payload.completed_at;
+  delete payload.deleted_at;
+  const task = patchEntity(
     { ...blankTask(pendingTaskId(op)), created_at: op.createdAt, pending: true },
-    {
-      title: p.title,
-      description: p.description,
-      project_id: p.project_id,
-      // Not part of the blank task's required fields: a placeholder has no
-      // parent and no section, spelled out rather than left undefined.
-      parent_id: p.parent_id ?? null,
-      section_id: p.section_id ?? null,
-      priority: p.priority,
-      due: p.due,
-      labels: p.labels,
-    },
+    payload,
   );
+  // Not part of the blank task's required fields: a placeholder has no parent
+  // and no section, spelled out rather than left undefined.
+  task.parent_id = task.parent_id ?? null;
+  task.section_id = task.section_id ?? null;
+  return task;
 }
 
 /**

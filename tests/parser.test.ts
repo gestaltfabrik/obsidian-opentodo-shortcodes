@@ -81,6 +81,53 @@ describe("parseFilter", () => {
     expect(() => parseFilter("completed = no date")).toThrow();
   });
 
+  it("refuses a date the calendar does not have", () => {
+    expect(() => parseFilter("due = 31/02/2026")).toThrow(/date/i);
+    expect(() => parseFilter("due = 2026-02-31")).toThrow(/date/i);
+    expect(() => parseFilter("due = 2026-04-31")).toThrow(/date/i);
+    // A real day still parses, in both spellings (29 February is a leap day).
+    expect(parseFilter("due = 29/02/2024")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "absolute", date: "2024-02-29" },
+    });
+    expect(parseFilter("due = 2024-02-29")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "absolute", date: "2024-02-29" },
+    });
+  });
+
+  it("reads a doubled equals as one", () => {
+    // `due == today` used to leave "= today" to the value reader, which
+    // answered "Expected a date value at position 6".
+    expect(parseFilter("due == today")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "today" },
+    });
+  });
+
+  it("names priority when it is compared with something else than =", () => {
+    // Used to fall through to "Unknown term at position 1" for a filter that
+    // exists; the four levels are named, there is no scale to compare.
+    expect(() => parseFilter("priority > p2")).toThrow(/priority/i);
+    expect(() => parseFilter("priority < p2")).toThrow(/priority/i);
+    expect(() => parseFilter("priority >= p2")).toThrow(/priority/i);
+  });
+
+  it("reads assignee as a field too", () => {
+    expect(parseFilter("assignee = bob")).toEqual({ type: "assignee", value: "bob" });
+    expect(parseFilter("assignee = none")).toEqual({ type: "assignee", value: "none" });
+    expect(parseFilter("assignee = any")).toEqual({ type: "assignee", value: "any" });
+    expect(parseFilter("assigné = Alice")).toEqual({ type: "assignee", value: "alice" });
+    // The colon form is untouched.
+    expect(parseFilter("assignee:bob")).toEqual({ type: "assignee", value: "bob" });
+  });
+
   it("parses `priority = p2` as the bare `p2` keyword", () => {
     expect(parseFilter("priority = p2")).toEqual({ type: "priority", value: 2 });
     expect(parseFilter("priority = 2")).toEqual({ type: "priority", value: 2 });

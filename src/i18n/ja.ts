@@ -129,6 +129,7 @@ export const strings: typeof frStrings = {
 export const templates: typeof frTemplates = {
   "show-more": (n) => `さらに表示（${n}）`,
   "builder.match-count": (n) => `一致するタスク ${n} 件`,
+  "task-checkbox": (done: boolean) => (done ? "タスクを再開" : "タスクを完了にする"),
   "parse-error": {
     "expected-name": "名前が必要です",
     "unterminated-quote": "引用符が閉じられていません",
@@ -137,6 +138,7 @@ export const templates: typeof frTemplates = {
     "invalid-energy": (val: string) => `無効なエネルギーレベル: ${val}（deep、medium、low）`,
     "unknown-term": (pos: number) => `${pos} 文字目に不明な用語`,
     "expected-date": (pos: number) => `${pos} 文字目に日付が必要です`,
+    "invalid-comparison": (field: string) => `${field} の比較は無効です: = のみ使用できます`,
   },
   "task-count": (open, done) => {
     let s = `${open}件のタスク`;

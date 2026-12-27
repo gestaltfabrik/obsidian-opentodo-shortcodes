@@ -127,6 +127,7 @@ export const strings = {
 export const templates = {
   "show-more": (n: number) => `Voir plus (${n})`,
   "builder.match-count": (n: number) => `${n} tâche${n !== 1 ? "s" : ""} correspond${n !== 1 ? "ent" : ""}`,
+  "task-checkbox": (done: boolean): string => (done ? "Rouvrir la tâche" : "Marquer la tâche comme terminée"),
   "parse-error": {
     "expected-name": "Nom attendu",
     "unterminated-quote": "Guillemet non fermé",
@@ -135,6 +136,7 @@ export const templates = {
     "invalid-energy": (val: string) => `Niveau d'énergie invalide : ${val} (deep, medium ou low)`,
     "unknown-term": (pos: number) => `Terme inconnu à la position ${pos}`,
     "expected-date": (pos: number) => `Valeur de date attendue à la position ${pos}`,
+    "invalid-comparison": (field: string) => `Comparaison invalide sur ${field} : seul = est accepté`,
   },
   "task-count": (open: number, done: number) => {
     let s = `${open} tâche${open !== 1 ? "s" : ""}`;

@@ -52,6 +52,41 @@ export function normalizeState(raw: Partial<PluginState> | null | undefined): Pl
 }
 
 /**
+ * Settings read back from data.json: shapes checked by hand, like the state,
+ * defaults filled. A `pollInterval` that is not a usable number (NaN from a
+ * hand-edited file, a string, 0) reached `setTimeout` as 0 ms: a sync exchange
+ * in a tight loop. Same for a boolean stored as text, which would be truthy.
+ */
+export function normalizeSettings(
+  raw: Partial<PluginSettings> & Record<string, unknown>,
+): PluginSettings {
+  const s = raw;
+  const poll = typeof s.pollInterval === "number" && Number.isFinite(s.pollInterval)
+    ? s.pollInterval
+    : 0;
+  const bool = (value: unknown, fallback: boolean) =>
+    typeof value === "boolean" ? value : fallback;
+  const text = (value: unknown, fallback: string) =>
+    typeof value === "string" ? value : fallback;
+  return {
+    // Keys this version does not know (a setting added by a later one) ride
+    // along untouched: downgrading must not throw them away.
+    ...(raw as Record<string, unknown>),
+    serverUrl: text(s.serverUrl, DEFAULT_SETTINGS.serverUrl),
+    apiToken: text(s.apiToken, DEFAULT_SETTINGS.apiToken),
+    // Any positive number goes through; the engine floors it at one second.
+    pollInterval: poll > 0 ? poll : DEFAULT_SETTINGS.pollInterval,
+    allowEdit: bool(s.allowEdit, DEFAULT_SETTINGS.allowEdit),
+    inlineEdit: bool(s.inlineEdit, DEFAULT_SETTINGS.inlineEdit),
+    allowCreate: bool(s.allowCreate, DEFAULT_SETTINGS.allowCreate),
+    showMeta: bool(s.showMeta, DEFAULT_SETTINGS.showMeta),
+    ribbonIcon: bool(s.ribbonIcon, DEFAULT_SETTINGS.ribbonIcon),
+    connectedUser: typeof s.connectedUser === "string" ? s.connectedUser : null,
+    connectedVersion: typeof s.connectedVersion === "string" ? s.connectedVersion : null,
+  };
+}
+
+/**
  * Read the two files back: settings from data.json, state from state.json.
  * When state.json does not exist (an install made before the split), the state
  * is taken from the keys data.json still carries, and dropped from the
@@ -70,7 +105,7 @@ export function splitPluginData(
     }
   }
   return {
-    settings: { ...DEFAULT_SETTINGS, ...data },
+    settings: normalizeSettings(data),
     state: normalizeState(stored ?? legacy),
     needsStateWrite: stored === null,
   };
@@ -94,13 +129,19 @@ export function dataJsonPayload(
  * (e.g. a generation-bump initial load against an emptied project). The
  * network state stays authoritative in memory either way. Returns the cache
  * to keep.
+ *
+ * `authoritative` lifts the guard: the store this snapshot comes from
+ * completed a full load, so an empty snapshot is the truth (an account emptied
+ * or reinstalled) and not a half-filled store. Without it the old cache stayed
+ * on disk, and the next offline start put back tasks that no longer exist.
  */
 export function mergeCacheSnapshot(
   previous: SyncCache | null | undefined,
   snapshot: SyncCache,
+  authoritative = false,
 ): SyncCache | null {
   const hasData = snapshot.tasks.length > 0 || snapshot.projects.length > 0;
   const hadData = (previous?.tasks.length ?? 0) > 0 || (previous?.projects.length ?? 0) > 0;
-  if (!hasData && hadData) return previous ?? null;
+  if (!hasData && hadData && !authoritative) return previous ?? null;
   return snapshot;
 }

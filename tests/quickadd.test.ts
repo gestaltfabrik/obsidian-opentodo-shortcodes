@@ -198,6 +198,29 @@ describe("parseQuickAdd", () => {
     expect(r.title).toBe("Tâche ce soir");
   });
 
+  it("a prototype name in a title is a word, not a date", () => {
+    // `lower in SIMPLE_DATE_KEYWORDS` was true for "constructor" and
+    // "__proto__": an empty object as the due date, or an exception out of
+    // parseQuickAdd.
+    const ctor = parseQuickAdd("Task constructor", engine);
+    expect(ctor.due).toBeNull();
+    expect(ctor.title).toBe("Task constructor");
+    const proto = parseQuickAdd("Task __proto__", engine);
+    expect(proto.due).toBeNull();
+    expect(proto.title).toBe("Task __proto__");
+  });
+
+  it("a date that does not exist stays in the title", () => {
+    const dmy = parseQuickAdd("Tache 31/02/2026", engine);
+    expect(dmy.due).toBeNull();
+    expect(dmy.title).toBe("Tache 31/02/2026");
+    const iso = parseQuickAdd("Tache 2026-02-31", engine);
+    expect(iso.due).toBeNull();
+    expect(iso.title).toBe("Tache 2026-02-31");
+    // A real leap day is still a date.
+    expect(parseQuickAdd("Tache 29/02/2024", engine).due).toEqual({ date: "2024-02-29" });
+  });
+
   it("a second absolute date stays in the title too", () => {
     // The DD/MM/YYYY and YYYY-MM-DD branches used to consume the token
     // without putting it back, so the second date disappeared.

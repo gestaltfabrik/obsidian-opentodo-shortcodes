@@ -419,10 +419,20 @@ export class SyncEngine implements SyncStore {
     let applied = this.applyOps(resp.ops);
     this.cursor = resp.cursor;
     while (resp.hasMore) {
+      const cursorBefore = this.cursor;
       resp = await this.requestOps();
       this.noteRejected(resp);
       applied += this.applyOps(resp.ops);
       this.cursor = resp.cursor;
+      // A server answering hasMore with the same cursor would keep this loop
+      // going for good, and syncInFlight would never clear: every later
+      // refresh would wait on it. Stop on a page that moved nothing.
+      if (this.cursor === cursorBefore) {
+        console.warn(
+          `[opentodo-shortcodes] sync: hasMore with cursor ${this.cursor} unchanged, stopping`,
+        );
+        break;
+      }
     }
     // Persisted on every pass, ops or not: the generation of a quiet log must
     // be remembered too (it is what detects a restore later).
@@ -1027,7 +1037,10 @@ export class SyncEngine implements SyncStore {
         // there, the row goes away here too. The outbox drops 404s the same
         // way, so a stale subtree cannot block the deletion of its parent.
         this.tasks.delete(id);
-        this.dropQueuedUpdates(id);
+        // Announced like the other paths: without it the op left memory but
+        // stayed in state.outbox, to come back at the next start and be
+        // replayed against a task that is gone.
+        if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
         return "sent";
       }
       if (!isRetryableError(e, msg)) throw e;

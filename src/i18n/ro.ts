@@ -129,6 +129,7 @@ export const strings: typeof frStrings = {
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Arată mai multe (${n})`,
   "builder.match-count": (n) => `${n} sarcini corespunzătoare`,
+  "task-checkbox": (done: boolean) => (done ? "Redeschide sarcina" : "Marchează sarcina ca finalizată"),
   "parse-error": {
     "expected-name": "Nume așteptat",
     "unterminated-quote": "Ghilimele închise greșit",
@@ -137,6 +138,7 @@ export const templates: typeof frTemplates = {
     "invalid-energy": (val: string) => `Nivel de energie invalid: ${val} (deep, medium sau low)`,
     "unknown-term": (pos: number) => `Termen necunoscut la poziția ${pos}`,
     "expected-date": (pos: number) => `Valoare de dată așteptată la poziția ${pos}`,
+    "invalid-comparison": (field: string) => `Comparație invalidă pe ${field}: se acceptă doar =`,
   },
   "task-count": (open, done) => {
     let s: string;

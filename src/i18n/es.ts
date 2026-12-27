@@ -129,6 +129,7 @@ export const strings: typeof frStrings = {
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Ver más (${n})`,
   "builder.match-count": (n) => `${n} tarea${n !== 1 ? "s" : ""} coincide${n !== 1 ? "n" : ""}`,
+  "task-checkbox": (done: boolean) => (done ? "Reabrir la tarea" : "Marcar la tarea como hecha"),
   "parse-error": {
     "expected-name": "Se esperaba un nombre",
     "unterminated-quote": "Nombre entre comillas sin cerrar",
@@ -137,6 +138,7 @@ export const templates: typeof frTemplates = {
     "invalid-energy": (val: string) => `Nivel de energía inválido: ${val} (deep, medium o low)`,
     "unknown-term": (pos: number) => `Término desconocido en la posición ${pos}`,
     "expected-date": (pos: number) => `Se esperaba una fecha en la posición ${pos}`,
+    "invalid-comparison": (field: string) => `Comparación no válida en ${field}: solo se acepta =`,
   },
   "task-count": (open, done) => {
     let s = `${open} tarea${open !== 1 ? "s" : ""}`;

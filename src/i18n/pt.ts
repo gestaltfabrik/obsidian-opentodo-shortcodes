@@ -129,6 +129,7 @@ export const strings: typeof frStrings = {
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Ver mais (${n})`,
   "builder.match-count": (n) => `${n} tarefa${n !== 1 ? "s" : ""} correspondente${n !== 1 ? "s" : ""}`,
+  "task-checkbox": (done: boolean) => (done ? "Reabrir a tarefa" : "Marcar a tarefa como concluída"),
   "parse-error": {
     "expected-name": "Nome esperado",
     "unterminated-quote": "Aspas não fechadas",
@@ -137,6 +138,7 @@ export const templates: typeof frTemplates = {
     "invalid-energy": (val: string) => `Nível de energia inválido: ${val} (deep, medium ou low)`,
     "unknown-term": (pos: number) => `Termo desconhecido na posição ${pos}`,
     "expected-date": (pos: number) => `Valor de data esperado na posição ${pos}`,
+    "invalid-comparison": (field: string) => `Comparação inválida em ${field}: apenas = é aceite`,
   },
   "task-count": (open, done) => {
     let s = `${open} tarefa${open !== 1 ? "s" : ""}`;

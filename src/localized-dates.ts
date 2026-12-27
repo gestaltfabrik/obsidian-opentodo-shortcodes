@@ -102,7 +102,12 @@ const PHRASE_RESOLVERS: Array<{
  */
 export function matchDatePhrase(text: string): { date: string; length: number } | null {
   const trimmed = text.replace(/^\s+/, "");
-  const leading = trimmed.length - text.length;
+  // Characters of leading whitespace skipped before the phrase: the consumed
+  // length counts them. The subtraction was written the other way round
+  // (`trimmed.length - text.length`), so it was always zero or negative and
+  // the length came out shorter than the phrase - latent, every caller passes
+  // a text already stripped of its leading spaces.
+  const leading = text.length - trimmed.length;
   for (const { re, resolve } of PHRASE_RESOLVERS) {
     const m = trimmed.match(re);
     if (m) {
@@ -121,7 +126,7 @@ export function matchPeriodWords(
   text: string,
 ): { prefix: "this" | "last" | "next"; unit: "week" | "month" | "quarter"; length: number } | null {
   const trimmed = text.replace(/^\s+/, "");
-  const leading = trimmed.length - text.length;
+  const leading = text.length - trimmed.length;
 
   // English: this|last|next week|month|quarter
   let m = trimmed.match(/^(this|last|next)\s+(week|month|quarter)(?![\p{L}\d])/iu);

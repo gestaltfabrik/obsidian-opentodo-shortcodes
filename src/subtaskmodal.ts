@@ -78,7 +78,14 @@ export class SubtaskModal extends Modal {
       if (!raw) return this.close();
       // Same quick-add syntax as task creation: @label #project p1 p2 demain…
       const qa = parseQuickAdd(raw, this.engine);
-      if (!qa.title) return this.close();
+      if (!qa.title) {
+        // Tokens only (#projet p2 demain): nothing left as a title. Refused in
+        // place, as the block's own field and the quick-capture dialog do
+        // (this used to close the dialog without a word: the modal quietly
+        // vanished and nothing was created).
+        input.focus();
+        return;
+      }
       this.busy = true;
       input.disabled = true;
       okBtn.setAttribute("disabled", "true");

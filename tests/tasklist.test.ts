@@ -370,6 +370,17 @@ describe("rowState", () => {
     expect(rowState(makeTask({ title: "t", priority: undefined }), { today: TODAY }).priority).toBe(4);
   });
 
+  it("reads a priority outside 1-4 as the default P4", () => {
+    // A 0 came out as "P0" (a CSS class with no rule at all) and 7 gave an
+    // empty metadata line for a task with nothing else to show.
+    for (const value of [0, 7, -1, 5]) {
+      const state = rowState(makeTask({ title: "t", priority: value }), { today: TODAY });
+      expect(state.priority).toBe(4);
+      expect(state.classes).toEqual([]);
+      expect(state.hasMeta).toBe(false);
+    }
+  });
+
   it("labels do not need the label entity to be known", () => {
     const engine = new MockSyncEngine();
     const label = makeLabel({ name: "urgent" });

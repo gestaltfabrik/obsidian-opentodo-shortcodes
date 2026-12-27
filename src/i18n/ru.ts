@@ -129,6 +129,7 @@ export const strings: typeof frStrings = {
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Показать ещё (${n})`,
   "builder.match-count": (n) => `${n} подход${n !== 1 ? "ающих задач" : "ая задача"}`,
+  "task-checkbox": (done: boolean) => (done ? "Открыть задачу снова" : "Отметить задачу выполненной"),
   "parse-error": {
     "expected-name": "Ожидалось имя",
     "unterminated-quote": "Незакрытые кавычки",
@@ -137,6 +138,7 @@ export const templates: typeof frTemplates = {
     "invalid-energy": (val: string) => `Недопустимый уровень энергии: ${val} (deep, medium или low)`,
     "unknown-term": (pos: number) => `Неизвестный термин на позиции ${pos}`,
     "expected-date": (pos: number) => `Ожидалось значение даты на позиции ${pos}`,
+    "invalid-comparison": (field: string) => `Недопустимое сравнение поля ${field}: допускается только =`,
   },
   "task-count": (open, done) => {
     let s: string;

@@ -461,3 +461,40 @@ describe("sync request body", () => {
     }
   });
 });
+
+// ─── A server that says hasMore without moving the cursor (B45) ───
+
+describe("pagination guard", () => {
+  it("stops on a page that moved nothing, and later refreshes still run", async () => {
+    let calls = 0;
+    const api = {
+      getTasks: async () => [],
+      getProjects: async () => [],
+      getLabels: async () => [],
+      getSections: async () => [],
+      sync: async () => {
+        calls++;
+        return {
+          applied: 0,
+          duplicates: 0,
+          ops: [],
+          cursor: 10,
+          hasMore: true,
+          serverTime: 1,
+        };
+      },
+    } as unknown as OpenTodoAPI;
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      // Without the guard this never returns (and syncInFlight stays set, so
+      // the refresh below would wait on it for good).
+      await engine.retry();
+      expect(calls).toBeLessThan(10);
+      await engine.refresh();
+      engine.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

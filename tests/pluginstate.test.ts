@@ -173,6 +173,49 @@ describe("dataJsonPayload", () => {
   });
 });
 
+describe("normalizeSettings (data.json read back)", () => {
+  it("falls back on a poll interval that is not a usable number", () => {
+    // A NaN reached setTimeout as 0 ms: a sync exchange in a tight loop.
+    for (const bad of [Number.NaN, 0, -5, "30", null, undefined, Infinity]) {
+      const loaded = splitPluginData(
+        { pollInterval: bad as unknown as number },
+        { syncCursor: 1 },
+      );
+      expect(loaded.settings.pollInterval).toBe(DEFAULT_SETTINGS.pollInterval);
+    }
+    expect(splitPluginData({ pollInterval: 60 }, { syncCursor: 1 }).settings.pollInterval).toBe(60);
+    expect(splitPluginData({ pollInterval: 2 }, { syncCursor: 1 }).settings.pollInterval).toBe(2);
+  });
+
+  it("falls back on a boolean stored as text, and on a number as text", () => {
+    const loaded = splitPluginData(
+      {
+        showMeta: "false" as unknown as boolean,
+        allowEdit: 0 as unknown as boolean,
+        ribbonIcon: "yes" as unknown as boolean,
+        serverUrl: 42 as unknown as string,
+        connectedUser: 7 as unknown as string,
+      },
+      { syncCursor: 1 },
+    );
+    expect(loaded.settings.showMeta).toBe(DEFAULT_SETTINGS.showMeta);
+    expect(loaded.settings.allowEdit).toBe(DEFAULT_SETTINGS.allowEdit);
+    expect(loaded.settings.ribbonIcon).toBe(DEFAULT_SETTINGS.ribbonIcon);
+    expect(loaded.settings.serverUrl).toBe(DEFAULT_SETTINGS.serverUrl);
+    expect(loaded.settings.connectedUser).toBeNull();
+  });
+
+  it("keeps the values that are fine, including a false", () => {
+    const loaded = splitPluginData(
+      { showMeta: false, pollInterval: 15, serverUrl: "https://to2.example" },
+      { syncCursor: 1 },
+    );
+    expect(loaded.settings.showMeta).toBe(false);
+    expect(loaded.settings.pollInterval).toBe(15);
+    expect(loaded.settings.serverUrl).toBe("https://to2.example");
+  });
+});
+
 describe("mergeCacheSnapshot", () => {
   it("keeps the new snapshot when it carries data", () => {
     const merged = mergeCacheSnapshot(snapshot(1, 1), snapshot(4, 2));
@@ -191,6 +234,14 @@ describe("mergeCacheSnapshot", () => {
     // Tasks only, projects only: either side counts as data.
     const tasksOnly = snapshot(3, 0);
     expect(mergeCacheSnapshot(tasksOnly, snapshot(0, 0))).toBe(tasksOnly);
+  });
+
+  it("accepts an empty snapshot from a store that completed its load", () => {
+    // An emptied account (reinstalled, purged): the old cache used to stay on
+    // disk and put back tasks that no longer exist at the next offline start.
+    const previous = snapshot(5, 1);
+    const empty = snapshot(0, 0);
+    expect(mergeCacheSnapshot(previous, empty, true)).toBe(empty);
   });
 
   it("replaces the previous cache with a snapshot that has projects but no task", () => {

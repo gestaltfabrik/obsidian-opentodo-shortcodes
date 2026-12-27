@@ -289,8 +289,9 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         // bursts of ops (initial load) coalesce into one write.
         if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
           this.cacheSaveTimer = null;
-          // Guarded: never overwrite a non-empty cache with an empty snapshot.
-          this.state.cache = mergeCacheSnapshot(this.state.cache, engine.snapshot());
+          // Guarded: never overwrite a non-empty cache with an empty snapshot,
+          // unless the store completed its load (an emptied account is real).
+          this.state.cache = mergeCacheSnapshot(this.state.cache, engine.snapshot(), engine.loaded);
           this.saveStateDebounced();
         }, 2000);
       },
@@ -467,11 +468,26 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
 
   /** data.json: the settings only. */
   async saveSettings() {
+    // A debounced write still waiting is this write: drop it, so a plugin
+    // unloaded during the 400 ms window does not have a dead timer write
+    // data.json afterwards.
+    if (this.settingsSaveTimer) {
+      window.clearTimeout(this.settingsSaveTimer);
+      this.settingsSaveTimer = null;
+    }
     const payload = dataJsonPayload(this.settings, this.state, this.lastStateJson !== null);
     const json = JSON.stringify(payload);
     if (json === this.lastDataJson) return;
-    this.lastDataJson = json;
-    await this.saveData(payload);
+    try {
+      await this.saveData(payload);
+      // Marked after the write, like state.json: a disk that refuses the
+      // write must not leave the content recorded as saved (the same content
+      // would then be skipped for good), and a rejection used to escape
+      // unhandled from every `void this.saveSettings()` caller.
+      this.lastDataJson = json;
+    } catch (e) {
+      console.error("OpenTodo Shortcodes: could not write data.json", e);
+    }
   }
 
   /** state.json: sync cursor, disk cache and offline outbox. */
@@ -487,7 +503,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       // the latest state.
       const snap = this.sync?.snapshot?.();
       if (snap && this.api.configured) {
-        this.state.cache = mergeCacheSnapshot(this.state.cache, snap);
+        this.state.cache = mergeCacheSnapshot(this.state.cache, snap, this.sync?.loaded === true);
       }
     }
     const path = this.statePath();

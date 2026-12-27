@@ -296,6 +296,11 @@ export function attachAutocomplete(
     if (!p || !opts?.onCreate) return;
     const { token, start } = p;
     const prefix = token[0] as "#" | "@";
+    // The text this creation was asked from. Typing goes on while the POST
+    // runs, and completing the token from the old offsets then overwrote what
+    // had been typed in between: `@urg` + `ent meeting` gave
+    // `@urgentent meeting`.
+    const asked = input.value;
     dismiss();
     busy.creating = true;
     let ok = false;
@@ -310,6 +315,9 @@ export function attachAutocomplete(
       input.focus();
       return;
     }
+    // The field moved on: leave it alone. The entity exists now, so the popup
+    // offers it the next time the token is typed (or clicked into).
+    if (input.value !== asked) return;
     completeToken(prefix, name, token, start);
   };
 

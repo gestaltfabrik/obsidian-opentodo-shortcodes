@@ -129,6 +129,7 @@ export const strings: typeof frStrings = {
 export const templates: typeof frTemplates = {
   "show-more": (n) => `顯示更多（${n}）`,
   "builder.match-count": (n) => `${n} 個符合的任務`,
+  "task-checkbox": (done: boolean) => (done ? "重新開啟任務" : "將任務標記為完成"),
   "parse-error": {
     "expected-name": "預期名稱",
     "unterminated-quote": "引號未閉合",
@@ -137,6 +138,7 @@ export const templates: typeof frTemplates = {
     "invalid-energy": (val: string) => `無效的精力等級：${val}（deep、medium、low）`,
     "unknown-term": (pos: number) => `位置 ${pos} 有未知詞彙`,
     "expected-date": (pos: number) => `位置 ${pos} 預期日期值`,
+    "invalid-comparison": (field: string) => `${field} 的比較無效：只接受 =`,
   },
   "task-count": (open, done) => {
     let s = `${open} 個任務`;

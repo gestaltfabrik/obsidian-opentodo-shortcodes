@@ -246,6 +246,15 @@ export function subtaskCounts(tasks: Task[]): Map<string, SubtaskCount> {
   return counts;
 }
 
+/**
+ * 1 to 4, the four levels the UI knows. Anything else reads as the default P4:
+ * a 0 coming from the server (out-of-range value) used to be drawn as "P0",
+ * with a CSS class that has no rule, and 7 added an empty metadata line.
+ */
+function normalPriority(value: number | undefined): number {
+  return value !== undefined && value >= 1 && value <= 4 ? value : 4;
+}
+
 /** How one task row is drawn: its classes, priority, badges and meta line. */
 export function rowState(task: Task, opts: RowOptions): RowState {
   const depth = opts.depth ?? 0;
@@ -256,7 +265,7 @@ export function rowState(task: Task, opts: RowOptions): RowState {
   // the same badge. Both stay editable: new writes simply join the queue
   // behind the ones already waiting.
   const queued = pending || task.queued === true;
-  const priority = task.priority ?? 4;
+  const priority = normalPriority(task.priority);
   const subtasks = opts.subtasks && opts.subtasks.total > 0 ? opts.subtasks : null;
 
   const classes: string[] = [];

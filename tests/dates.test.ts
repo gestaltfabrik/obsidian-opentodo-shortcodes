@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { todayStr, addDays, localDateStr, dueEquals } from "../src/dates";
+import { todayStr, addDays, localDateStr, dueEquals, isValidDateStr } from "../src/dates";
 
 describe("dates helpers (local timezone)", () => {
   it("localDateStr formats with zero-padding", () => {
@@ -56,5 +56,31 @@ describe("dueEquals", () => {
     expect(dueEquals(undefined, null)).toBe(true);
     expect(dueEquals(null, { date: "2026-12-05" })).toBe(false);
     expect(dueEquals({ date: "2026-12-05" }, null)).toBe(false);
+  });
+});
+
+describe("isValidDateStr", () => {
+  it("accepts a day that exists", () => {
+    expect(isValidDateStr("2026-12-05")).toBe(true);
+    expect(isValidDateStr("2024-02-29")).toBe(true); // leap year
+    expect(isValidDateStr("2026-01-31")).toBe(true);
+  });
+
+  it("refuses a day the calendar does not have", () => {
+    // Typed as it came, 31/02/2026 became 2026-02-31: compared as a string,
+    // it sorted before March and equalled nothing.
+    expect(isValidDateStr("2026-02-31")).toBe(false);
+    expect(isValidDateStr("2026-02-29")).toBe(false);
+    expect(isValidDateStr("2026-04-31")).toBe(false);
+    expect(isValidDateStr("2026-13-01")).toBe(false);
+    expect(isValidDateStr("2026-00-10")).toBe(false);
+    expect(isValidDateStr("2026-12-00")).toBe(false);
+  });
+
+  it("refuses anything that is not a full date", () => {
+    expect(isValidDateStr("2026-12")).toBe(false);
+    expect(isValidDateStr("2026-12-5")).toBe(false);
+    expect(isValidDateStr("31/02/2026")).toBe(false);
+    expect(isValidDateStr("today")).toBe(false);
   });
 });

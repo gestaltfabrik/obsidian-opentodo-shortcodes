@@ -481,6 +481,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     if (canEdit) {
       const checkBtn = checkWrap.createEl("button", { cls: markCls });
       checkBtn.style.setProperty("--ot-prio-color", color);
+      // The row's main action needs a name: a screen reader announced
+      // "button" and nothing else. The label names the action, and changes
+      // with the state, so it says what the next click does.
+      checkBtn.setAttribute("aria-label", tf("task-checkbox")(Boolean(task.completed_at)));
       if (task.completed_at) setIcon(checkBtn, "check");
       checkBtn.addEventListener("click", (e) => {
         // Marking the task done is the checkbox's job, not the row's (the row
@@ -668,7 +672,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
   /** Open the task page on the OpenTodo server in a new tab. */
   private openTaskInApp(task: Task) {
-    window.open(
+    // Opened from the block's own window: a block can live in a detached
+    // (popout) window, and window.open would take the tab from the main one.
+    const win = this.containerEl.ownerDocument.defaultView ?? window;
+    win.open(
       `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
       "_blank",
       "noopener",

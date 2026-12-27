@@ -129,6 +129,7 @@ export const strings: typeof frStrings = {
 export const templates: typeof frTemplates = {
   "show-more": (n) => `Meer tonen (${n})`,
   "builder.match-count": (n) => `${n} overeenkomende ta${n !== 1 ? "ken" : "k"}`,
+  "task-checkbox": (done: boolean) => (done ? "Taak heropenen" : "Taak als afgerond markeren"),
   "parse-error": {
     "expected-name": "Naam verwacht",
     "unterminated-quote": "Aangehaalden naam niet afgesloten",
@@ -137,6 +138,7 @@ export const templates: typeof frTemplates = {
     "invalid-energy": (val: string) => `Ongeldig energieniveau: ${val} (deep, medium of low)`,
     "unknown-term": (pos: number) => `Onbekende term op positie ${pos}`,
     "expected-date": (pos: number) => `Datumwaarde verwacht op positie ${pos}`,
+    "invalid-comparison": (field: string) => `Ongeldige vergelijking op ${field}: alleen = is toegestaan`,
   },
   "task-count": (open, done) => {
     let s = `${open} ta${open !== 1 ? "ken" : "ak"}`;

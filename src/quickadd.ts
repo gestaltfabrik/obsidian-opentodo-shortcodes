@@ -1,6 +1,6 @@
 import type { DueDate, Task } from "./types";
 import type { SyncStore } from "./sync";
-import { todayStr, addDays, dueEquals } from "./dates";
+import { todayStr, addDays, dueEquals, isValidDateStr } from "./dates";
 import { WEEKDAY_WORDS, SIMPLE_DATE_KEYWORDS, matchDatePhrase, nextWeekdayDate } from "./localized-dates";
 
 // Date keywords are resolved via the shared localized-dates module:
@@ -132,13 +132,24 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
     // DD/MM/YYYY
     const dmyMatch = token.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
     if (dmyMatch) {
-      if (!result.due) result.due = { date: `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` };
+      const date = `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+      // 31/02/2026 is not a day: it stays in the title instead of becoming a
+      // due date the server refuses (or, worse, one that sorts before March).
+      if (!isValidDateStr(date)) {
+        parts.push(token);
+        continue;
+      }
+      if (!result.due) result.due = { date };
       else parts.push(token);
       continue;
     }
 
     // YYYY-MM-DD
     if (/^\d{4}-\d{2}-\d{2}$/.test(token)) {
+      if (!isValidDateStr(token)) {
+        parts.push(token);
+        continue;
+      }
       if (!result.due) result.due = { date: token };
       else parts.push(token);
       continue;
@@ -146,13 +157,16 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
 
     const lower = token.toLowerCase();
 
-    // Simple date keywords (aujourd'hui, demain, hier, today, weekdays FR/EN)
-    if (lower in SIMPLE_DATE_KEYWORDS) {
+    // Simple date keywords (aujourd'hui, demain, hier, today, weekdays FR/EN).
+    // hasOwn, not `in`: those tables are plain objects, so a title holding
+    // "constructor" or "__proto__" read a prototype member (a `{}.date`, or an
+    // exception out of parseQuickAdd) instead of an unknown word.
+    if (Object.hasOwn(SIMPLE_DATE_KEYWORDS, lower)) {
       if (!result.due) result.due = { date: SIMPLE_DATE_KEYWORDS[lower]() };
       else parts.push(token);
       continue;
     }
-    if (lower in WEEKDAY_WORDS) {
+    if (Object.hasOwn(WEEKDAY_WORDS, lower)) {
       if (!result.due) {
         // Next occurrence, today excluded: "saturday" typed on a Saturday is
         // the Saturday of next week (the filter reads the word the other way

@@ -51,6 +51,61 @@ describe("outbox helpers", () => {
     expect(task.parent_id).toBeNull();
   });
 
+  it("carries every field the payload names, not a fixed list", () => {
+    // origin, deadline, start and estimate_minutes were dropped by the list the
+    // placeholder was built from: a row created offline no longer read like
+    // the one the server would hold.
+    const item: OutboxOp = {
+      id: "k2",
+      kind: "create",
+      payload: {
+        title: "Call the client",
+        deadline: "2026-12-20",
+        start: "someday",
+        estimate_minutes: 30,
+        origin: { kind: "obsidian", id: "Notes/a.md", url: "obsidian://open?vault=V&file=a.md" },
+        due: { date: "2026-12-22", time: "09:00" },
+      },
+      createdAt: 7,
+    };
+    const task = pendingTaskFromOp(item);
+    expect(task.title).toBe("Call the client");
+    expect(task.deadline).toBe("2026-12-20");
+    expect(task.start).toBe("someday");
+    expect(task.estimate_minutes).toBe(30);
+    expect(task.origin).toEqual({
+      kind: "obsidian",
+      id: "Notes/a.md",
+      url: "obsidian://open?vault=V&file=a.md",
+    });
+    expect(task.due).toEqual({ date: "2026-12-22", time: "09:00" });
+  });
+
+  it("never lets the payload claim the identity or the local flags", () => {
+    // The outbox comes back from a JSON file: a payload naming its own id, the
+    // pending flag or a timestamp must not break the placeholder row.
+    const item = {
+      id: "k3",
+      kind: "create",
+      payload: {
+        title: "T",
+        id: "srv-9",
+        pending: false,
+        queued: false,
+        created_at: 999,
+        completed_at: 5,
+        deleted_at: 6,
+      },
+      createdAt: 7,
+    } as unknown as OutboxOp;
+    const task = pendingTaskFromOp(item);
+    expect(task.id).toBe("pending:k3");
+    expect(task.pending).toBe(true);
+    expect(task.created_at).toBe(7);
+    expect(task.completed_at).toBeNull();
+    expect(task.deleted_at).toBeNull();
+  });
+
   it("recognises pending ids, and nothing else", () => {
     expect(isPendingTaskId("pending:abc")).toBe(true);
     expect(isPendingTaskId("9f1c-server-id")).toBe(false);
@@ -1079,6 +1134,26 @@ describe("SyncEngine collaborator cascades", () => {
     expect(api.state.deleteCalls).toEqual(["c1", "p"]);
     expect(engine.tasks.has("p")).toBe(false);
     expect(engine.tasks.has("c1")).toBe(false);
+  });
+
+  it("announces the queue when a 404 deletion drops the queued edits of that task", async () => {
+    // Without the callback the op left memory but stayed in state.outbox, to
+    // come back at the next start and be replayed against a task that is gone.
+    const api = fakeApi();
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "t1" });
+    api.state.offline = true;
+    await engine.pushCompleteTask("t1");
+    api.state.offline = false;
+    api.state.failureFor = (kind, id) =>
+      kind === "delete" && id === "t1" ? new ApiError(404, "OpenTodo API 404: not found") : null;
+    const before = events.outbox.length;
+
+    const outcome = await engine.pushDeleteTask("t1");
+
+    expect(outcome).toBe("sent");
+    expect(events.outbox.length).toBeGreaterThan(before);
+    expect(events.outbox[events.outbox.length - 1]).toEqual([]);
   });
 
   it("cancels a queued subtask creation instead of sending a DELETE on its pending id", async () => {

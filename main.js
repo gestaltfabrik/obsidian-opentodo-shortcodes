@@ -97,22 +97,20 @@ function isPendingTaskId(id) {
   return id.startsWith(PENDING_ID_PREFIX);
 }
 function pendingTaskFromOp(op) {
-  const p = op.payload;
-  return patchEntity(
+  const payload = { ...op.payload };
+  delete payload.id;
+  delete payload.pending;
+  delete payload.queued;
+  delete payload.created_at;
+  delete payload.completed_at;
+  delete payload.deleted_at;
+  const task = patchEntity(
     { ...blankTask(pendingTaskId(op)), created_at: op.createdAt, pending: true },
-    {
-      title: p.title,
-      description: p.description,
-      project_id: p.project_id,
-      // Not part of the blank task's required fields: a placeholder has no
-      // parent and no section, spelled out rather than left undefined.
-      parent_id: p.parent_id ?? null,
-      section_id: p.section_id ?? null,
-      priority: p.priority,
-      due: p.due,
-      labels: p.labels
-    }
+    payload
   );
+  task.parent_id = task.parent_id ?? null;
+  task.section_id = task.section_id ?? null;
+  return task;
 }
 function normalizeOutbox(raw) {
   if (!Array.isArray(raw)) return [];
@@ -163,6 +161,28 @@ function normalizeState(raw) {
     outbox: normalizeOutbox(s.outbox)
   };
 }
+function normalizeSettings(raw) {
+  const s = raw;
+  const poll = typeof s.pollInterval === "number" && Number.isFinite(s.pollInterval) ? s.pollInterval : 0;
+  const bool = (value, fallback) => typeof value === "boolean" ? value : fallback;
+  const text = (value, fallback) => typeof value === "string" ? value : fallback;
+  return {
+    // Keys this version does not know (a setting added by a later one) ride
+    // along untouched: downgrading must not throw them away.
+    ...raw,
+    serverUrl: text(s.serverUrl, DEFAULT_SETTINGS.serverUrl),
+    apiToken: text(s.apiToken, DEFAULT_SETTINGS.apiToken),
+    // Any positive number goes through; the engine floors it at one second.
+    pollInterval: poll > 0 ? poll : DEFAULT_SETTINGS.pollInterval,
+    allowEdit: bool(s.allowEdit, DEFAULT_SETTINGS.allowEdit),
+    inlineEdit: bool(s.inlineEdit, DEFAULT_SETTINGS.inlineEdit),
+    allowCreate: bool(s.allowCreate, DEFAULT_SETTINGS.allowCreate),
+    showMeta: bool(s.showMeta, DEFAULT_SETTINGS.showMeta),
+    ribbonIcon: bool(s.ribbonIcon, DEFAULT_SETTINGS.ribbonIcon),
+    connectedUser: typeof s.connectedUser === "string" ? s.connectedUser : null,
+    connectedVersion: typeof s.connectedVersion === "string" ? s.connectedVersion : null
+  };
+}
 function splitPluginData(saved, stored) {
   const data = { ...saved ?? {} };
   const legacy = {};
@@ -173,7 +193,7 @@ function splitPluginData(saved, stored) {
     }
   }
   return {
-    settings: { ...DEFAULT_SETTINGS, ...data },
+    settings: normalizeSettings(data),
     state: normalizeState(stored ?? legacy),
     needsStateWrite: stored === null
   };
@@ -181,10 +201,10 @@ function splitPluginData(saved, stored) {
 function dataJsonPayload(settings, state, statePersisted) {
   return statePersisted ? { ...settings } : { ...settings, ...state };
 }
-function mergeCacheSnapshot(previous, snapshot) {
+function mergeCacheSnapshot(previous, snapshot, authoritative = false) {
   const hasData = snapshot.tasks.length > 0 || snapshot.projects.length > 0;
   const hadData = (previous?.tasks.length ?? 0) > 0 || (previous?.projects.length ?? 0) > 0;
-  if (!hasData && hadData) return previous ?? null;
+  if (!hasData && hadData && !authoritative) return previous ?? null;
   return snapshot;
 }
 
@@ -652,10 +672,17 @@ var SyncEngine = class {
     let applied = this.applyOps(resp.ops);
     this.cursor = resp.cursor;
     while (resp.hasMore) {
+      const cursorBefore = this.cursor;
       resp = await this.requestOps();
       this.noteRejected(resp);
       applied += this.applyOps(resp.ops);
       this.cursor = resp.cursor;
+      if (this.cursor === cursorBefore) {
+        console.warn(
+          `[opentodo-shortcodes] sync: hasMore with cursor ${this.cursor} unchanged, stopping`
+        );
+        break;
+      }
     }
     this.persistSyncState();
     return { applied, generationChanged };
@@ -1165,7 +1192,7 @@ var SyncEngine = class {
       const msg = errorMessage(e);
       if (e instanceof ApiError && e.status === 404) {
         this.tasks.delete(id);
-        this.dropQueuedUpdates(id);
+        if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
         return "sent";
       }
       if (!isRetryableError(e, msg)) throw e;
@@ -1322,6 +1349,17 @@ function addDays(dateStr, n) {
   d.setDate(d.getDate() + n);
   return localDateStr(d);
 }
+function isValidDateStr(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = /* @__PURE__ */ new Date(0);
+  d.setUTCFullYear(year, month - 1, day);
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
 function dueEquals(a, b) {
   if (!a || !b) return !a && !b;
   return a.date === b.date && (a.time ?? null) === (b.time ?? null);
@@ -1395,7 +1433,7 @@ var PHRASE_RESOLVERS = [
 ];
 function matchDatePhrase(text) {
   const trimmed = text.replace(/^\s+/, "");
-  const leading = trimmed.length - text.length;
+  const leading = text.length - trimmed.length;
   for (const { re, resolve } of PHRASE_RESOLVERS) {
     const m = trimmed.match(re);
     if (m) {
@@ -1407,7 +1445,7 @@ function matchDatePhrase(text) {
 }
 function matchPeriodWords(text) {
   const trimmed = text.replace(/^\s+/, "");
-  const leading = trimmed.length - text.length;
+  const leading = text.length - trimmed.length;
   let m = trimmed.match(/^(this|last|next)\s+(week|month|quarter)(?![\p{L}\d])/iu);
   if (m) {
     return {
@@ -1562,6 +1600,7 @@ var strings = {
 var templates = {
   "show-more": (n) => `Voir plus (${n})`,
   "builder.match-count": (n) => `${n} t\xE2che${n !== 1 ? "s" : ""} correspond${n !== 1 ? "ent" : ""}`,
+  "task-checkbox": (done) => done ? "Rouvrir la t\xE2che" : "Marquer la t\xE2che comme termin\xE9e",
   "parse-error": {
     "expected-name": "Nom attendu",
     "unterminated-quote": "Guillemet non ferm\xE9",
@@ -1569,7 +1608,8 @@ var templates = {
     "expected-closing-paren": "Parenth\xE8se fermante attendue",
     "invalid-energy": (val) => `Niveau d'\xE9nergie invalide : ${val} (deep, medium ou low)`,
     "unknown-term": (pos) => `Terme inconnu \xE0 la position ${pos}`,
-    "expected-date": (pos) => `Valeur de date attendue \xE0 la position ${pos}`
+    "expected-date": (pos) => `Valeur de date attendue \xE0 la position ${pos}`,
+    "invalid-comparison": (field) => `Comparaison invalide sur ${field} : seul = est accept\xE9`
   },
   "task-count": (open, done) => {
     let s = `${open} t\xE2che${open !== 1 ? "s" : ""}`;
@@ -1740,6 +1780,7 @@ var strings2 = {
 var templates2 = {
   "show-more": (n) => `Show more (${n})`,
   "builder.match-count": (n) => `${n} matching task${n !== 1 ? "s" : ""}`,
+  "task-checkbox": (done) => done ? "Reopen task" : "Mark task as done",
   "parse-error": {
     "expected-name": "Expected a name",
     "unterminated-quote": "Unterminated quoted name",
@@ -1747,7 +1788,8 @@ var templates2 = {
     "expected-closing-paren": "Expected closing parenthesis",
     "invalid-energy": (val) => `Invalid energy value: ${val} (deep, medium or low)`,
     "unknown-term": (pos) => `Unknown term at position ${pos}`,
-    "expected-date": (pos) => `Expected a date value at position ${pos}`
+    "expected-date": (pos) => `Expected a date value at position ${pos}`,
+    "invalid-comparison": (field) => `Invalid comparison on ${field}: only = is accepted`
   },
   "task-count": (open, done) => {
     let s = `${open} task${open !== 1 ? "s" : ""}`;
@@ -1917,6 +1959,7 @@ var strings3 = {
 var templates3 = {
   "show-more": (n) => `Mehr anzeigen (${n})`,
   "builder.match-count": (n) => `${n} passende Aufgabe${n !== 1 ? "n" : ""}`,
+  "task-checkbox": (done) => done ? "Aufgabe wieder \xF6ffnen" : "Aufgabe als erledigt markieren",
   "parse-error": {
     "expected-name": "Name erwartet",
     "unterminated-quote": "Nicht geschlossener Name in Anf\xFChrungszeichen",
@@ -1924,7 +1967,8 @@ var templates3 = {
     "expected-closing-paren": "Schlie\xDFende Klammer erwartet",
     "invalid-energy": (val) => `Ung\xFCltiger Energielevel: ${val} (deep, medium oder low)`,
     "unknown-term": (pos) => `Unbekannter Begriff an Position ${pos}`,
-    "expected-date": (pos) => `Datumswert an Position ${pos} erwartet`
+    "expected-date": (pos) => `Datumswert an Position ${pos} erwartet`,
+    "invalid-comparison": (field) => `Ung\xFCltiger Vergleich f\xFCr ${field}: nur = ist erlaubt`
   },
   "task-count": (open, done) => {
     let s = `${open} Aufgabe${open !== 1 ? "n" : ""}`;
@@ -2094,6 +2138,7 @@ var strings4 = {
 var templates4 = {
   "show-more": (n) => `Ver m\xE1s (${n})`,
   "builder.match-count": (n) => `${n} tarea${n !== 1 ? "s" : ""} coincide${n !== 1 ? "n" : ""}`,
+  "task-checkbox": (done) => done ? "Reabrir la tarea" : "Marcar la tarea como hecha",
   "parse-error": {
     "expected-name": "Se esperaba un nombre",
     "unterminated-quote": "Nombre entre comillas sin cerrar",
@@ -2101,7 +2146,8 @@ var templates4 = {
     "expected-closing-paren": "Se esperaba un par\xE9ntesis de cierre",
     "invalid-energy": (val) => `Nivel de energ\xEDa inv\xE1lido: ${val} (deep, medium o low)`,
     "unknown-term": (pos) => `T\xE9rmino desconocido en la posici\xF3n ${pos}`,
-    "expected-date": (pos) => `Se esperaba una fecha en la posici\xF3n ${pos}`
+    "expected-date": (pos) => `Se esperaba una fecha en la posici\xF3n ${pos}`,
+    "invalid-comparison": (field) => `Comparaci\xF3n no v\xE1lida en ${field}: solo se acepta =`
   },
   "task-count": (open, done) => {
     let s = `${open} tarea${open !== 1 ? "s" : ""}`;
@@ -2271,6 +2317,7 @@ var strings5 = {
 var templates5 = {
   "show-more": (n) => `Mostra di pi\xF9 (${n})`,
   "builder.match-count": (n) => `${n} attivit\xE0 corrispond${n !== 1 ? "ono" : "e"}`,
+  "task-checkbox": (done) => done ? "Riapri l'attivit\xE0" : "Segna l'attivit\xE0 come fatta",
   "parse-error": {
     "expected-name": "Nome previsto",
     "unterminated-quote": "Virgolette non chiuse",
@@ -2278,7 +2325,8 @@ var templates5 = {
     "expected-closing-paren": "Parentesi di chiusura prevista",
     "invalid-energy": (val) => `Livello di energia non valido: ${val} (deep, medium o low)`,
     "unknown-term": (pos) => `Termine sconosciuto alla posizione ${pos}`,
-    "expected-date": (pos) => `Valore di data previsto alla posizione ${pos}`
+    "expected-date": (pos) => `Valore di data previsto alla posizione ${pos}`,
+    "invalid-comparison": (field) => `Confronto non valido su ${field}: \xE8 accettato solo =`
   },
   "task-count": (open, done) => {
     let s = `${open} attivit\xE0`;
@@ -2448,6 +2496,7 @@ var strings6 = {
 var templates6 = {
   "show-more": (n) => `Meer tonen (${n})`,
   "builder.match-count": (n) => `${n} overeenkomende ta${n !== 1 ? "ken" : "k"}`,
+  "task-checkbox": (done) => done ? "Taak heropenen" : "Taak als afgerond markeren",
   "parse-error": {
     "expected-name": "Naam verwacht",
     "unterminated-quote": "Aangehaalden naam niet afgesloten",
@@ -2455,7 +2504,8 @@ var templates6 = {
     "expected-closing-paren": "Sluitend haakje verwacht",
     "invalid-energy": (val) => `Ongeldig energieniveau: ${val} (deep, medium of low)`,
     "unknown-term": (pos) => `Onbekende term op positie ${pos}`,
-    "expected-date": (pos) => `Datumwaarde verwacht op positie ${pos}`
+    "expected-date": (pos) => `Datumwaarde verwacht op positie ${pos}`,
+    "invalid-comparison": (field) => `Ongeldige vergelijking op ${field}: alleen = is toegestaan`
   },
   "task-count": (open, done) => {
     let s = `${open} ta${open !== 1 ? "ken" : "ak"}`;
@@ -2625,6 +2675,7 @@ var strings7 = {
 var templates7 = {
   "show-more": (n) => `Poka\u017C wi\u0119cej (${n})`,
   "builder.match-count": (n) => `${n} pasuj\u0105${n !== 1 ? "cych zada\u0144" : "ce zadanie"}`,
+  "task-checkbox": (done) => done ? "Otw\xF3rz ponownie zadanie" : "Oznacz zadanie jako wykonane",
   "parse-error": {
     "expected-name": "Oczekiwano nazwy",
     "unterminated-quote": "Niedomkni\u0119ty cudzys\u0142\xF3w",
@@ -2632,7 +2683,8 @@ var templates7 = {
     "expected-closing-paren": "Oczekiwano zamykaj\u0105cego nawiasu",
     "invalid-energy": (val) => `Nieprawid\u0142owy poziom energii: ${val} (deep, medium lub low)`,
     "unknown-term": (pos) => `Nieznany termin na pozycji ${pos}`,
-    "expected-date": (pos) => `Oczekiwano warto\u015Bci daty na pozycji ${pos}`
+    "expected-date": (pos) => `Oczekiwano warto\u015Bci daty na pozycji ${pos}`,
+    "invalid-comparison": (field) => `Nieprawid\u0142owe por\xF3wnanie pola ${field}: dozwolone jest tylko =`
   },
   "task-count": (open, done) => {
     let s = `${open} zadani${open === 1 ? "e" : "a"}`;
@@ -2802,6 +2854,7 @@ var strings8 = {
 var templates8 = {
   "show-more": (n) => `Ver mais (${n})`,
   "builder.match-count": (n) => `${n} tarefa${n !== 1 ? "s" : ""} correspondente${n !== 1 ? "s" : ""}`,
+  "task-checkbox": (done) => done ? "Reabrir a tarefa" : "Marcar a tarefa como conclu\xEDda",
   "parse-error": {
     "expected-name": "Nome esperado",
     "unterminated-quote": "Aspas n\xE3o fechadas",
@@ -2809,7 +2862,8 @@ var templates8 = {
     "expected-closing-paren": "Par\xEAntese de fecho esperado",
     "invalid-energy": (val) => `N\xEDvel de energia inv\xE1lido: ${val} (deep, medium ou low)`,
     "unknown-term": (pos) => `Termo desconhecido na posi\xE7\xE3o ${pos}`,
-    "expected-date": (pos) => `Valor de data esperado na posi\xE7\xE3o ${pos}`
+    "expected-date": (pos) => `Valor de data esperado na posi\xE7\xE3o ${pos}`,
+    "invalid-comparison": (field) => `Compara\xE7\xE3o inv\xE1lida em ${field}: apenas = \xE9 aceite`
   },
   "task-count": (open, done) => {
     let s = `${open} tarefa${open !== 1 ? "s" : ""}`;
@@ -2979,6 +3033,7 @@ var strings9 = {
 var templates9 = {
   "show-more": (n) => `Daha fazla g\xF6ster (${n})`,
   "builder.match-count": (n) => `${n} e\u015Fle\u015Fen g\xF6rev`,
+  "task-checkbox": (done) => done ? "G\xF6revi yeniden a\xE7" : "G\xF6revi tamamland\u0131 olarak i\u015Faretle",
   "parse-error": {
     "expected-name": "\u0130sim bekleniyor",
     "unterminated-quote": "Kapat\u0131lmam\u0131\u015F t\u0131rnak i\u015Fareti",
@@ -2986,7 +3041,8 @@ var templates9 = {
     "expected-closing-paren": "Kapanan parantez bekleniyor",
     "invalid-energy": (val) => `Ge\xE7ersiz enerji d\xFCzeyi: ${val} (deep, medium veya low)`,
     "unknown-term": (pos) => `${pos} konumunda bilinmeyen terim`,
-    "expected-date": (pos) => `${pos} konumunda tarih de\u011Feri bekleniyor`
+    "expected-date": (pos) => `${pos} konumunda tarih de\u011Feri bekleniyor`,
+    "invalid-comparison": (field) => `${field} i\xE7in ge\xE7ersiz kar\u015F\u0131la\u015Ft\u0131rma: yaln\u0131zca = kabul edilir`
   },
   "task-count": (open, done) => {
     let s = `${open} g\xF6rev`;
@@ -3156,6 +3212,7 @@ var strings10 = {
 var templates10 = {
   "show-more": (n) => `\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451 (${n})`,
   "builder.match-count": (n) => `${n} \u043F\u043E\u0434\u0445\u043E\u0434${n !== 1 ? "\u0430\u044E\u0449\u0438\u0445 \u0437\u0430\u0434\u0430\u0447" : "\u0430\u044F \u0437\u0430\u0434\u0430\u0447\u0430"}`,
+  "task-checkbox": (done) => done ? "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443 \u0441\u043D\u043E\u0432\u0430" : "\u041E\u0442\u043C\u0435\u0442\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043D\u043E\u0439",
   "parse-error": {
     "expected-name": "\u041E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u043C\u044F",
     "unterminated-quote": "\u041D\u0435\u0437\u0430\u043A\u0440\u044B\u0442\u044B\u0435 \u043A\u0430\u0432\u044B\u0447\u043A\u0438",
@@ -3163,7 +3220,8 @@ var templates10 = {
     "expected-closing-paren": "\u041E\u0436\u0438\u0434\u0430\u043B\u0430\u0441\u044C \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u044E\u0449\u0430\u044F \u0441\u043A\u043E\u0431\u043A\u0430",
     "invalid-energy": (val) => `\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u0443\u0440\u043E\u0432\u0435\u043D\u044C \u044D\u043D\u0435\u0440\u0433\u0438\u0438: ${val} (deep, medium \u0438\u043B\u0438 low)`,
     "unknown-term": (pos) => `\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0442\u0435\u0440\u043C\u0438\u043D \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`,
-    "expected-date": (pos) => `\u041E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435 \u0434\u0430\u0442\u044B \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`
+    "expected-date": (pos) => `\u041E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435 \u0434\u0430\u0442\u044B \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`,
+    "invalid-comparison": (field) => `\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0441\u0440\u0430\u0432\u043D\u0435\u043D\u0438\u0435 \u043F\u043E\u043B\u044F ${field}: \u0434\u043E\u043F\u0443\u0441\u043A\u0430\u0435\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E =`
   },
   "task-count": (open, done) => {
     let s;
@@ -3342,6 +3400,7 @@ var strings11 = {
 var templates11 = {
   "show-more": (n) => `Arat\u0103 mai multe (${n})`,
   "builder.match-count": (n) => `${n} sarcini corespunz\u0103toare`,
+  "task-checkbox": (done) => done ? "Redeschide sarcina" : "Marcheaz\u0103 sarcina ca finalizat\u0103",
   "parse-error": {
     "expected-name": "Nume a\u0219teptat",
     "unterminated-quote": "Ghilimele \xEEnchise gre\u0219it",
@@ -3349,7 +3408,8 @@ var templates11 = {
     "expected-closing-paren": "Parantez\u0103 de \xEEnchidere a\u0219teptat\u0103",
     "invalid-energy": (val) => `Nivel de energie invalid: ${val} (deep, medium sau low)`,
     "unknown-term": (pos) => `Termen necunoscut la pozi\u021Bia ${pos}`,
-    "expected-date": (pos) => `Valoare de dat\u0103 a\u0219teptat\u0103 la pozi\u021Bia ${pos}`
+    "expected-date": (pos) => `Valoare de dat\u0103 a\u0219teptat\u0103 la pozi\u021Bia ${pos}`,
+    "invalid-comparison": (field) => `Compara\u021Bie invalid\u0103 pe ${field}: se accept\u0103 doar =`
   },
   "task-count": (open, done) => {
     let s;
@@ -3525,6 +3585,7 @@ var strings12 = {
 var templates12 = {
   "show-more": (n) => `\u3055\u3089\u306B\u8868\u793A\uFF08${n}\uFF09`,
   "builder.match-count": (n) => `\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF ${n} \u4EF6`,
+  "task-checkbox": (done) => done ? "\u30BF\u30B9\u30AF\u3092\u518D\u958B" : "\u30BF\u30B9\u30AF\u3092\u5B8C\u4E86\u306B\u3059\u308B",
   "parse-error": {
     "expected-name": "\u540D\u524D\u304C\u5FC5\u8981\u3067\u3059",
     "unterminated-quote": "\u5F15\u7528\u7B26\u304C\u9589\u3058\u3089\u308C\u3066\u3044\u307E\u305B\u3093",
@@ -3532,7 +3593,8 @@ var templates12 = {
     "expected-closing-paren": "\u9589\u3058\u62EC\u5F27\u304C\u5FC5\u8981\u3067\u3059",
     "invalid-energy": (val) => `\u7121\u52B9\u306A\u30A8\u30CD\u30EB\u30AE\u30FC\u30EC\u30D9\u30EB: ${val}\uFF08deep\u3001medium\u3001low\uFF09`,
     "unknown-term": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u4E0D\u660E\u306A\u7528\u8A9E`,
-    "expected-date": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u65E5\u4ED8\u304C\u5FC5\u8981\u3067\u3059`
+    "expected-date": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u65E5\u4ED8\u304C\u5FC5\u8981\u3067\u3059`,
+    "invalid-comparison": (field) => `${field} \u306E\u6BD4\u8F03\u306F\u7121\u52B9\u3067\u3059: = \u306E\u307F\u4F7F\u7528\u3067\u304D\u307E\u3059`
   },
   "task-count": (open, done) => {
     let s = `${open}\u4EF6\u306E\u30BF\u30B9\u30AF`;
@@ -3702,6 +3764,7 @@ var strings13 = {
 var templates13 = {
   "show-more": (n) => `\u986F\u793A\u66F4\u591A\uFF08${n}\uFF09`,
   "builder.match-count": (n) => `${n} \u500B\u7B26\u5408\u7684\u4EFB\u52D9`,
+  "task-checkbox": (done) => done ? "\u91CD\u65B0\u958B\u555F\u4EFB\u52D9" : "\u5C07\u4EFB\u52D9\u6A19\u8A18\u70BA\u5B8C\u6210",
   "parse-error": {
     "expected-name": "\u9810\u671F\u540D\u7A31",
     "unterminated-quote": "\u5F15\u865F\u672A\u9589\u5408",
@@ -3709,7 +3772,8 @@ var templates13 = {
     "expected-closing-paren": "\u9810\u671F\u53F3\u62EC\u865F",
     "invalid-energy": (val) => `\u7121\u6548\u7684\u7CBE\u529B\u7B49\u7D1A\uFF1A${val}\uFF08deep\u3001medium\u3001low\uFF09`,
     "unknown-term": (pos) => `\u4F4D\u7F6E ${pos} \u6709\u672A\u77E5\u8A5E\u5F59`,
-    "expected-date": (pos) => `\u4F4D\u7F6E ${pos} \u9810\u671F\u65E5\u671F\u503C`
+    "expected-date": (pos) => `\u4F4D\u7F6E ${pos} \u9810\u671F\u65E5\u671F\u503C`,
+    "invalid-comparison": (field) => `${field} \u7684\u6BD4\u8F03\u7121\u6548\uFF1A\u53EA\u63A5\u53D7 =`
   },
   "task-count": (open, done) => {
     let s = `${open} \u500B\u4EFB\u52D9`;
@@ -4109,9 +4173,12 @@ function parseAtom(s) {
     const savedPos = s.pos;
     if (s.matchWord("priority")) {
       s.skipWhitespace();
-      if (tryReadOp(s) === "=") {
+      const op = tryReadOp(s);
+      if (op === "=") {
         const value = readPriorityValue(s);
         if (value !== null) return { type: "priority", value };
+      } else if (op) {
+        throw new ParseError(tp("invalid-comparison")("priority"), savedPos + 1);
       }
       s.pos = savedPos;
     }
@@ -4142,14 +4209,15 @@ function parseAtom(s) {
     return { type: "section", name };
   }
   if (s.match("assignee:") || s.match("assign\xE9:")) {
-    const value = s.readName().toLowerCase();
-    if (value === "none" || value === "aucun" || value === "personne") {
-      return { type: "assignee", value: "none" };
+    return assigneeNode(s.readName().toLowerCase());
+  }
+  for (const field of ["assignee", "assign\xE9"]) {
+    const savedPos = s.pos;
+    if (s.matchWord(field)) {
+      s.skipWhitespace();
+      if (tryReadOp(s) === "=") return assigneeNode(s.readName().toLowerCase());
+      s.pos = savedPos;
     }
-    if (value === "any" || value === "anyone" || value === "quelqu'un") {
-      return { type: "assignee", value: "any" };
-    }
-    return { type: "assignee", value };
   }
   const estimateStart = s.pos;
   if (s.match("estimate:") || s.match("estimation:")) {
@@ -4188,13 +4256,25 @@ function parseAtom(s) {
   }
   throw new ParseError(tp("unknown-term")(s.pos + 1), s.pos + 1);
 }
+function assigneeNode(value) {
+  if (value === "none" || value === "aucun" || value === "personne") {
+    return { type: "assignee", value: "none" };
+  }
+  if (value === "any" || value === "anyone" || value === "quelqu'un") {
+    return { type: "assignee", value: "any" };
+  }
+  return { type: "assignee", value };
+}
 function tryReadOp(s) {
   s.skipWhitespace();
   if (s.match("<=")) return "<=";
   if (s.match(">=")) return ">=";
   if (s.match("<")) return "<";
   if (s.match(">")) return ">";
-  if (s.match("=")) return "=";
+  if (s.match("=")) {
+    s.match("=");
+    return "=";
+  }
   if (s.matchWord("before")) return "before";
   if (s.matchWord("after")) return "after";
   return null;
@@ -4278,11 +4358,16 @@ function readDateValue(s) {
   }
   const dmy = s.remaining().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
   if (dmy) {
+    const date = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    if (!isValidDateStr(date)) throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
     s.pos += dmy[0].length;
-    return { kind: "absolute", date: `${dmy[3]}-${dmy[2]}-${dmy[1]}` };
+    return { kind: "absolute", date };
   }
   const dateMatch = s.remaining().match(/^(\d{4}-\d{2}-\d{2})/);
   if (dateMatch) {
+    if (!isValidDateStr(dateMatch[1])) {
+      throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
+    }
     s.pos += dateMatch[1].length;
     return { kind: "absolute", date: dateMatch[1] };
   }
@@ -4857,12 +4942,15 @@ function subtaskCounts(tasks) {
   }
   return counts;
 }
+function normalPriority(value) {
+  return value !== void 0 && value >= 1 && value <= 4 ? value : 4;
+}
 function rowState(task, opts) {
   const depth = opts.depth ?? 0;
   const hasChildren = opts.hasChildren === true;
   const pending = task.pending === true;
   const queued = pending || task.queued === true;
-  const priority = task.priority ?? 4;
+  const priority = normalPriority(task.priority);
   const subtasks = opts.subtasks && opts.subtasks.total > 0 ? opts.subtasks : null;
   const classes = [];
   if (depth > 0) classes.push("ot-task--subtask");
@@ -5007,22 +5095,31 @@ function parseQuickAdd(input, engine) {
     }
     const dmyMatch = token.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
     if (dmyMatch) {
-      if (!result.due) result.due = { date: `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` };
+      const date = `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+      if (!isValidDateStr(date)) {
+        parts.push(token);
+        continue;
+      }
+      if (!result.due) result.due = { date };
       else parts.push(token);
       continue;
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(token)) {
+      if (!isValidDateStr(token)) {
+        parts.push(token);
+        continue;
+      }
       if (!result.due) result.due = { date: token };
       else parts.push(token);
       continue;
     }
     const lower = token.toLowerCase();
-    if (lower in SIMPLE_DATE_KEYWORDS) {
+    if (Object.hasOwn(SIMPLE_DATE_KEYWORDS, lower)) {
       if (!result.due) result.due = { date: SIMPLE_DATE_KEYWORDS[lower]() };
       else parts.push(token);
       continue;
     }
-    if (lower in WEEKDAY_WORDS) {
+    if (Object.hasOwn(WEEKDAY_WORDS, lower)) {
       if (!result.due) {
         result.due = { date: nextWeekdayDate(WEEKDAY_WORDS[lower], false) };
       } else {
@@ -5216,6 +5313,7 @@ function attachAutocomplete(input, engine, opts) {
     if (!p || !opts?.onCreate) return;
     const { token, start } = p;
     const prefix = token[0];
+    const asked = input.value;
     dismiss();
     busy.creating = true;
     let ok = false;
@@ -5228,6 +5326,7 @@ function attachAutocomplete(input, engine, opts) {
       input.focus();
       return;
     }
+    if (input.value !== asked) return;
     completeToken(prefix, name, token, start);
   };
   const stop = (e) => {
@@ -5813,7 +5912,10 @@ var SubtaskModal = class extends import_obsidian10.Modal {
       const raw = input.value.trim();
       if (!raw) return this.close();
       const qa = parseQuickAdd(raw, this.engine);
-      if (!qa.title) return this.close();
+      if (!qa.title) {
+        input.focus();
+        return;
+      }
       this.busy = true;
       input.disabled = true;
       okBtn.setAttribute("disabled", "true");
@@ -6218,6 +6320,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     if (canEdit) {
       const checkBtn = checkWrap.createEl("button", { cls: markCls });
       checkBtn.style.setProperty("--ot-prio-color", color);
+      checkBtn.setAttribute("aria-label", tf("task-checkbox")(Boolean(task.completed_at)));
       if (task.completed_at) (0, import_obsidian11.setIcon)(checkBtn, "check");
       checkBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -6344,7 +6447,8 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
   }
   /** Open the task page on the OpenTodo server in a new tab. */
   openTaskInApp(task) {
-    window.open(
+    const win = this.containerEl.ownerDocument.defaultView ?? window;
+    win.open(
       `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
       "_blank",
       "noopener"
@@ -7099,10 +7203,15 @@ var QuickAddModal = class extends import_obsidian13.Modal {
 };
 
 // src/secrets.ts
+function looksLikeToken(value) {
+  return /^otw?_/.test(value) || value.length >= 32 && !/\s/.test(value);
+}
 function resolveApiToken(storage, value) {
   const raw = (value ?? "").trim();
   if (!raw) return "";
-  return storage?.getSecret(raw) ?? raw;
+  const secret = storage?.getSecret(raw);
+  if (secret) return secret;
+  return looksLikeToken(raw) ? raw : "";
 }
 
 // src/main.ts
@@ -7315,7 +7424,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
         if (!this.api.configured) return;
         if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
           this.cacheSaveTimer = null;
-          this.state.cache = mergeCacheSnapshot(this.state.cache, engine.snapshot());
+          this.state.cache = mergeCacheSnapshot(this.state.cache, engine.snapshot(), engine.loaded);
           this.saveStateDebounced();
         }, 2e3);
       }
@@ -7455,11 +7564,19 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
   lastStateJson = null;
   /** data.json: the settings only. */
   async saveSettings() {
+    if (this.settingsSaveTimer) {
+      window.clearTimeout(this.settingsSaveTimer);
+      this.settingsSaveTimer = null;
+    }
     const payload = dataJsonPayload(this.settings, this.state, this.lastStateJson !== null);
     const json = JSON.stringify(payload);
     if (json === this.lastDataJson) return;
-    this.lastDataJson = json;
-    await this.saveData(payload);
+    try {
+      await this.saveData(payload);
+      this.lastDataJson = json;
+    } catch (e) {
+      console.error("OpenTodo Shortcodes: could not write data.json", e);
+    }
   }
   /** state.json: sync cursor, disk cache and offline outbox. */
   async saveState() {
@@ -7472,7 +7589,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
       this.cacheSaveTimer = null;
       const snap = this.sync?.snapshot?.();
       if (snap && this.api.configured) {
-        this.state.cache = mergeCacheSnapshot(this.state.cache, snap);
+        this.state.cache = mergeCacheSnapshot(this.state.cache, snap, this.sync?.loaded === true);
       }
     }
     const path = this.statePath();
