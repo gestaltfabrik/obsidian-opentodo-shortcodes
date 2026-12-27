@@ -49,6 +49,8 @@ export const strings = {
   "settings.send-now": "Envoyer maintenant",
   "offline-create": "Hors ligne - la modification n'a pas pu être enregistrée. Reconnectez-vous et réessayez.",
   "change-queued": "Hors ligne - la modification sera envoyée à la prochaine synchronisation.",
+  "offline-cache": "Hors ligne - tâches en cache, les modifications seront envoyées à la reconnexion.",
+  "load-error-offline": "Hors ligne - impossible de charger les tâches.",
   "cancel": "Annuler",
   "create": "Créer",
   "subtask-of": "Sous-tâche de « {title} »",

@@ -1429,6 +1429,8 @@ var strings = {
   "settings.send-now": "Envoyer maintenant",
   "offline-create": "Hors ligne - la modification n'a pas pu \xEAtre enregistr\xE9e. Reconnectez-vous et r\xE9essayez.",
   "change-queued": "Hors ligne - la modification sera envoy\xE9e \xE0 la prochaine synchronisation.",
+  "offline-cache": "Hors ligne - t\xE2ches en cache, les modifications seront envoy\xE9es \xE0 la reconnexion.",
+  "load-error-offline": "Hors ligne - impossible de charger les t\xE2ches.",
   "cancel": "Annuler",
   "create": "Cr\xE9er",
   "subtask-of": "Sous-t\xE2che de \xAB {title} \xBB",
@@ -1604,6 +1606,8 @@ var strings2 = {
   "settings.send-now": "Send now",
   "offline-create": "Offline - the change could not be saved. Reconnect and try again.",
   "change-queued": "Offline - the change will be sent at the next sync.",
+  "offline-cache": "Offline - showing cached tasks, changes will be sent when the connection is back.",
+  "load-error-offline": "Offline - could not load the tasks.",
   "cancel": "Cancel",
   "create": "Create",
   "subtask-of": 'Subtask of "{title}"',
@@ -1778,6 +1782,8 @@ var strings3 = {
   "settings.send-now": "Jetzt senden",
   "offline-create": "Offline - die \xC4nderung konnte nicht gespeichert werden. Verbindung wiederherstellen und erneut versuchen.",
   "change-queued": "Offline - die \xC4nderung wird bei der n\xE4chsten Synchronisierung gesendet.",
+  "offline-cache": "Offline - zwischengespeicherte Aufgaben, \xC4nderungen werden bei der n\xE4chsten Verbindung gesendet.",
+  "load-error-offline": "Offline - die Aufgaben konnten nicht geladen werden.",
   "cancel": "Abbrechen",
   "create": "Erstellen",
   "subtask-of": 'Teilaufgabe von "{title}"',
@@ -1952,6 +1958,8 @@ var strings4 = {
   "settings.send-now": "Enviar ahora",
   "offline-create": "Sin conexi\xF3n - no se pudo guardar el cambio. Reconecta e int\xE9ntalo de nuevo.",
   "change-queued": "Sin conexi\xF3n - el cambio se enviar\xE1 en la pr\xF3xima sincronizaci\xF3n.",
+  "offline-cache": "Sin conexi\xF3n - tareas en cach\xE9, los cambios se enviar\xE1n al reconectar.",
+  "load-error-offline": "Sin conexi\xF3n - no se pudieron cargar las tareas.",
   "cancel": "Cancelar",
   "create": "Crear",
   "subtask-of": 'Subtarea de "{title}"',
@@ -2126,6 +2134,8 @@ var strings5 = {
   "settings.send-now": "Invia ora",
   "offline-create": "Offline - non \xE8 stato possibile salvare la modifica. Riconnettiti e riprova.",
   "change-queued": "Offline - la modifica verr\xE0 inviata alla prossima sincronizzazione.",
+  "offline-cache": "Offline - attivit\xE0 dalla cache, le modifiche verranno inviate alla riconnessione.",
+  "load-error-offline": "Offline - non \xE8 stato possibile caricare le attivit\xE0.",
   "cancel": "Annulla",
   "create": "Crea",
   "subtask-of": 'Sottocomito di "{title}"',
@@ -2300,6 +2310,8 @@ var strings6 = {
   "settings.send-now": "Nu verzenden",
   "offline-create": "Offline - de wijziging kon niet worden opgeslagen. Maak opnieuw verbinding en probeer het opnieuw.",
   "change-queued": "Offline - de wijziging wordt bij de volgende synchronisatie verzonden.",
+  "offline-cache": "Offline - taken uit de cache, wijzigingen worden verzonden zodra de verbinding terug is.",
+  "load-error-offline": "Offline - de taken konden niet worden geladen.",
   "cancel": "Annuleren",
   "create": "Aanmaken",
   "subtask-of": 'Subtaak van "{title}"',
@@ -2474,6 +2486,8 @@ var strings7 = {
   "settings.send-now": "Wy\u015Blij teraz",
   "offline-create": "Offline - nie uda\u0142o si\u0119 zapisa\u0107 zmiany. Po\u0142\u0105cz si\u0119 ponownie i spr\xF3buj jeszcze raz.",
   "change-queued": "Offline - zmiana zostanie wys\u0142ana przy nast\u0119pnej synchronizacji.",
+  "offline-cache": "Offline - zadania z pami\u0119ci podr\u0119cznej, zmiany zostan\u0105 wys\u0142ane po ponownym po\u0142\u0105czeniu.",
+  "load-error-offline": "Offline - nie uda\u0142o si\u0119 wczyta\u0107 zada\u0144.",
   "cancel": "Anuluj",
   "create": "Utw\xF3rz",
   "subtask-of": 'Podzadanie dla "{title}"',
@@ -2648,6 +2662,8 @@ var strings8 = {
   "settings.send-now": "Enviar agora",
   "offline-create": "Sem conex\xE3o - n\xE3o foi poss\xEDvel guardar a altera\xE7\xE3o. Reconecte e tente novamente.",
   "change-queued": "Sem conex\xE3o - a altera\xE7\xE3o ser\xE1 enviada na pr\xF3xima sincroniza\xE7\xE3o.",
+  "offline-cache": "Sem conex\xE3o - tarefas em cache, as altera\xE7\xF5es ser\xE3o enviadas ao reconectar.",
+  "load-error-offline": "Sem conex\xE3o - n\xE3o foi poss\xEDvel carregar as tarefas.",
   "cancel": "Cancelar",
   "create": "Criar",
   "subtask-of": 'Subtarefa de "{title}"',
@@ -2822,6 +2838,8 @@ var strings9 = {
   "settings.send-now": "\u015Eimdi g\xF6nder",
   "offline-create": "\xC7evrimd\u0131\u015F\u0131 - de\u011Fi\u015Fiklik kaydedilemedi. Yeniden ba\u011Flan\u0131n ve tekrar deneyin.",
   "change-queued": "\xC7evrimd\u0131\u015F\u0131 - de\u011Fi\u015Fiklik bir sonraki e\u015Fitlemede g\xF6nderilecek.",
+  "offline-cache": "\xC7evrimd\u0131\u015F\u0131 - \xF6nbellekteki g\xF6revler, de\u011Fi\u015Fiklikler yeniden ba\u011Flan\u0131nca g\xF6nderilecek.",
+  "load-error-offline": "\xC7evrimd\u0131\u015F\u0131 - g\xF6revler y\xFCklenemedi.",
   "cancel": "\u0130ptal",
   "create": "Olu\u015Ftur",
   "subtask-of": '"{title}" alt g\xF6revi',
@@ -2996,6 +3014,8 @@ var strings10 = {
   "settings.send-now": "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0441\u0435\u0439\u0447\u0430\u0441",
   "offline-create": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 - \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C. \u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
   "change-queued": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 - \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0431\u0443\u0434\u0435\u0442 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E \u043F\u0440\u0438 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0439 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438.",
+  "offline-cache": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 - \u0437\u0430\u0434\u0430\u0447\u0438 \u0438\u0437 \u043A\u044D\u0448\u0430, \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0431\u0443\u0434\u0443\u0442 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u044B \u043F\u043E\u0441\u043B\u0435 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F.",
+  "load-error-offline": "\u041D\u0435\u0442 \u0441\u0435\u0442\u0438 - \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438.",
   "cancel": "\u041E\u0442\u043C\u0435\u043D\u0430",
   "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
   "subtask-of": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0434\u043B\u044F \xAB{title}\xBB",
@@ -3179,6 +3199,8 @@ var strings11 = {
   "settings.send-now": "Trimite acum",
   "offline-create": "F\u0103r\u0103 conexiune - modificarea nu a putut fi salvat\u0103. Reconecta\u021Bi-v\u0103 \u0219i \xEEncerca\u021Bi din nou.",
   "change-queued": "F\u0103r\u0103 conexiune - modificarea va fi trimis\u0103 la urm\u0103toarea sincronizare.",
+  "offline-cache": "F\u0103r\u0103 conexiune - sarcini din cache, modific\u0103rile vor fi trimise la reconectare.",
+  "load-error-offline": "F\u0103r\u0103 conexiune - sarcinile nu au putut fi \xEEnc\u0103rcate.",
   "cancel": "Anulare",
   "create": "Creare",
   "subtask-of": "Subsarcin\u0103 a \u201E{title}\u201D",
@@ -3359,6 +3381,8 @@ var strings12 = {
   "settings.send-now": "\u4ECA\u3059\u3050\u9001\u4FE1",
   "offline-create": "\u30AA\u30D5\u30E9\u30A4\u30F3 - \u5909\u66F4\u3092\u4FDD\u5B58\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u63A5\u7D9A\u3092\u56DE\u5FA9\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "change-queued": "\u30AA\u30D5\u30E9\u30A4\u30F3 - \u5909\u66F4\u306F\u6B21\u306E\u540C\u671F\u3067\u9001\u4FE1\u3055\u308C\u307E\u3059\u3002",
+  "offline-cache": "\u30AA\u30D5\u30E9\u30A4\u30F3 - \u30AD\u30E3\u30C3\u30B7\u30E5\u306E\u30BF\u30B9\u30AF\u3092\u8868\u793A\u4E2D\u3002\u5909\u66F4\u306F\u518D\u63A5\u7D9A\u6642\u306B\u9001\u4FE1\u3055\u308C\u307E\u3059\u3002",
+  "load-error-offline": "\u30AA\u30D5\u30E9\u30A4\u30F3 - \u30BF\u30B9\u30AF\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "cancel": "\u30AD\u30E3\u30F3\u30BB\u30EB",
   "create": "\u4F5C\u6210",
   "subtask-of": "\u300C{title}\u300D\u306E\u30B5\u30D6\u30BF\u30B9\u30AF",
@@ -3533,6 +3557,8 @@ var strings13 = {
   "settings.send-now": "\u7ACB\u5373\u50B3\u9001",
   "offline-create": "\u96E2\u7DDA - \u7121\u6CD5\u5132\u5B58\u8B8A\u66F4\u3002\u8ACB\u91CD\u65B0\u9023\u7DDA\u5F8C\u518D\u8A66\u4E00\u6B21\u3002",
   "change-queued": "\u96E2\u7DDA - \u8B8A\u66F4\u6703\u5728\u4E0B\u6B21\u540C\u6B65\u6642\u50B3\u9001\u3002",
+  "offline-cache": "\u96E2\u7DDA - \u986F\u793A\u5FEB\u53D6\u7684\u4EFB\u52D9\uFF0C\u8B8A\u66F4\u6703\u5728\u91CD\u65B0\u9023\u7DDA\u5F8C\u50B3\u9001\u3002",
+  "load-error-offline": "\u96E2\u7DDA - \u7121\u6CD5\u8F09\u5165\u4EFB\u52D9\u3002",
   "cancel": "\u53D6\u6D88",
   "create": "\u5EFA\u7ACB",
   "subtask-of": "\u300C{title}\u300D\u7684\u5B50\u4EFB\u52D9",
@@ -5718,33 +5744,19 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       return;
     }
     if (!this.filter) return;
-    if (!this.engine.loaded) {
-      const hasHydratedData = this.engine.tasks.size > 0;
-      if (!hasHydratedData || this.engine.loadError) {
-        if (this.engine.loadError) {
-          const errEl = el.createDiv({ cls: "opentodo-error" });
-          errEl.createSpan({ text: tf("load-error")(this.engine.loadError) });
-          const retryBtn = errEl.createEl("button", {
-            cls: "ot-more-btn ot-retry-btn",
-            text: t("retry")
-          });
-          retryBtn.addEventListener("click", () => {
-            retryBtn.setAttribute("disabled", "true");
-            retryBtn.setText(t("loading"));
-            void this.engine.retry();
-          });
-          if (hasHydratedData) {
-            this.renderTaskData(el);
-          }
-          return;
-        }
-        el.createDiv({ cls: "ot-loading", text: t("loading") });
+    if (!this.engine.loaded && this.engine.tasks.size === 0) {
+      if (this.engine.loadError) {
+        const msg = this.engine.loadError;
+        this.renderBanner(el, isNetworkError(msg) ? t("load-error-offline") : tf("load-error")(msg));
         return;
       }
+      el.createDiv({ cls: "ot-loading", text: t("loading") });
+      return;
     }
     const allTasks = Array.from(this.engine.tasks.values());
     this.subtaskCounts = subtaskCounts(allTasks);
     const matched = this.filterTasks(allTasks);
+    if (!this.engine.loaded && this.engine.loadError) this.renderBanner(el, t("offline-cache"));
     const header = el.createDiv({ cls: "ot-header" });
     const openCount = matched.filter((t2) => !t2.completed_at).length;
     const doneCount = matched.filter((t2) => t2.completed_at).length;
@@ -5756,7 +5768,8 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     refreshBtn.setAttribute("aria-label", t("refresh"));
     refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
-      this.engine.refresh().catch(() => {
+      const run = this.engine.loaded ? this.engine.refresh() : this.engine.retry();
+      run.catch(() => {
       }).finally(() => this.render());
     });
     if (!this.noinput && this.display().allowCreate) {
@@ -5770,23 +5783,23 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       this.renderTaskList(el, matched);
     }
   }
-  /** Shared by the loaded path and the hydrated-cache path. */
-  renderTaskData(el) {
-    const allTasks = Array.from(this.engine.tasks.values());
-    this.subtaskCounts = subtaskCounts(allTasks);
-    const matched = this.filterTasks(allTasks);
-    const header = el.createDiv({ cls: "ot-header" });
-    const openCount = matched.filter((t2) => !t2.completed_at).length;
-    const doneCount = matched.filter((t2) => t2.completed_at).length;
-    const countEl = header.createSpan({ cls: "ot-count" });
-    countEl.setText(tf("task-count")(openCount, doneCount));
-    if (matched.length === 0) {
-      el.createDiv({ cls: "ot-empty", text: t("empty") });
-    } else if (this.showSections) {
-      this.renderWithSections(el, matched);
-    } else {
-      this.renderTaskList(el, matched);
-    }
+  /**
+   * Red banner with a retry, drawn above the block: the load error when there
+   * is nothing to show, the offline line when the cached tasks are on screen.
+   */
+  renderBanner(el, text) {
+    const banner = el.createDiv({ cls: "opentodo-error" });
+    banner.createSpan({ text });
+    banner.appendText(" ");
+    const retryBtn = banner.createEl("button", {
+      cls: "ot-retry-link",
+      text: t("retry")
+    });
+    retryBtn.addEventListener("click", () => {
+      retryBtn.setAttribute("disabled", "true");
+      retryBtn.setText(t("loading"));
+      void this.engine.retry();
+    });
   }
   /** Filter + subtask expansion + sort, shared by both render paths. */
   filterTasks(allTasks) {

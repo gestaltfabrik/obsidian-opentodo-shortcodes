@@ -53,18 +53,39 @@ body.theme-dark {
 
 /* ── Errors & states ── */
 
+/* Error banner. The text uses --text-normal on a TINT of --text-error: some
+   themes (AnuPpuccin) set --background-modifier-error and --text-error to the
+   very same colour, which made the message unreadable. */
 .opentodo-error {
-  color: var(--text-error);
+  color: var(--text-normal);
   padding: 6px 10px;
   border-left: 3px solid var(--text-error);
-  background: var(--background-modifier-error);
+  background: color-mix(in srgb, var(--text-error) 15%, transparent);
   border-radius: 4px;
   font-size: var(--font-ui-small);
 }
 
-.ot-retry-btn {
-  margin-left: 10px;
-  vertical-align: middle;
+/* Retry as a link right after the message (not the full-width "show more"
+   button, which centres itself and takes a whole line). */
+.ot-retry-link {
+  display: inline;
+  margin-left: 6px;
+  padding: 0;
+  min-height: 0;
+  height: auto;
+  background: none;
+  border: none;
+  box-shadow: none;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--text-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ot-retry-link:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .ot-loading {

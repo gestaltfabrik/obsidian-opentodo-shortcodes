@@ -51,6 +51,8 @@ export const strings: typeof frStrings = {
   "settings.send-now": "Şimdi gönder",
   "offline-create": "Çevrimdışı - değişiklik kaydedilemedi. Yeniden bağlanın ve tekrar deneyin.",
   "change-queued": "Çevrimdışı - değişiklik bir sonraki eşitlemede gönderilecek.",
+  "offline-cache": "Çevrimdışı - önbellekteki görevler, değişiklikler yeniden bağlanınca gönderilecek.",
+  "load-error-offline": "Çevrimdışı - görevler yüklenemedi.",
   "cancel": "İptal",
   "create": "Oluştur",
   "subtask-of": "\"{title}\" alt görevi",

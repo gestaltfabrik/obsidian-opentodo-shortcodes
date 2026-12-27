@@ -51,6 +51,8 @@ export const strings: typeof frStrings = {
   "settings.send-now": "Invia ora",
   "offline-create": "Offline - non è stato possibile salvare la modifica. Riconnettiti e riprova.",
   "change-queued": "Offline - la modifica verrà inviata alla prossima sincronizzazione.",
+  "offline-cache": "Offline - attività dalla cache, le modifiche verranno inviate alla riconnessione.",
+  "load-error-offline": "Offline - non è stato possibile caricare le attività.",
   "cancel": "Annulla",
   "create": "Crea",
   "subtask-of": "Sottocomito di \"{title}\"",

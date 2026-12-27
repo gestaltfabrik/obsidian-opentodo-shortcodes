@@ -51,6 +51,8 @@ export const strings: typeof frStrings = {
   "settings.send-now": "Wyślij teraz",
   "offline-create": "Offline - nie udało się zapisać zmiany. Połącz się ponownie i spróbuj jeszcze raz.",
   "change-queued": "Offline - zmiana zostanie wysłana przy następnej synchronizacji.",
+  "offline-cache": "Offline - zadania z pamięci podręcznej, zmiany zostaną wysłane po ponownym połączeniu.",
+  "load-error-offline": "Offline - nie udało się wczytać zadań.",
   "cancel": "Anuluj",
   "create": "Utwórz",
   "subtask-of": "Podzadanie dla \"{title}\"",

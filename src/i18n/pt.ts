@@ -51,6 +51,8 @@ export const strings: typeof frStrings = {
   "settings.send-now": "Enviar agora",
   "offline-create": "Sem conexão - não foi possível guardar a alteração. Reconecte e tente novamente.",
   "change-queued": "Sem conexão - a alteração será enviada na próxima sincronização.",
+  "offline-cache": "Sem conexão - tarefas em cache, as alterações serão enviadas ao reconectar.",
+  "load-error-offline": "Sem conexão - não foi possível carregar as tarefas.",
   "cancel": "Cancelar",
   "create": "Criar",
   "subtask-of": "Subtarefa de \"{title}\"",

@@ -51,6 +51,8 @@ export const strings: typeof frStrings = {
   "settings.send-now": "Trimite acum",
   "offline-create": "Fără conexiune - modificarea nu a putut fi salvată. Reconectați-vă și încercați din nou.",
   "change-queued": "Fără conexiune - modificarea va fi trimisă la următoarea sincronizare.",
+  "offline-cache": "Fără conexiune - sarcini din cache, modificările vor fi trimise la reconectare.",
+  "load-error-offline": "Fără conexiune - sarcinile nu au putut fi încărcate.",
   "cancel": "Anulare",
   "create": "Creare",
   "subtask-of": "Subsarcină a „{title}”",

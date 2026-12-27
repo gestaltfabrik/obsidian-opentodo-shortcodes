@@ -15,7 +15,7 @@ import { todayStr, addDays } from "./dates";
 import { TaskEditorModal } from "./taskeditor";
 import { confirmDeleteTask } from "./deletetask";
 import { noticeForFailure } from "./notices";
-import { errorMessage } from "./neterror";
+import { errorMessage, isNetworkError } from "./neterror";
 
 const PRIORITY_CSS_VARS: Record<number, string> = {
   1: "var(--ot-p1)",
@@ -214,40 +214,28 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
     if (!this.filter) return;
 
-    if (!this.engine.loaded) {
-      // Disk-cache hydration: if data was restored from the previous
-      // session, render it immediately instead of "loading…" — the
-      // ongoing initialLoad() will re-render when it completes.
-      const hasHydratedData = this.engine.tasks.size > 0;
-      if (!hasHydratedData || this.engine.loadError) {
-        if (this.engine.loadError) {
-          const errEl = el.createDiv({ cls: "opentodo-error" });
-          errEl.createSpan({ text: tf("load-error")(this.engine.loadError) });
-          const retryBtn = errEl.createEl("button", {
-            cls: "ot-more-btn ot-retry-btn",
-            text: t("retry"),
-          });
-          retryBtn.addEventListener("click", () => {
-            retryBtn.setAttribute("disabled", "true");
-            retryBtn.setText(t("loading"));
-            // retry() notifies listeners on both success and failure, which
-            // re-renders this block — no explicit render() here.
-            void this.engine.retry();
-          });
-          if (hasHydratedData) {
-            // Show cached data below the error banner (offline reading)
-            this.renderTaskData(el);
-          }
-          return;
-        }
-        el.createDiv({ cls: "ot-loading", text: t("loading") });
+    if (!this.engine.loaded && this.engine.tasks.size === 0) {
+      // Nothing on screen yet. With cached tasks the block falls through to
+      // the normal render instead (offline reading and writing, with the
+      // banner above the header); without them, the banner or "loading…" is
+      // all there is to draw.
+      if (this.engine.loadError) {
+        const msg = this.engine.loadError;
+        this.renderBanner(el, isNetworkError(msg) ? t("load-error-offline") : tf("load-error")(msg));
         return;
       }
+      el.createDiv({ cls: "ot-loading", text: t("loading") });
+      return;
     }
 
     const allTasks = Array.from(this.engine.tasks.values());
     this.subtaskCounts = subtaskCounts(allTasks);
     const matched = this.filterTasks(allTasks);
+
+    // The startup load failed but the disk cache holds the tasks: the block
+    // stays usable (reading from the cache, writes queued in the outbox), and
+    // the banner above the header says why the connection is missing.
+    if (!this.engine.loaded && this.engine.loadError) this.renderBanner(el, t("offline-cache"));
 
     // Header: count + refresh
     const header = el.createDiv({ cls: "ot-header" });
@@ -262,8 +250,10 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     refreshBtn.setAttribute("aria-label", t("refresh"));
     refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
-      this.engine
-        .refresh()
+      // Not loaded yet (the startup load failed, offline): only a full reload
+      // clears the error, a sync exchange would not.
+      const run = this.engine.loaded ? this.engine.refresh() : this.engine.retry();
+      run
         .catch(() => { /* rendered state unchanged */ })
         .finally(() => this.render());
     });
@@ -284,29 +274,27 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
   }
 
-  /** Shared by the loaded path and the hydrated-cache path. */
-  private renderTaskData(el: HTMLElement) {
-    const allTasks = Array.from(this.engine.tasks.values());
-    this.subtaskCounts = subtaskCounts(allTasks);
-    const matched = this.filterTasks(allTasks);
-
-    // Header: count only (no refresh — the load path shows it)
-    const header = el.createDiv({ cls: "ot-header" });
-    const openCount = matched.filter((t) => !t.completed_at).length;
-    const doneCount = matched.filter((t) => t.completed_at).length;
-    const countEl = header.createSpan({ cls: "ot-count" });
-    countEl.setText(tf("task-count")(openCount, doneCount));
-
-    // No new-task input while not loaded (writes would race the initial load)
-
-    // Task list
-    if (matched.length === 0) {
-      el.createDiv({ cls: "ot-empty", text: t("empty") });
-    } else if (this.showSections) {
-      this.renderWithSections(el, matched);
-    } else {
-      this.renderTaskList(el, matched);
-    }
+  /**
+   * Red banner with a retry, drawn above the block: the load error when there
+   * is nothing to show, the offline line when the cached tasks are on screen.
+   */
+  private renderBanner(el: HTMLElement, text: string) {
+    const banner = el.createDiv({ cls: "opentodo-error" });
+    banner.createSpan({ text });
+    // A link at the end of the sentence: the inline flow of the banner puts it
+    // right after the text, on the same line when there is room.
+    banner.appendText(" ");
+    const retryBtn = banner.createEl("button", {
+      cls: "ot-retry-link",
+      text: t("retry"),
+    });
+    retryBtn.addEventListener("click", () => {
+      retryBtn.setAttribute("disabled", "true");
+      retryBtn.setText(t("loading"));
+      // retry() notifies listeners on both success and failure, which
+      // re-renders this block, so no explicit render() here.
+      void this.engine.retry();
+    });
   }
 
   /** Filter + subtask expansion + sort, shared by both render paths. */

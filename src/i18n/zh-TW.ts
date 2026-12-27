@@ -51,6 +51,8 @@ export const strings: typeof frStrings = {
   "settings.send-now": "立即傳送",
   "offline-create": "離線 - 無法儲存變更。請重新連線後再試一次。",
   "change-queued": "離線 - 變更會在下次同步時傳送。",
+  "offline-cache": "離線 - 顯示快取的任務，變更會在重新連線後傳送。",
+  "load-error-offline": "離線 - 無法載入任務。",
   "cancel": "取消",
   "create": "建立",
   "subtask-of": "「{title}」的子任務",

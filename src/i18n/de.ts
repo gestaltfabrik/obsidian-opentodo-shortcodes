@@ -51,6 +51,8 @@ export const strings: typeof frStrings = {
   "settings.send-now": "Jetzt senden",
   "offline-create": "Offline - die Änderung konnte nicht gespeichert werden. Verbindung wiederherstellen und erneut versuchen.",
   "change-queued": "Offline - die Änderung wird bei der nächsten Synchronisierung gesendet.",
+  "offline-cache": "Offline - zwischengespeicherte Aufgaben, Änderungen werden bei der nächsten Verbindung gesendet.",
+  "load-error-offline": "Offline - die Aufgaben konnten nicht geladen werden.",
   "cancel": "Abbrechen",
   "create": "Erstellen",
   "subtask-of": "Teilaufgabe von \"{title}\"",
