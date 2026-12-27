@@ -35,13 +35,115 @@ var DEFAULT_SETTINGS = {
   showMeta: true,
   ribbonIcon: true,
   connectedUser: null,
-  connectedVersion: null,
+  connectedVersion: null
+};
+var DEFAULT_STATE = {
   syncCursor: 0,
   syncGeneration: null,
   deviceId: null,
   cache: null,
   outbox: []
 };
+
+// src/outbox.ts
+var PENDING_ID_PREFIX = "pending:";
+function pendingTaskId(op) {
+  return PENDING_ID_PREFIX + op.id;
+}
+function isPendingTaskId(id) {
+  return id.startsWith(PENDING_ID_PREFIX);
+}
+function pendingTaskFromOp(op) {
+  const p = op.payload;
+  return {
+    id: pendingTaskId(op),
+    title: p.title ?? "",
+    description: p.description,
+    project_id: p.project_id ?? null,
+    parent_id: p.parent_id ?? null,
+    section_id: p.section_id ?? null,
+    priority: p.priority ?? 4,
+    due: p.due ?? null,
+    labels: p.labels ?? [],
+    completed_at: null,
+    deleted_at: null,
+    created_at: op.createdAt,
+    pending: true
+  };
+}
+function normalizeOutbox(raw) {
+  if (!Array.isArray(raw)) return [];
+  const ops = [];
+  for (const entry of raw) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const e = entry;
+    if (typeof e.id !== "string" || e.id.length === 0) continue;
+    const kind = e.kind === void 0 ? "create" : e.kind;
+    if (kind !== "create" && kind !== "update" && kind !== "delete") continue;
+    const payload = e.payload;
+    if (typeof payload !== "object" || payload === null) continue;
+    const fields = payload;
+    if (kind === "create" && (typeof fields.title !== "string" || fields.title.length === 0)) {
+      continue;
+    }
+    if (kind !== "create" && (typeof e.taskId !== "string" || e.taskId.length === 0)) continue;
+    const op = {
+      id: e.id,
+      kind,
+      payload: fields,
+      createdAt: typeof e.createdAt === "number" ? e.createdAt : Date.now()
+    };
+    if (kind !== "create") op.taskId = e.taskId;
+    ops.push(op);
+  }
+  return ops;
+}
+
+// src/pluginstate.ts
+var LEGACY_STATE_KEYS = [
+  "syncCursor",
+  "syncGeneration",
+  "deviceId",
+  "cache",
+  "outbox"
+];
+function normalizeState(raw) {
+  const s = raw ?? {};
+  const cache = s.cache;
+  return {
+    syncCursor: typeof s.syncCursor === "number" ? s.syncCursor : DEFAULT_STATE.syncCursor,
+    syncGeneration: typeof s.syncGeneration === "string" ? s.syncGeneration : null,
+    deviceId: typeof s.deviceId === "string" ? s.deviceId : null,
+    // The engine reads tasks/projects/labels/sections with a `?? []` guard:
+    // any object passes, a corrupt scalar does not.
+    cache: cache && typeof cache === "object" ? cache : null,
+    outbox: normalizeOutbox(s.outbox)
+  };
+}
+function splitPluginData(saved, stored) {
+  const data = { ...saved ?? {} };
+  const legacy = {};
+  for (const key of LEGACY_STATE_KEYS) {
+    if (key in data) {
+      legacy[key] = data[key];
+      delete data[key];
+    }
+  }
+  return {
+    settings: { ...DEFAULT_SETTINGS, ...data },
+    state: normalizeState(stored ?? legacy),
+    needsStateWrite: stored === null
+  };
+}
+function dataJsonPayload(settings, state, statePersisted) {
+  return statePersisted ? { ...settings } : { ...settings, ...state };
+}
+function mergeCacheSnapshot(previous, snapshot) {
+  const hasData = snapshot.tasks.length > 0 || snapshot.projects.length > 0;
+  const hadData = (previous?.tasks.length ?? 0) > 0 || (previous?.projects.length ?? 0) > 0;
+  if (!hasData && hadData) return previous ?? null;
+  return snapshot;
+}
 
 // src/api.ts
 var import_obsidian = require("obsidian");
@@ -194,61 +296,10 @@ var OpenTodoAPI = class {
   }
 };
 
-// src/outbox.ts
-var PENDING_ID_PREFIX = "pending:";
-function pendingTaskId(op) {
-  return PENDING_ID_PREFIX + op.id;
-}
-function isPendingTaskId(id) {
-  return id.startsWith(PENDING_ID_PREFIX);
-}
-function pendingTaskFromOp(op) {
-  const p = op.payload;
-  return {
-    id: pendingTaskId(op),
-    title: p.title ?? "",
-    description: p.description,
-    project_id: p.project_id ?? null,
-    parent_id: p.parent_id ?? null,
-    section_id: p.section_id ?? null,
-    priority: p.priority ?? 4,
-    due: p.due ?? null,
-    labels: p.labels ?? [],
-    completed_at: null,
-    deleted_at: null,
-    created_at: op.createdAt,
-    pending: true
-  };
-}
-function normalizeOutbox(raw) {
-  if (!Array.isArray(raw)) return [];
-  const ops = [];
-  for (const entry of raw) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const e = entry;
-    if (typeof e.id !== "string" || e.id.length === 0) continue;
-    const kind = e.kind === void 0 ? "create" : e.kind;
-    if (kind !== "create" && kind !== "update" && kind !== "delete") continue;
-    const payload = e.payload;
-    if (typeof payload !== "object" || payload === null) continue;
-    const fields = payload;
-    if (kind === "create" && (typeof fields.title !== "string" || fields.title.length === 0)) {
-      continue;
-    }
-    if (kind !== "create" && (typeof e.taskId !== "string" || e.taskId.length === 0)) continue;
-    const op = {
-      id: e.id,
-      kind,
-      payload: fields,
-      createdAt: typeof e.createdAt === "number" ? e.createdAt : Date.now()
-    };
-    if (kind !== "create") op.taskId = e.taskId;
-    ops.push(op);
-  }
-  return ops;
-}
-
 // src/neterror.ts
+function errorMessage(e) {
+  return e instanceof Error ? e.message : String(e);
+}
 var NETWORK_ERROR = new RegExp(
   [
     "ERR_INTERNET_DISCONNECTED",
@@ -431,7 +482,7 @@ var SyncEngine = class {
         this.loadError = null;
         this.loadErrorFromStartup = false;
       } catch (e) {
-        this.loadError = e instanceof Error ? e.message : String(e);
+        this.loadError = errorMessage(e);
         this.loadErrorFromStartup = true;
         this.notifyListeners();
         return;
@@ -471,15 +522,16 @@ var SyncEngine = class {
     this.notifyCacheChange();
     try {
       await this.pullOps();
+      this.clearExchangeFailure();
     } catch (e) {
-      console.warn("[opentodo-shortcodes] initial sync exchange failed:", e);
+      this.warnExchangeFailure("initial sync exchange failed", e);
     }
     this.loaded = true;
     this.notifyListeners();
     try {
       await this.flushOutbox();
     } catch (e) {
-      console.warn("[opentodo-shortcodes] outbox flush after load failed:", e);
+      this.warnExchangeFailure("outbox flush after load failed", e);
     }
   }
   /**
@@ -592,11 +644,37 @@ var SyncEngine = class {
     }
     entity[op.field] = op.value;
   }
+  /** Last failure reported by the exchange loop (see warnExchangeFailure). */
+  lastExchangeError = null;
+  /**
+   * Report a failed sync exchange. Logged once per distinct error: offline,
+   * the poll fails the same way every 30 s, and printing the Error drags the
+   * whole async chain of the poll into the console (dozens of frames per
+   * failure). The message alone says enough for a network failure; anything
+   * else keeps its stack.
+   */
+  warnExchangeFailure(prefix, e) {
+    const msg = errorMessage(e);
+    if (msg === this.lastExchangeError) return;
+    this.lastExchangeError = msg;
+    if (isNetworkError(msg)) console.warn(`[opentodo-shortcodes] ${prefix}: ${msg}`);
+    else console.warn(`[opentodo-shortcodes] ${prefix}:`, e);
+  }
+  /**
+   * The exchange went through again: forget the failure logged above, so a
+   * later one is reported. Silent on purpose - the blocks and the queue row
+   * already tell the user the connection is back, and the Obsidian lint rules
+   * leave only warn/error for the console.
+   */
+  clearExchangeFailure() {
+    this.lastExchangeError = null;
+  }
   async doSyncExchange() {
     if (this.syncInFlight) return this.syncInFlight;
     this.syncInFlight = (async () => {
       try {
         const { applied, generationChanged } = await this.pullOps();
+        this.clearExchangeFailure();
         if (generationChanged) {
           await this.initialLoad();
           return;
@@ -607,7 +685,7 @@ var SyncEngine = class {
         }
         await this.flushOutbox();
       } catch (e) {
-        console.warn("[opentodo-shortcodes] sync exchange failed:", e);
+        this.warnExchangeFailure("sync exchange failed", e);
       } finally {
         this.syncInFlight = null;
       }
@@ -631,7 +709,7 @@ var SyncEngine = class {
       this.loadError = null;
       this.loadErrorFromStartup = false;
     } catch (e) {
-      this.loadError = e instanceof Error ? e.message : String(e);
+      this.loadError = errorMessage(e);
       this.notifyListeners();
       return;
     }
@@ -674,7 +752,7 @@ var SyncEngine = class {
       this.notifyListeners();
       return created;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       if (!isRetryableError(e, msg)) throw e;
       return this.queueCreate(payload, key);
     }
@@ -770,7 +848,7 @@ var SyncEngine = class {
           await this.replayOp(op);
           sent++;
         } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e);
+          const msg = errorMessage(e);
           if (isNetworkError(msg) || isTransientServerError(e)) break;
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
           this.removeOutboxItem(op);
@@ -951,7 +1029,7 @@ var SyncEngine = class {
       this.notifyListeners();
       return "sent";
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       if (!isRetryableError(e, msg)) throw e;
       return this.queueUpdate(id, patch);
     }
@@ -1028,7 +1106,7 @@ var SyncEngine = class {
       if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
       return "sent";
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       if (e instanceof ApiError && e.status === 404) {
         this.tasks.delete(id);
         this.dropQueuedUpdates(id);
@@ -5016,6 +5094,11 @@ function noticeForError(msg, fallback) {
     new import_obsidian3.Notice(fallback);
   }
 }
+function noticeForFailure(e, key) {
+  const msg = errorMessage(e);
+  noticeForError(msg, tf(key)(msg));
+  return msg;
+}
 
 // src/tokencreate.ts
 var RETRY_WINDOW_MS = 12e4;
@@ -5052,8 +5135,7 @@ async function createTokenEntity(engine, prefix, name) {
     new import_obsidian4.Notice(tf("label-created")(label.name));
     return { id: label.id, name: label.name };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    noticeForError(msg, tf("create-failed")(msg));
+    noticeForFailure(e, "create-failed");
     return null;
   }
 }
@@ -5178,8 +5260,7 @@ var ConfirmModal = class extends import_obsidian6.Modal {
         await this.opts.onConfirm();
         this.close();
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        noticeForError(msg, tf("update-failed")(msg));
+        noticeForFailure(e, "update-failed");
         this.busy = false;
         confirmBtn.removeAttribute("disabled");
         cancelBtn.removeAttribute("disabled");
@@ -5417,8 +5498,7 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
         new import_obsidian8.Notice(outcome === "queued" ? t("change-queued") : t("task-saved"));
         this.close();
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        noticeForError(msg, tf("update-failed")(msg));
+        noticeForFailure(e, "update-failed");
         this.busy = false;
         saveBtn.removeAttribute("disabled");
         deleteBtn.removeAttribute("disabled");
@@ -5534,7 +5614,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       this.visibleCount = this.more ?? 0;
       this.filter = parseFilter(opts.filterSource);
     } catch (e) {
-      this.parseError = e instanceof Error ? e.message : String(e);
+      this.parseError = errorMessage(e);
     }
   }
   filter = null;
@@ -5619,8 +5699,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     try {
       this.renderInner(el);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      el.createDiv({ cls: "opentodo-error", text: tf("render-error")(msg) });
+      el.createDiv({ cls: "opentodo-error", text: tf("render-error")(errorMessage(e)) });
     }
     const live = this.liveNewTaskInput();
     if (hadFocus && live) {
@@ -5811,7 +5890,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       }
     }
   }
-  renderTask(listEl, task, depth = 0, children, isLastChild = false) {
+  renderTask(listEl, task, depth = 0, children) {
     const today = todayStr();
     const state = rowState(task, {
       depth,
@@ -5841,8 +5920,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         checkBtn.setAttribute("disabled", "true");
         const toggle = task.completed_at ? this.engine.pushReopenTask(task.id) : this.engine.pushCompleteTask(task.id);
         toggle.then((outcome) => this.notifyQueued(outcome)).catch((e2) => {
-          const msg = e2 instanceof Error ? e2.message : String(e2);
-          noticeForError(msg, tf("update-failed")(msg));
+          noticeForFailure(e2, "update-failed");
           checkBtn.removeAttribute("disabled");
         });
       });
@@ -6050,8 +6128,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       this.notifyQueued(outcome);
       return outcome;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      noticeForError(msg, tf("update-failed")(msg));
+      noticeForFailure(e, "update-failed");
       return null;
     }
   }
@@ -6162,8 +6239,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         new import_obsidian9.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         close();
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        noticeForError(msg, tf("create-failed")(msg));
+        noticeForFailure(e, "create-failed");
         busy = false;
         okBtn.removeAttribute("disabled");
       }
@@ -6366,20 +6442,31 @@ var BlockBuilderModal = class extends import_obsidian10.Modal {
       ["energy", t("builder.type.energy")],
       ["section", t("builder.type.section")]
     ];
-    createBuilderSelect(
+    const setType = (v) => {
+      cond.type = v;
+      cond.op = "=";
+      cond.value = defaultValueFor(cond.type, this.engine);
+    };
+    const typeSelect = createBuilderSelect(
       row,
       typeNames.map(([id, label]) => ({ value: id, label })),
       cond.type,
       (v) => {
-        cond.type = v;
-        cond.op = "=";
-        cond.value = defaultValueFor(cond.type, this.engine);
+        setType(v);
         this.renderAll();
       }
     );
+    if (typeSelect.fallback !== null) setType(typeSelect.fallback);
+    const valueSelect = (options) => {
+      const sel = createBuilderSelect(row, options, cond.value, (v) => {
+        cond.value = v;
+        this.renderAll();
+      });
+      if (sel.fallback !== null) cond.value = sel.fallback;
+    };
     const isDate = cond.type === "due" || cond.type === "deadline" || cond.type === "created";
     if (isDate) {
-      createBuilderSelect(
+      const opSelect = createBuilderSelect(
         row,
         ["=", "<", "<=", ">=", ">"].map((op) => ({ value: op, label: op })),
         cond.op,
@@ -6388,67 +6475,20 @@ var BlockBuilderModal = class extends import_obsidian10.Modal {
           this.renderAll();
         }
       );
-      createBuilderSelect(
-        row,
-        DATE_VALUE_CHOICES.map((v) => ({ value: v, label: v })),
-        cond.value,
-        (v) => {
-          cond.value = v;
-          this.renderAll();
-        }
-      );
+      if (opSelect.fallback !== null) cond.op = opSelect.fallback;
+      valueSelect(DATE_VALUE_CHOICES.map((v) => ({ value: v, label: v })));
     } else if (cond.type === "project") {
       const projects = [...this.engine.projects.values()].filter((p) => !p.deleted_at && !p.archived).sort((a, b) => a.name.localeCompare(b.name));
-      createBuilderSelect(
-        row,
-        projects.map((p) => ({ value: p.name, label: "#" + p.name })),
-        cond.value,
-        (v) => {
-          cond.value = v;
-          this.renderAll();
-        }
-      );
+      valueSelect(projects.map((p) => ({ value: p.name, label: "#" + p.name })));
     } else if (cond.type === "label") {
       const labels = [...this.engine.labels.values()].filter((l) => !l.deleted_at).sort((a, b) => a.name.localeCompare(b.name));
-      createBuilderSelect(
-        row,
-        labels.map((l) => ({ value: l.name, label: "@" + l.name })),
-        cond.value,
-        (v) => {
-          cond.value = v;
-          this.renderAll();
-        }
-      );
+      valueSelect(labels.map((l) => ({ value: l.name, label: "@" + l.name })));
     } else if (cond.type === "priority") {
-      createBuilderSelect(
-        row,
-        ["p1", "p2", "p3", "p4"].map((v) => ({ value: v, label: v })),
-        cond.value,
-        (v) => {
-          cond.value = v;
-          this.renderAll();
-        }
-      );
+      valueSelect(["p1", "p2", "p3", "p4"].map((v) => ({ value: v, label: v })));
     } else if (cond.type === "keyword") {
-      createBuilderSelect(
-        row,
-        KEYWORD_CHOICES.map((v) => ({ value: v, label: v })),
-        cond.value,
-        (v) => {
-          cond.value = v;
-          this.renderAll();
-        }
-      );
+      valueSelect(KEYWORD_CHOICES.map((v) => ({ value: v, label: v })));
     } else if (cond.type === "energy") {
-      createBuilderSelect(
-        row,
-        ["deep", "medium", "low"].map((v) => ({ value: v, label: v })),
-        cond.value,
-        (v) => {
-          cond.value = v;
-          this.renderAll();
-        }
-      );
+      valueSelect(["deep", "medium", "low"].map((v) => ({ value: v, label: v })));
     } else if (cond.type === "search" || cond.type === "section") {
     } else {
     }
@@ -6506,7 +6546,7 @@ var BlockBuilderModal = class extends import_obsidian10.Modal {
     });
     const sortWrap = row.createDiv({ cls: "opentodo-builder-opt opentodo-builder-opt-select" });
     sortWrap.createSpan({ text: t("builder.opt.sort") });
-    createBuilderSelect(
+    const sortSelect = createBuilderSelect(
       sortWrap,
       [
         { value: "", label: t("builder.opt.sort-default") },
@@ -6521,6 +6561,7 @@ var BlockBuilderModal = class extends import_obsidian10.Modal {
         this.renderAll();
       }
     );
+    if (sortSelect.fallback !== null) this.opts.sort = sortSelect.fallback;
     const desc = sortWrap.createEl("input", { type: "checkbox" });
     desc.checked = this.opts.sortDesc;
     desc.onchange = () => {
@@ -6649,12 +6690,13 @@ function createBuilderSelect(host, options, current, onChange) {
       matched = true;
     }
   }
+  let fallback = null;
   if (!matched && options.length > 0) {
-    sel.value = options[0].value;
-    window.setTimeout(() => onChange(options[0].value), 0);
+    fallback = options[0].value;
+    sel.value = fallback;
   }
   sel.onchange = () => onChange(sel.value);
-  return sel;
+  return { el: sel, fallback };
 }
 
 // src/quickaddmodal.ts
@@ -6772,6 +6814,8 @@ function resolveApiToken(storage, value) {
 var REPO_URL = "https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes";
 var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
   settings = { ...DEFAULT_SETTINGS };
+  /** Sync cursor, disk cache and outbox: state.json, not data.json. */
+  state = { ...DEFAULT_STATE, outbox: [] };
   api;
   sync;
   started = false;
@@ -6880,6 +6924,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
   onunload() {
     this.sync.stop();
     this.started = false;
+    void this.saveState();
     void this.saveSettings();
   }
   async startSync() {
@@ -6888,8 +6933,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
     try {
       await this.sync.start();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian12.Notice(tf("sync-failed")(msg));
+      new import_obsidian12.Notice(tf("sync-failed")(errorMessage(e)));
       this.started = false;
     }
     if (this.sync.loadError) {
@@ -6943,20 +6987,20 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
   }
   /**
    * Builds a SyncEngine wired to the persisted cursor/generation/deviceId
-   * and persisting sync-state changes back to settings (debounced).
+   * and persisting sync-state changes back to state.json (debounced).
    */
   createSyncEngine() {
     const engine = new SyncEngine(this.api, {
       pollInterval: this.settings.pollInterval * 1e3,
-      initialCursor: this.settings.syncCursor,
-      initialGeneration: this.settings.syncGeneration,
-      deviceId: this.settings.deviceId,
-      initialCache: this.settings.cache ?? null,
-      initialOutbox: this.settings.outbox ?? [],
+      initialCursor: this.state.syncCursor,
+      initialGeneration: this.state.syncGeneration,
+      deviceId: this.state.deviceId,
+      initialCache: this.state.cache ?? null,
+      initialOutbox: this.state.outbox ?? [],
       onOutboxChange: (items) => {
         if (!this.api.configured) return;
-        this.settings.outbox = items;
-        this.saveSettingsDebounced();
+        this.state.outbox = items;
+        this.saveStateDebounced();
         if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
       onOutboxError: (op, msg, title) => {
@@ -6966,20 +7010,16 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
         new import_obsidian12.Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
-        this.settings.syncCursor = state.cursor;
-        this.settings.syncGeneration = state.generation;
-        this.settings.deviceId = engine.persistentDeviceId;
-        this.saveSettingsDebounced();
+        this.state.syncCursor = state.cursor;
+        this.state.syncGeneration = state.generation;
+        this.state.deviceId = engine.persistentDeviceId;
+        this.saveStateDebounced();
       },
       onCacheChange: () => {
         if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
           this.cacheSaveTimer = null;
-          const snap = engine.snapshot();
-          const hasData = snap.tasks.length > 0 || snap.projects.length > 0;
-          const hadData = (this.settings.cache?.tasks.length ?? 0) > 0 || (this.settings.cache?.projects.length ?? 0) > 0;
-          if (!hasData && hadData) return;
-          this.settings.cache = snap;
-          this.saveSettingsDebounced();
+          this.state.cache = mergeCacheSnapshot(this.state.cache, engine.snapshot());
+          this.saveStateDebounced();
         }, 2e3);
       }
     });
@@ -7003,15 +7043,16 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
       window.clearTimeout(this.cacheSaveTimer);
       this.cacheSaveTimer = null;
     }
+    if (this.stateSaveTimer) {
+      window.clearTimeout(this.stateSaveTimer);
+      this.stateSaveTimer = null;
+    }
     this.settings.serverUrl = "";
     this.settings.apiToken = "";
     this.settings.connectedUser = null;
     this.settings.connectedVersion = null;
-    this.settings.syncCursor = 0;
-    this.settings.syncGeneration = null;
-    this.settings.deviceId = null;
-    this.settings.cache = null;
-    this.settings.outbox = [];
+    this.state = { ...DEFAULT_STATE, outbox: [] };
+    await this.saveState();
     await this.saveSettings();
   }
   /**
@@ -7044,8 +7085,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
       new import_obsidian12.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
       return task;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      noticeForError(msg, tf("create-failed")(msg));
+      noticeForFailure(e, "create-failed");
       return null;
     }
   }
@@ -7055,18 +7095,35 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
       delete saved.pollIntervalConnected;
       delete saved.pollIntervalDisconnected;
     }
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
-    this.settings.outbox = normalizeOutbox(this.settings.outbox);
+    const { settings, state, needsStateWrite } = splitPluginData(
+      saved,
+      await this.loadStateFile()
+    );
+    this.settings = settings;
+    this.state = state;
+    if (needsStateWrite) {
+      await this.saveState();
+    } else {
+      this.lastStateJson = JSON.stringify(this.state);
+    }
   }
   /**
    * Debounced save for text inputs: onChange fires on every keystroke, and
    * writing data.json to disk per character is wasteful. Coalesces bursts
    * of edits into a single write. The timer is flushed by saveSettings()
-   * (used by all non-debounced paths: connect, disconnect…).
+   * (used by all non-debounced paths: connect, disconnect...).
    */
   settingsSaveTimer = null;
   /** Debounced cache-snapshot timer (see createSyncEngine's onCacheChange). */
   cacheSaveTimer = null;
+  /** Debounced state.json write (cursor, outbox, cache snapshot). */
+  stateSaveTimer = null;
+  /**
+   * True once state.json holds the state. Until then data.json keeps carrying
+   * it too (dataJsonPayload), so an upgrade cannot lose the outbox if the
+   * state file cannot be written.
+   */
+  statePersisted = false;
   saveSettingsDebounced() {
     if (this.settingsSaveTimer) window.clearTimeout(this.settingsSaveTimer);
     this.settingsSaveTimer = window.setTimeout(() => {
@@ -7074,18 +7131,79 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
       void this.saveSettings();
     }, 400);
   }
+  saveStateDebounced() {
+    if (this.stateSaveTimer) window.clearTimeout(this.stateSaveTimer);
+    this.stateSaveTimer = window.setTimeout(() => {
+      this.stateSaveTimer = null;
+      void this.saveState();
+    }, 400);
+  }
+  /**
+   * Last content written to data.json / state.json. A write with the same
+   * content is skipped: every write inside `.obsidian/` makes Obsidian fire a
+   * vault "raw" event, which Obsidian Sync turns into a sync request
+   * (Vault.reconcileInternalFile -> trigger("raw") -> sync onRaw).
+   */
+  lastDataJson = null;
+  lastStateJson = null;
+  /** data.json: the settings only. */
   async saveSettings() {
+    const payload = dataJsonPayload(this.settings, this.state, this.statePersisted);
+    const json = JSON.stringify(payload);
+    if (json === this.lastDataJson) return;
+    this.lastDataJson = json;
+    await this.saveData(payload);
+  }
+  /** state.json: sync cursor, disk cache and offline outbox. */
+  async saveState() {
+    if (this.stateSaveTimer) {
+      window.clearTimeout(this.stateSaveTimer);
+      this.stateSaveTimer = null;
+    }
     if (this.cacheSaveTimer) {
       window.clearTimeout(this.cacheSaveTimer);
       this.cacheSaveTimer = null;
       const snap = this.sync?.snapshot?.();
       if (snap && this.api.configured) {
-        const hasData = snap.tasks.length > 0 || snap.projects.length > 0;
-        const hadData = (this.settings.cache?.tasks.length ?? 0) > 0 || (this.settings.cache?.projects.length ?? 0) > 0;
-        if (hasData || !hadData) this.settings.cache = snap;
+        this.state.cache = mergeCacheSnapshot(this.state.cache, snap);
       }
     }
-    await this.saveData(this.settings);
+    const path = this.statePath();
+    if (!path) return;
+    const json = JSON.stringify(this.state);
+    if (json === this.lastStateJson) return;
+    try {
+      await this.app.vault.adapter.write(path, json);
+      this.lastStateJson = json;
+      this.statePersisted = true;
+    } catch (e) {
+      console.error("OpenTodo Shortcodes: could not write state.json", e);
+    }
+  }
+  /**
+   * state.json lives next to data.json, in the plugin's own folder: Obsidian's
+   * saveData()/loadData() only ever handle data.json.
+   */
+  statePath() {
+    const dir = this.manifest.dir;
+    return dir ? (0, import_obsidian12.normalizePath)(`${dir}/state.json`) : null;
+  }
+  async loadStateFile() {
+    const path = this.statePath();
+    if (!path) return null;
+    const adapter = this.app.vault.adapter;
+    try {
+      if (!await adapter.exists(path)) return null;
+      return JSON.parse(await adapter.read(path));
+    } catch (e) {
+      console.error("OpenTodo Shortcodes: could not read state.json", e);
+      try {
+        await adapter.rename(path, path.replace(/\.json$/, ".corrupt.json"));
+      } catch (renameError) {
+        console.error("OpenTodo Shortcodes: could not set state.json aside", renameError);
+      }
+      return null;
+    }
   }
 };
 var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
@@ -7271,8 +7389,7 @@ var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
       await this.plugin.restartSync();
       this.update();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      new import_obsidian12.Notice(tf("connect-failed")(msg));
+      new import_obsidian12.Notice(tf("connect-failed")(errorMessage(e)));
     }
   }
   /** Credits: plugin info + support links, rendered into the given element. */

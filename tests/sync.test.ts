@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { SyncEngine } from "../src/sync";
 import type { OpenTodoAPI } from "../src/api";
 import type { SyncOp, Task } from "../src/types";
@@ -298,6 +298,90 @@ describe("log generation and cursor", () => {
 
     await engine.refresh();
     expect(states).toEqual([]);
+  });
+});
+
+describe("failure logging", () => {
+  /** An API whose sync() fails while `failing` holds, answers an idle exchange otherwise. */
+  function flakyApi(error: () => unknown) {
+    const state = { failing: true };
+    const api = {
+      async sync() {
+        if (state.failing) throw error();
+        return { applied: 0, duplicates: 0, ops: [], cursor: 0, hasMore: false, serverTime: 1 };
+      },
+      async getTasks() {
+        return [];
+      },
+      async getProjects() {
+        return [];
+      },
+      async getLabels() {
+        return [];
+      },
+      async getSections() {
+        return [];
+      },
+    } as unknown as OpenTodoAPI;
+    return { api, state };
+  }
+
+  function captureConsole() {
+    const warn: unknown[][] = [];
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation((...a: unknown[]) => {
+      warn.push(a);
+    });
+    return {
+      warn,
+      restore: () => warnSpy.mockRestore(),
+    };
+  }
+
+  it("logs an offline poll once, and again only after the connection came back", async () => {
+    const { api, state } = flakyApi(() => new Error("net::ERR_INTERNET_DISCONNECTED"));
+    const log = captureConsole();
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      await engine.refresh();
+      await engine.refresh();
+      await engine.refresh();
+
+      // One line for three failed polls (an offline session polls every 30 s).
+      expect(log.warn).toHaveLength(1);
+      expect(log.warn[0]).toHaveLength(1); // the message alone, no Error stack
+      expect(String(log.warn[0][0])).toContain(
+        "sync exchange failed: net::ERR_INTERNET_DISCONNECTED",
+      );
+
+      // A successful exchange forgets the failure, silently.
+      state.failing = false;
+      await engine.refresh();
+      expect(log.warn).toHaveLength(1);
+
+      // A new failure episode is logged again.
+      state.failing = true;
+      await engine.refresh();
+      await engine.refresh();
+      expect(log.warn).toHaveLength(2);
+    } finally {
+      log.restore();
+    }
+  });
+
+  it("keeps the Error object for a failure that is not a network one", async () => {
+    const boom = new TypeError("boom");
+    const { api } = flakyApi(() => boom);
+    const log = captureConsole();
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      await engine.refresh();
+      await engine.refresh();
+
+      expect(log.warn).toHaveLength(1);
+      expect(log.warn[0][1]).toBe(boom); // the stack is kept for diagnosis
+    } finally {
+      log.restore();
+    }
   });
 });
 

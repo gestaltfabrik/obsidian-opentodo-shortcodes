@@ -135,10 +135,11 @@ export interface OutboxOp {
   createdAt: number;
 }
 
+/** What the user configures: data.json, small and rewritten on every toggle. */
 export interface PluginSettings {
   serverUrl: string;
   apiToken: string;
-  /** Polling interval in seconds — the plugin's sync rate. */
+  /** Polling interval in seconds: the plugin's sync rate. */
   pollInterval: number;
   /** Edit existing tasks from the blocks (inline title, checkbox, menu,
    *  subtask button). Off = read-only blocks; clicking a task opens it in
@@ -157,21 +158,31 @@ export interface PluginSettings {
   ribbonIcon: boolean;
   connectedUser: string | null;
   connectedVersion: string | null;
-  /** Persisted sync cursor — enables incremental resume on startup. */
+}
+
+/**
+ * What the plugin tracks while it runs: state.json, next to data.json.
+ *
+ * Kept apart from the settings because the cache is large (about 1 MB for
+ * 2 000 tasks): while both lived in data.json, toggling a setting rewrote the
+ * whole cache. See src/pluginstate.ts for the split and the upgrade.
+ */
+export interface PluginState {
+  /** Persisted sync cursor: enables incremental resume on startup. */
   syncCursor: number;
-  /** Persisted generation — full reload is triggered when it changes. */
+  /** Persisted generation: full reload is triggered when it changes. */
   syncGeneration: string | null;
   deviceId: string | null;
   /**
-   * Disk cache of the synced data — hydrated at startup for instant
+   * Disk cache of the synced data: hydrated at startup for instant
    * rendering (before the network fetch completes) and offline reading.
    */
-  cache?: SyncCache | null;
+  cache: SyncCache | null;
   /**
    * Writes made while the server was unreachable, replayed in order by the
    * next successful sync exchange (see src/outbox.ts).
    */
-  outbox?: OutboxOp[];
+  outbox: OutboxOp[];
 }
 
 export interface SyncCache {
@@ -194,6 +205,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   ribbonIcon: true,
   connectedUser: null,
   connectedVersion: null,
+};
+
+export const DEFAULT_STATE: PluginState = {
   syncCursor: 0,
   syncGeneration: null,
   deviceId: null,

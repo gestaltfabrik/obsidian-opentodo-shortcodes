@@ -1,8 +1,8 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
-import { t, tf } from "./i18n";
+import { t } from "./i18n";
 import { dueEquals } from "./dates";
 import { parseQuickAdd } from "./quickadd";
-import { noticeForError } from "./notices";
+import { noticeForFailure } from "./notices";
 import { NameModal } from "./namemodal";
 import { createTokenEntity } from "./tokencreate";
 import type { CreatedToken } from "./tokencreate";
@@ -312,8 +312,7 @@ export class TaskEditorModal extends Modal {
         this.close();
       } catch (e: unknown) {
         // Keep the modal open so the edits aren't lost.
-        const msg = e instanceof Error ? e.message : String(e);
-        noticeForError(msg, tf("update-failed")(msg));
+        noticeForFailure(e, "update-failed");
         this.busy = false;
         saveBtn.removeAttribute("disabled");
         deleteBtn.removeAttribute("disabled");

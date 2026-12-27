@@ -1,6 +1,6 @@
 import { Notice } from "obsidian";
 import { tf } from "./i18n";
-import { noticeForError } from "./notices";
+import { noticeForFailure } from "./notices";
 import type { SyncEngine } from "./sync";
 
 /** The entity a token creation produced: enough to complete a token or to
@@ -75,8 +75,7 @@ export async function createTokenEntity(
     new Notice(tf("label-created")(label.name));
     return { id: label.id, name: label.name };
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e);
-    noticeForError(msg, tf("create-failed")(msg));
+    noticeForFailure(e, "create-failed");
     return null;
   }
 }

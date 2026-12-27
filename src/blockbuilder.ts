@@ -194,72 +194,56 @@ export class BlockBuilderModal extends Modal {
       ["energy", t("builder.type.energy")],
       ["section", t("builder.type.section")],
     ];
-    createBuilderSelect(
+    const setType = (v: string) => {
+      cond.type = v as BuilderCondition["type"];
+      cond.op = "=";
+      cond.value = defaultValueFor(cond.type, this.engine);
+    };
+    const typeSelect = createBuilderSelect(
       row, typeNames.map(([id, label]) => ({ value: id, label })),
       cond.type,
       (v) => {
-        cond.type = v as BuilderCondition["type"];
-        cond.op = "=";
-        cond.value = defaultValueFor(cond.type, this.engine);
+        setType(v);
         this.renderAll();
       },
     );
+    if (typeSelect.fallback !== null) setType(typeSelect.fallback);
+
+    /** A select of values: the choice lands in `cond.value` and redraws. */
+    const valueSelect = (options: Array<{ value: string; label: string }>): void => {
+      const sel = createBuilderSelect(row, options, cond.value, (v) => {
+        cond.value = v;
+        this.renderAll();
+      });
+      if (sel.fallback !== null) cond.value = sel.fallback;
+    };
 
     const isDate = cond.type === "due" || cond.type === "deadline" || cond.type === "created";
     if (isDate) {
-      createBuilderSelect(
+      const opSelect = createBuilderSelect(
         row,
         ["=", "<", "<=", ">=", ">"].map((op) => ({ value: op, label: op })),
         cond.op,
         (v) => { cond.op = v as BuilderCondition["op"]; this.renderAll(); },
       );
-      createBuilderSelect(
-        row,
-        DATE_VALUE_CHOICES.map((v) => ({ value: v, label: v })),
-        cond.value,
-        (v) => { cond.value = v; this.renderAll(); },
-      );
+      if (opSelect.fallback !== null) cond.op = opSelect.fallback as BuilderCondition["op"];
+      valueSelect(DATE_VALUE_CHOICES.map((v) => ({ value: v, label: v })));
     } else if (cond.type === "project") {
       const projects = [...this.engine.projects.values()]
         .filter((p) => !p.deleted_at && !p.archived)
         .sort((a, b) => a.name.localeCompare(b.name));
-      createBuilderSelect(
-        row,
-        projects.map((p) => ({ value: p.name, label: "#" + p.name })),
-        cond.value,
-        (v) => { cond.value = v; this.renderAll(); },
-      );
+      valueSelect(projects.map((p) => ({ value: p.name, label: "#" + p.name })));
     } else if (cond.type === "label") {
       const labels = [...this.engine.labels.values()]
         .filter((l) => !l.deleted_at)
         .sort((a, b) => a.name.localeCompare(b.name));
-      createBuilderSelect(
-        row,
-        labels.map((l) => ({ value: l.name, label: "@" + l.name })),
-        cond.value,
-        (v) => { cond.value = v; this.renderAll(); },
-      );
+      valueSelect(labels.map((l) => ({ value: l.name, label: "@" + l.name })));
     } else if (cond.type === "priority") {
-      createBuilderSelect(
-        row,
-        ["p1", "p2", "p3", "p4"].map((v) => ({ value: v, label: v })),
-        cond.value,
-        (v) => { cond.value = v; this.renderAll(); },
-      );
+      valueSelect(["p1", "p2", "p3", "p4"].map((v) => ({ value: v, label: v })));
     } else if (cond.type === "keyword") {
-      createBuilderSelect(
-        row,
-        KEYWORD_CHOICES.map((v) => ({ value: v, label: v })),
-        cond.value,
-        (v) => { cond.value = v; this.renderAll(); },
-      );
+      valueSelect(KEYWORD_CHOICES.map((v) => ({ value: v, label: v })));
     } else if (cond.type === "energy") {
-      createBuilderSelect(
-        row,
-        ["deep", "medium", "low"].map((v) => ({ value: v, label: v })),
-        cond.value,
-        (v) => { cond.value = v; this.renderAll(); },
-      );
+      valueSelect(["deep", "medium", "low"].map((v) => ({ value: v, label: v })));
     } else if (cond.type === "search" || cond.type === "section") {
       // Free-text input below
     } else {
@@ -310,7 +294,7 @@ export class BlockBuilderModal extends Modal {
     // Sort: dropdown + desc checkbox
     const sortWrap = row.createDiv({ cls: "opentodo-builder-opt opentodo-builder-opt-select" });
     sortWrap.createSpan({ text: t("builder.opt.sort") });
-    createBuilderSelect(
+    const sortSelect = createBuilderSelect(
       sortWrap,
       [
         { value: "", label: t("builder.opt.sort-default") },
@@ -322,6 +306,7 @@ export class BlockBuilderModal extends Modal {
       this.opts.sort,
       (v) => { this.opts.sort = v as BuilderOptions["sort"]; this.renderAll(); },
     );
+    if (sortSelect.fallback !== null) this.opts.sort = sortSelect.fallback as BuilderOptions["sort"];
     const desc = sortWrap.createEl("input", { type: "checkbox" });
     desc.checked = this.opts.sortDesc;
     desc.onchange = () => { this.opts.sortDesc = desc.checked; this.renderAll(); };
@@ -441,16 +426,25 @@ function quoteNameIfNeeded(name: string): string {
   return /\s/.test(name) ? `"${name}"` : name;
 }
 
-/** Small helper: build a <select> with options, current value and onchange.
- * If `current` matches no option (e.g. a project deleted since sync), the
- * first option is selected AND `onChange` fires — keeping the UI and the
- * generated code in sync instead of silently showing a wrong default. */
+interface BuilderSelect {
+  el: HTMLSelectElement;
+  /**
+   * Value selected in place of `current` when that matched no option (e.g. a
+   * project deleted since the sync), or null when nothing was replaced. The
+   * caller adopts it right away, in the same render: the UI and the generated
+   * code stay in sync without a callback deferred to a timer, which could
+   * fire after the modal was closed.
+   */
+  fallback: string | null;
+}
+
+/** Small helper: build a <select> with options, current value and onchange. */
 function createBuilderSelect(
   host: HTMLElement,
   options: Array<{ value: string; label: string }>,
   current: string,
   onChange: (value: string) => void,
-): HTMLSelectElement {
+): BuilderSelect {
   const sel = host.createEl("select", { cls: "opentodo-builder-select" });
   let matched = false;
   for (const o of options) {
@@ -462,12 +456,11 @@ function createBuilderSelect(
       matched = true;
     }
   }
+  let fallback: string | null = null;
   if (!matched && options.length > 0) {
-    sel.value = options[0].value;
-    // Reflect the fallback into state on the next tick so the caller's
-    // condition object stays truthful.
-    window.setTimeout(() => onChange(options[0].value), 0);
+    fallback = options[0].value;
+    sel.value = fallback;
   }
   sel.onchange = () => onChange(sel.value);
-  return sel;
+  return { el: sel, fallback };
 }

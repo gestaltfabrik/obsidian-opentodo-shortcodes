@@ -12,7 +12,7 @@ import type {
   OutboxOp,
 } from "./types";
 import { isPendingTaskId, normalizeOutbox, pendingTaskFromOp, pendingTaskId } from "./outbox";
-import { isNetworkError } from "./neterror";
+import { isNetworkError, errorMessage } from "./neterror";
 
 type Entity = Task | Project | Label | Section;
 
@@ -273,7 +273,7 @@ export class SyncEngine implements SyncStore {
         this.loadError = null;
         this.loadErrorFromStartup = false;
       } catch (e: unknown) {
-        this.loadError = e instanceof Error ? e.message : String(e);
+        this.loadError = errorMessage(e);
         this.loadErrorFromStartup = true;
         this.notifyListeners();
         return;
@@ -320,10 +320,12 @@ export class SyncEngine implements SyncStore {
     // reset inside pullOps, which then reads the new log from its start.
     try {
       await this.pullOps();
+      this.clearExchangeFailure();
     } catch (e: unknown) {
-      // If sync exchange fails, we still have REST data; log for diagnosis
-      // (recurring exchange failures are visible in doSyncExchange's catch)
-      console.warn("[opentodo-shortcodes] initial sync exchange failed:", e);
+      // If sync exchange fails, we still have REST data; logged once per
+      // distinct failure (the poll loop reports the same one, see
+      // warnExchangeFailure).
+      this.warnExchangeFailure("initial sync exchange failed", e);
     }
     this.loaded = true;
     this.notifyListeners();
@@ -332,7 +334,7 @@ export class SyncEngine implements SyncStore {
     } catch (e: unknown) {
       // A failure here must not turn the (already loaded) store into a load
       // error: the outbox replays again on the next exchange.
-      console.warn("[opentodo-shortcodes] outbox flush after load failed:", e);
+      this.warnExchangeFailure("outbox flush after load failed", e);
     }
   }
 
@@ -459,11 +461,40 @@ export class SyncEngine implements SyncStore {
     (entity as unknown as Record<string, unknown>)[op.field] = op.value;
   }
 
+  /** Last failure reported by the exchange loop (see warnExchangeFailure). */
+  private lastExchangeError: string | null = null;
+
+  /**
+   * Report a failed sync exchange. Logged once per distinct error: offline,
+   * the poll fails the same way every 30 s, and printing the Error drags the
+   * whole async chain of the poll into the console (dozens of frames per
+   * failure). The message alone says enough for a network failure; anything
+   * else keeps its stack.
+   */
+  private warnExchangeFailure(prefix: string, e: unknown): void {
+    const msg = errorMessage(e);
+    if (msg === this.lastExchangeError) return;
+    this.lastExchangeError = msg;
+    if (isNetworkError(msg)) console.warn(`[opentodo-shortcodes] ${prefix}: ${msg}`);
+    else console.warn(`[opentodo-shortcodes] ${prefix}:`, e);
+  }
+
+  /**
+   * The exchange went through again: forget the failure logged above, so a
+   * later one is reported. Silent on purpose - the blocks and the queue row
+   * already tell the user the connection is back, and the Obsidian lint rules
+   * leave only warn/error for the console.
+   */
+  private clearExchangeFailure(): void {
+    this.lastExchangeError = null;
+  }
+
   private async doSyncExchange() {
     if (this.syncInFlight) return this.syncInFlight;
     this.syncInFlight = (async () => {
       try {
         const { applied, generationChanged } = await this.pullOps();
+        this.clearExchangeFailure();
         if (generationChanged) {
           // The log was replaced (server restored from a backup): the cursor
           // was reset and the new log read from its start, but what the
@@ -480,8 +511,8 @@ export class SyncEngine implements SyncStore {
         // created while it was down (no-op when the outbox is empty).
         await this.flushOutbox();
       } catch (e: unknown) {
-        // Will retry on the next poll; log for diagnosis
-        console.warn("[opentodo-shortcodes] sync exchange failed:", e);
+        // Will retry on the next poll; logged once per distinct failure.
+        this.warnExchangeFailure("sync exchange failed", e);
       } finally {
         this.syncInFlight = null;
       }
@@ -509,7 +540,7 @@ export class SyncEngine implements SyncStore {
       this.loadError = null;
       this.loadErrorFromStartup = false;
     } catch (e: unknown) {
-      this.loadError = e instanceof Error ? e.message : String(e);
+      this.loadError = errorMessage(e);
       // Manual retry failure: do NOT set loadErrorFromStartup, so the
       // retry-on-focus handler stays out of the user's way.
       this.notifyListeners();
@@ -563,7 +594,7 @@ export class SyncEngine implements SyncStore {
       this.notifyListeners();
       return created;
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       if (!isRetryableError(e, msg)) throw e;
       return this.queueCreate(payload, key);
     }
@@ -666,7 +697,7 @@ export class SyncEngine implements SyncStore {
           await this.replayOp(op);
           sent++;
         } catch (e: unknown) {
-          const msg = e instanceof Error ? e.message : String(e);
+          const msg = errorMessage(e);
           // Still offline, or the server is having a bad moment (5xx): keep
           // the queue for the next poll.
           if (isNetworkError(msg) || isTransientServerError(e)) break;
@@ -881,7 +912,7 @@ export class SyncEngine implements SyncStore {
       this.notifyListeners();
       return "sent";
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       if (!isRetryableError(e, msg)) throw e;
       return this.queueUpdate(id, patch);
     }
@@ -969,7 +1000,7 @@ export class SyncEngine implements SyncStore {
       if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
       return "sent";
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       if (e instanceof ApiError && e.status === 404) {
         // Already gone on the server (deleted elsewhere): nothing to delete
         // there, the row goes away here too. The outbox drops 404s the same

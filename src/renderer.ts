@@ -14,7 +14,8 @@ import { t, tf } from "./i18n";
 import { todayStr, addDays } from "./dates";
 import { TaskEditorModal } from "./taskeditor";
 import { confirmDeleteTask } from "./deletetask";
-import { noticeForError } from "./notices";
+import { noticeForFailure } from "./notices";
+import { errorMessage } from "./neterror";
 
 const PRIORITY_CSS_VARS: Record<number, string> = {
   1: "var(--ot-p1)",
@@ -132,7 +133,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.visibleCount = this.more ?? 0;
       this.filter = parseFilter(opts.filterSource);
     } catch (e: unknown) {
-      this.parseError = e instanceof Error ? e.message : String(e);
+      this.parseError = errorMessage(e);
     }
   }
 
@@ -187,8 +188,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     try {
       this.renderInner(el);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      el.createDiv({ cls: "opentodo-error", text: tf("render-error")(msg) });
+      el.createDiv({ cls: "opentodo-error", text: tf("render-error")(errorMessage(e)) });
     }
     // The field was being typed in when the store notified: put the caret
     // back where the user left it (restored draft, end of text).
@@ -434,7 +434,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
   }
 
-  private renderTask(listEl: HTMLElement, task: Task, depth = 0, children?: Task[], isLastChild = false) {
+  private renderTask(listEl: HTMLElement, task: Task, depth = 0, children?: Task[]) {
     const today = todayStr();
     const state = rowState(task, {
       depth,
@@ -474,8 +474,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         toggle
           .then((outcome) => this.notifyQueued(outcome))
           .catch((e: unknown) => {
-            const msg = e instanceof Error ? e.message : String(e);
-            noticeForError(msg, tf("update-failed")(msg));
+            noticeForFailure(e, "update-failed");
             // Re-enable so the user can retry without waiting for a re-render
             checkBtn.removeAttribute("disabled");
           });
@@ -764,8 +763,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.notifyQueued(outcome);
       return outcome;
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      noticeForError(msg, tf("update-failed")(msg));
+      noticeForFailure(e, "update-failed");
       return null;
     }
   }
@@ -905,8 +903,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         new Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         close();
       } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : String(e);
-        noticeForError(msg, tf("create-failed")(msg));
+        noticeForFailure(e, "create-failed");
         busy = false;
         okBtn.removeAttribute("disabled");
       }

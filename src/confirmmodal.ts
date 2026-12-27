@@ -1,6 +1,6 @@
 import { App, Modal } from "obsidian";
-import { t, tf } from "./i18n";
-import { noticeForError } from "./notices";
+import { t } from "./i18n";
+import { noticeForFailure } from "./notices";
 
 /**
  * Confirmation dialog in a real modal (window.confirm is broken on Obsidian
@@ -59,8 +59,7 @@ export class ConfirmModal extends Modal {
         await this.opts.onConfirm();
         this.close();
       } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : String(e);
-        noticeForError(msg, tf("update-failed")(msg));
+        noticeForFailure(e, "update-failed");
         this.busy = false;
         confirmBtn.removeAttribute("disabled");
         cancelBtn.removeAttribute("disabled");
