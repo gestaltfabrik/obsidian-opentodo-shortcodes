@@ -57,6 +57,7 @@ export const strings: typeof frStrings = {
   "create": "Create",
   "subtask-of": "Subtask of \"{title}\"",
   "subtask-placeholder": "Title… (@label p1 tomorrow accepted)",
+  "subtask-project-ignored": "A subtask stays in its parent's project: {name} ignored",
   "command.refresh": "Refresh",
   "command.insert-block": "Build a block",
   "command.quick-add": "Add a task",

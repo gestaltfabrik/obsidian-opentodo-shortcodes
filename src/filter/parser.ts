@@ -73,6 +73,18 @@ const KEYWORD_ALIASES: Record<string, string> = {
 
 const COMPARE_FIELDS = new Set(["due", "created", "deadline", "start", "completed"]);
 
+/**
+ * `due = no date` is how people write the `no date` keyword: for each date
+ * field, the "nothing there" spellings it accepts, English and French, mapped
+ * to the `noField` the bare keyword produces. `created` and `completed` have
+ * no absence to name (a task always has both once it exists).
+ */
+const NO_FIELD_VALUES: Record<string, Record<string, string>> = {
+  due: { "no date": "date", "no time": "time", "sans date": "date", "sans heure": "time" },
+  deadline: { "no deadline": "deadline", "sans échéance": "deadline" },
+  start: { "no start": "start" },
+};
+
 const WEEKDAYS = new Set([
   // English
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
@@ -313,10 +325,28 @@ function parseAtom(s: TokenStream): FilterNode {
       s.skipWhitespace();
       const op = tryReadOp(s);
       if (op) {
+        // `due = no date`: the same as the bare `no date` keyword (the block
+        // builder emits the keyword, but this is what people type).
+        const noField = op === "=" ? readNoFieldValue(s, field) : null;
+        if (noField) return { type: "noField", field: noField };
         const value = readDateValue(s);
         return { type: "comparison", field, op, value };
       }
       // Not a comparison, restore position
+      s.pos = savedPos;
+    }
+  }
+
+  // `priority = p2` (or `priority = 2`): the priority keyword written as a
+  // field. Only equality: the priorities are four named levels, not a scale.
+  {
+    const savedPos = s.pos;
+    if (s.matchWord("priority")) {
+      s.skipWhitespace();
+      if (tryReadOp(s) === "=") {
+        const value = readPriorityValue(s);
+        if (value !== null) return { type: "priority", value };
+      }
       s.pos = savedPos;
     }
   }
@@ -425,6 +455,39 @@ function tryReadOp(s: TokenStream): CompareOp | null {
   if (s.match("=")) return "=";
   if (s.matchWord("before")) return "before";
   if (s.matchWord("after")) return "after";
+  return null;
+}
+
+/**
+ * The `noField` a comparison value names ("no date" → "date"), or null without
+ * consuming anything: `due = no date` must read like the bare keyword while
+ * `due = today` keeps its own path.
+ */
+function readNoFieldValue(s: TokenStream, field: string): string | null {
+  const spellings = NO_FIELD_VALUES[field];
+  if (!spellings) return null;
+  const longestFirst = Object.keys(spellings).sort((a, b) => b.length - a.length);
+  for (const text of longestFirst) {
+    const savedPos = s.pos;
+    if (s.matchWord(text)) return spellings[text];
+    s.pos = savedPos;
+  }
+  return null;
+}
+
+/** `p2` or a bare `2` after `priority =`: 1 to 4, or null consuming nothing. */
+function readPriorityValue(s: TokenStream): number | null {
+  const savedPos = s.pos;
+  const digits = readNumber(s);
+  if (digits !== null) {
+    const value = parseInt(digits, 10);
+    if (value >= 1 && value <= 4) return value;
+    s.pos = savedPos;
+    return null;
+  }
+  for (let i = 1; i <= 4; i++) {
+    if (s.matchWord(`p${i}`)) return i;
+  }
   return null;
 }
 

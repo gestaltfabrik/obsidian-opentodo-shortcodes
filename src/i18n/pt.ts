@@ -57,6 +57,7 @@ export const strings: typeof frStrings = {
   "create": "Criar",
   "subtask-of": "Subtarefa de \"{title}\"",
   "subtask-placeholder": "Título… (@etiqueta p1 amanhã aceites)",
+  "subtask-project-ignored": "Uma subtarefa fica no projeto da tarefa principal: {name} ignorado",
   "command.refresh": "Atualizar",
   "command.insert-block": "Criar um bloco",
   "command.quick-add": "Adicionar uma tarefa",

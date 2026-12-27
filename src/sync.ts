@@ -12,44 +12,20 @@ import type {
   OutboxOp,
 } from "./types";
 import { isPendingTaskId, normalizeOutbox, pendingTaskFromOp, pendingTaskId } from "./outbox";
+import {
+  blankLabel,
+  blankProject,
+  blankSection,
+  blankTask,
+  normalizeLabel,
+  normalizeProject,
+  normalizeSection,
+  normalizeTask,
+  patchEntity,
+} from "./entities";
 import { isNetworkError, errorMessage } from "./neterror";
 
 type Entity = Task | Project | Label | Section;
-
-/**
- * Empty entities used when a sync op names something this device has never
- * seen (created on another device while the plugin was not running). The
- * ops that follow fill the fields; these defaults keep the untouched ones
- * usable instead of `undefined`: a task without `due` read as "has no date"
- * by one filter and "not this" by another, and a missing `title` made the
- * `search:` filter throw and took the whole block down. The server refuses
- * empty titles, so `title: ""` only ever means "not received yet".
- */
-function blankTask(id: string): Task {
-  return {
-    id,
-    title: "",
-    project_id: null,
-    priority: 4,
-    due: null,
-    labels: [],
-    completed_at: null,
-    deleted_at: null,
-    created_at: 0,
-  };
-}
-
-function blankProject(id: string): Project {
-  return { id, name: "", parent_id: null, deleted_at: null };
-}
-
-function blankLabel(id: string): Label {
-  return { id, name: "", deleted_at: null };
-}
-
-function blankSection(id: string): Section {
-  return { id, name: "", project_id: "", deleted_at: null };
-}
 
 /**
  * 5xx: the server is momentarily unable to answer (restart, reverse proxy
@@ -109,6 +85,12 @@ export class SyncEngine implements SyncStore {
   sections: Map<string, Section> = new Map();
 
   private listeners: Set<() => void> = new Set();
+  /**
+   * Bumped on every change notification. A reader that memoizes a derived
+   * result (a block's filtered list) keys its memo on it: any applied write,
+   * sync op or setting change makes the version move.
+   */
+  private storeVersion = 0;
   private api: OpenTodoAPI;
   private pollIntervalMs: number;
   private startPromise: Promise<void> | null = null;
@@ -203,7 +185,7 @@ export class SyncEngine implements SyncStore {
       if (op.kind !== "update" || !op.taskId) continue;
       const target = this.tasks.get(op.taskId);
       if (!target) continue;
-      Object.assign(target, op.payload);
+      patchEntity(target, op.payload);
       target.queued = true;
     }
   }
@@ -219,10 +201,12 @@ export class SyncEngine implements SyncStore {
         if (!map.has(item.id)) map.set(item.id, item);
       }
     };
-    fill(this.tasks, cache.tasks ?? []);
-    fill(this.projects, cache.projects ?? []);
-    fill(this.labels, cache.labels ?? []);
-    fill(this.sections, cache.sections ?? []);
+    // A cache written by an older version can miss a field the types require
+    // today: normalising here is what keeps the store's invariant.
+    fill(this.tasks, (cache.tasks ?? []).map(normalizeTask));
+    fill(this.projects, (cache.projects ?? []).map(normalizeProject));
+    fill(this.labels, (cache.labels ?? []).map(normalizeLabel));
+    fill(this.sections, (cache.sections ?? []).map(normalizeSection));
     // Hydrated data counts as "loaded" only in the offline/error sense:
     // blocks render instantly; initialLoad() still refreshes from the API
     // and replaces everything authoritatively.
@@ -261,7 +245,13 @@ export class SyncEngine implements SyncStore {
   }
 
   private notifyListeners() {
+    this.storeVersion++;
     for (const cb of this.listeners) cb();
+  }
+
+  /** Changes whenever the store notifies its listeners (see notifyListeners). */
+  get version(): number {
+    return this.storeVersion;
   }
 
   async start() {
@@ -303,14 +293,17 @@ export class SyncEngine implements SyncStore {
       this.api.getLabels(),
       this.api.getSections(),
     ]);
+    // The API is JSON over the wire: nothing guarantees it carries every
+    // field the types declare (an older server, a partial answer). Normalise
+    // on the way in, once, rather than guarding every reader.
     this.tasks.clear();
-    for (const t of tasks) this.tasks.set(t.id, t);
+    for (const t of tasks) this.tasks.set(t.id, normalizeTask(t));
     this.projects.clear();
-    for (const p of projects) this.projects.set(p.id, p);
+    for (const p of projects) this.projects.set(p.id, normalizeProject(p));
     this.labels.clear();
-    for (const l of labels) this.labels.set(l.id, l);
+    for (const l of labels) this.labels.set(l.id, normalizeLabel(l));
     this.sections.clear();
-    for (const s of sections) this.sections.set(s.id, s);
+    for (const s of sections) this.sections.set(s.id, normalizeSection(s));
     this.materializeOutbox();
     this.notifyCacheChange();
 
@@ -452,13 +445,14 @@ export class SyncEngine implements SyncStore {
     }
   }
 
+  /**
+   * One op = one field written on the entity, which is created blank when this
+   * device has never seen it. The merge itself lives in entities.ts
+   * (`patchEntity`): this is the only place a dynamic field name is written.
+   */
   private applyEntityOp<T extends Entity>(map: Map<string, T>, op: SyncOp, blank: (id: string) => T) {
-    let entity = map.get(op.entityId);
-    if (!entity) {
-      entity = blank(op.entityId);
-      map.set(op.entityId, entity);
-    }
-    (entity as unknown as Record<string, unknown>)[op.field] = op.value;
+    const entity = map.get(op.entityId) ?? blank(op.entityId);
+    map.set(op.entityId, patchEntity(entity, { [op.field]: op.value } as Partial<T>));
   }
 
   /** Last failure reported by the exchange loop (see warnExchangeFailure). */
@@ -588,7 +582,7 @@ export class SyncEngine implements SyncStore {
       return this.queueCreate(payload, key);
     }
     try {
-      const created = await this.api.createTask(payload, key);
+      const created = normalizeTask(await this.api.createTask(payload, key));
       this.tasks.set(created.id, created);
       this.notifyCacheChange();
       this.notifyListeners();
@@ -745,7 +739,7 @@ export class SyncEngine implements SyncStore {
    */
   private async refreshTaskFromServer(taskId: string): Promise<void> {
     try {
-      const fresh = await this.api.getTask(taskId);
+      const fresh = normalizeTask(await this.api.getTask(taskId));
       this.tasks.set(fresh.id, fresh);
     } catch (e: unknown) {
       if (e instanceof ApiError && e.status === 404) {
@@ -761,10 +755,10 @@ export class SyncEngine implements SyncStore {
   /** Send one queued op to the server and apply its answer locally. */
   private async replayOp(op: OutboxOp): Promise<void> {
     if (op.kind === "create") {
-      const created = await this.api.createTask(
+      const created = normalizeTask(await this.api.createTask(
         op.payload as Partial<Task> & { title: string },
         op.id,
-      );
+      ));
       const pendingId = pendingTaskId(op);
       this.removeOutboxItem(op);
       this.tasks.delete(pendingId);
@@ -781,7 +775,7 @@ export class SyncEngine implements SyncStore {
       throw new ApiError(404, `OpenTodo API 404: task ${target} was never created`);
     }
     if (op.kind === "update") {
-      const updated = await this.api.updateTask(target, op.payload);
+      const updated = normalizeTask(await this.api.updateTask(target, op.payload));
       this.removeOutboxItem(op);
       this.tasks.set(updated.id, updated);
       return;
@@ -821,7 +815,7 @@ export class SyncEngine implements SyncStore {
    * which keeps one key per name for the retry window).
    */
   async pushCreateProject(name: string, idempotencyKey?: string): Promise<Project> {
-    const created = await this.api.createProject(name, idempotencyKey);
+    const created = normalizeProject(await this.api.createProject(name, idempotencyKey));
     this.projects.set(created.id, created);
     this.notifyCacheChange();
     this.notifyListeners();
@@ -830,7 +824,7 @@ export class SyncEngine implements SyncStore {
 
   /** Create a label from its name (palette command, autocomplete popup). */
   async pushCreateLabel(name: string, idempotencyKey?: string): Promise<Label> {
-    const created = await this.api.createLabel(name, idempotencyKey);
+    const created = normalizeLabel(await this.api.createLabel(name, idempotencyKey));
     this.labels.set(created.id, created);
     this.notifyCacheChange();
     this.notifyListeners();
@@ -906,7 +900,7 @@ export class SyncEngine implements SyncStore {
       return this.queueUpdate(id, patch);
     }
     try {
-      const updated = await this.api.updateTask(id, patch);
+      const updated = normalizeTask(await this.api.updateTask(id, patch));
       this.tasks.set(updated.id, updated);
       this.notifyCacheChange();
       this.notifyListeners();
@@ -926,7 +920,7 @@ export class SyncEngine implements SyncStore {
   private queueUpdate(taskId: string, patch: Partial<Task>): WriteOutcome {
     const pending = this.outbox.find((op) => op.kind === "update" && op.taskId === taskId);
     if (pending) {
-      Object.assign(pending.payload, patch);
+      patchEntity(pending.payload, patch);
     } else {
       this.outbox.push({
         id: crypto.randomUUID(),
@@ -938,7 +932,7 @@ export class SyncEngine implements SyncStore {
     }
     const task = this.tasks.get(taskId);
     if (task) {
-      Object.assign(task, patch);
+      patchEntity(task, patch);
       task.queued = true;
     }
     this.onOutboxChange?.([...this.outbox]);

@@ -55,6 +55,7 @@ export const strings = {
   "create": "Créer",
   "subtask-of": "Sous-tâche de « {title} »",
   "subtask-placeholder": "Titre… (@étiquette p1 demain acceptés)",
+  "subtask-project-ignored": "Une sous-tâche reste dans le projet de son parent : « {name} » ignoré",
   "command.refresh": "Rafraîchir",
   "command.insert-block": "Construire un bloc",
   "command.quick-add": "Ajouter une tâche",

@@ -1,4 +1,5 @@
 import type { OutboxKind, OutboxOp, Task } from "./types";
+import { blankTask, patchEntity } from "./entities";
 
 /**
  * Offline outbox: writes made while the server is unreachable are kept in
@@ -32,21 +33,23 @@ export function isPendingTaskId(id: string): boolean {
  */
 export function pendingTaskFromOp(op: OutboxOp): Task {
   const p = op.payload;
-  return {
-    id: pendingTaskId(op),
-    title: p.title ?? "",
-    description: p.description,
-    project_id: p.project_id ?? null,
-    parent_id: p.parent_id ?? null,
-    section_id: p.section_id ?? null,
-    priority: p.priority ?? 4,
-    due: p.due ?? null,
-    labels: p.labels ?? [],
-    completed_at: null,
-    deleted_at: null,
-    created_at: op.createdAt,
-    pending: true,
-  };
+  // A blank task, then only the fields a creation carries: `patchEntity` skips
+  // what the payload leaves undefined, so the defaults above hold.
+  return patchEntity(
+    { ...blankTask(pendingTaskId(op)), created_at: op.createdAt, pending: true },
+    {
+      title: p.title,
+      description: p.description,
+      project_id: p.project_id,
+      // Not part of the blank task's required fields: a placeholder has no
+      // parent and no section, spelled out rather than left undefined.
+      parent_id: p.parent_id ?? null,
+      section_id: p.section_id ?? null,
+      priority: p.priority,
+      due: p.due,
+      labels: p.labels,
+    },
+  );
 }
 
 /**

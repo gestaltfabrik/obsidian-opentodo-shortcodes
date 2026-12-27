@@ -35,6 +35,60 @@ describe("parseFilter", () => {
     expect(parseFilter("no labels")).toEqual({ type: "noField", field: "labels" });
   });
 
+  // ─── Field spellings of the bare keywords ───
+
+  it("parses `due = no date` as the bare `no date` keyword", () => {
+    // What people type; the block builder emits the bare keyword.
+    expect(parseFilter("due = no date")).toEqual({ type: "noField", field: "date" });
+    expect(parseFilter("due = sans date")).toEqual({ type: "noField", field: "date" });
+    expect(parseFilter("due = no time")).toEqual({ type: "noField", field: "time" });
+    expect(parseFilter("deadline = no deadline")).toEqual({
+      type: "noField",
+      field: "deadline",
+    });
+    expect(parseFilter("start = no start")).toEqual({ type: "noField", field: "start" });
+  });
+
+  it("still reads a real date value after the field", () => {
+    expect(parseFilter("due = today")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "today" },
+    });
+  });
+
+  it("rejects an absence that names another field", () => {
+    // `due = no deadline` says nothing about a due date.
+    expect(() => parseFilter("due = no deadline")).toThrow();
+    // No absence to name for these two: a task always has them once it exists.
+    expect(() => parseFilter("created = no date")).toThrow();
+    expect(() => parseFilter("completed = no date")).toThrow();
+  });
+
+  it("parses `priority = p2` as the bare `p2` keyword", () => {
+    expect(parseFilter("priority = p2")).toEqual({ type: "priority", value: 2 });
+    expect(parseFilter("priority = 2")).toEqual({ type: "priority", value: 2 });
+    expect(parseFilter("priority=p1")).toEqual({ type: "priority", value: 1 });
+  });
+
+  it("rejects a priority value outside p1-p4, and an operator other than =", () => {
+    expect(() => parseFilter("priority = p5")).toThrow();
+    expect(() => parseFilter("priority = 7")).toThrow();
+    expect(() => parseFilter("priority")).toThrow();
+  });
+
+  it("keeps `due = no date` inside a larger filter", () => {
+    const expected = {
+      type: "and" as const,
+      left: { type: "noField" as const, field: "date" },
+      right: { type: "priority" as const, value: 2 },
+    };
+    expect(parseFilter("due = no date & p2")).toEqual(expected);
+    // One condition per line, the way a block is written.
+    expect(parseFilter("due = no date\np2")).toEqual(expected);
+  });
+
   it("parses single-word keywords", () => {
     expect(parseFilter("overdue")).toEqual({ type: "keyword", name: "overdue" });
     expect(parseFilter("today")).toEqual({ type: "keyword", name: "today" });

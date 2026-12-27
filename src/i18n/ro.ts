@@ -57,6 +57,7 @@ export const strings: typeof frStrings = {
   "create": "Creare",
   "subtask-of": "Subsarcină a „{title}”",
   "subtask-placeholder": "Titlu… (@etichetă p1 mâine acceptate)",
+  "subtask-project-ignored": "O subtarefă rămâne în proiectul sarcinii părinte: {name} ignorat",
   "command.refresh": "Reîmprospătează",
   "command.insert-block": "Creează un bloc",
   "command.quick-add": "Adaugă o sarcină",

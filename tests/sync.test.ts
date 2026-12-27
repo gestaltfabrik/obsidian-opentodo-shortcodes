@@ -21,6 +21,63 @@ function task(id: string, title: string): Task {
   };
 }
 
+// ─── Entities arriving incomplete (R4) ───
+
+describe("entities entering the store", () => {
+  it("completes a cached task written by an older version", () => {
+    // The cache on disk was written before a field became required.
+    const cached = { id: "t1", title: "Milk" } as unknown as Task;
+    const engine = new SyncEngine(apiWithOps([]), {
+      pollInterval: 100000,
+      initialCache: { savedAt: 0, tasks: [cached], projects: [], labels: [], sections: [] },
+    });
+    const t = engine.tasks.get("t1")!;
+    expect(t.title).toBe("Milk");
+    expect(t.priority).toBe(4);
+    expect(t.labels).toEqual([]);
+    expect(t.due).toBeNull();
+    expect(t.completed_at).toBeNull();
+    expect(t.deleted_at).toBeNull();
+    expect(t.created_at).toBe(0);
+  });
+
+  it("completes a REST answer that misses required fields", async () => {
+    const api = {
+      // JSON over the wire: nothing guarantees the fields the types declare.
+      getTasks: async () => [{ id: "t1", title: "Milk" }],
+      getProjects: async () => [],
+      getLabels: async () => [],
+      getSections: async () => [],
+      sync: async () => ({
+        applied: 0,
+        duplicates: 0,
+        ops: [],
+        cursor: 10,
+        hasMore: false,
+        serverTime: 1,
+      }),
+    } as unknown as OpenTodoAPI;
+    // The plugin runs in a browser: schedulePoll() reaches for window.setTimeout.
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      await engine.retry();
+      engine.stop();
+
+      const t = engine.tasks.get("t1")!;
+      expect(t.title).toBe("Milk");
+      expect(t.priority).toBe(4);
+      expect(t.labels).toEqual([]);
+      expect(t.project_id).toBeNull();
+      expect(t.deleted_at).toBeNull();
+      expect(t.created_at).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+  });
+});
+
 // ─── Ops on an entity this device never saw (B4) ───
 
 function apiWithOps(ops: SyncOp[]): OpenTodoAPI {

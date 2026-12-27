@@ -274,18 +274,38 @@ body.theme-dark {
   height: 15px;
 }
 
-/* Subtask count on parent */
+/* Subtask count on parent: a ring whose outline is filled up to the share of
+   subtasks already done, next to the "2/6" count (as the OpenTodo app does). */
 
 .ot-subtask-count {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   color: var(--text-muted);
 }
 
-.ot-subtask-icon .svg-icon {
+.ot-subtask-ring {
   width: 12px;
   height: 12px;
+  /* The arc starts at 12 o'clock and runs clockwise. */
+  transform: rotate(-90deg);
+}
+
+.ot-subtask-ring .ot-ring-track {
+  fill: none;
+  /* The arc's own colour at 35%: the theme variables cannot be trusted for
+     contrast here (in AnuPpuccin --text-faint is *brighter* than
+     --text-muted, and --background-modifier-border is invisible at 12px). */
+  stroke: currentColor;
+  stroke-opacity: 0.35;
+  stroke-width: 2;
+}
+
+.ot-subtask-ring .ot-ring-value {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 
 /* ── Round checkbox ── */
@@ -441,6 +461,18 @@ body.theme-dark {
   line-height: 1.4;
 }
 
+/* Icon wrappers: an inline-flex box of their own, so the 12px icon is centred
+   on the label line. Left inline, the icon sat on the text baseline and read a
+   couple of pixels high above the label. */
+.ot-due-icon,
+.ot-prio-icon,
+.ot-project-icon,
+.ot-badge-icon,
+.ot-subtask-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* Due date */
 
 .ot-due {
@@ -468,10 +500,6 @@ body.theme-dark {
   gap: 2px;
   font-weight: 600;
   color: var(--text-muted);
-}
-
-.ot-prio-icon {
-  display: inline-flex;
 }
 
 .ot-prio-icon .svg-icon {
@@ -620,46 +648,15 @@ body.theme-dark {
 
 /* ── Subtask modal ── */
 
-.ot-modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  z-index: var(--layer-modal, 40);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* A one-field dialog: Obsidian sizes a modal with --dialog-width (560px),
+   far too wide for it (same reasoning as the confirmation modal). The field
+   and the footer are the shared modal ones, see below. */
+.modal.opentodo-subtask-modal {
+  --dialog-width: min(360px, 90vw);
 }
 
-.ot-modal-box {
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
-  padding: 18px;
-  width: min(360px, 90vw);
-}
-
-.ot-modal-label {
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
-  margin-bottom: 10px;
-}
-
-.ot-modal-input {
-  width: 100%;
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border-hover);
-  border-radius: 6px;
-  color: var(--text-normal);
-  padding: 8px 10px;
-  font: inherit;
-  outline: none;
-}
-
-.ot-modal-btns {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 14px;
+.opentodo-subtask-footer {
+  margin-top: 12px;
 }
 
 /* ── Block builder modal ── */
@@ -878,13 +875,14 @@ body.theme-dark {
   gap: 8px;
 }
 
-/* Modal footers: three modals, one rule - buttons on the right, same gap.
+/* Modal footers: four modals, one rule - buttons on the right, same gap.
    Only the top margin differs, and each modal sets it in its own section
    below. The block builder's footer is not part of it: it also carries info
    text on the left (.opentodo-builder-footer above). */
 .opentodo-name-footer,
 .opentodo-editor-footer,
-.opentodo-confirm-footer {
+.opentodo-confirm-footer,
+.opentodo-subtask-footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -893,7 +891,8 @@ body.theme-dark {
 /* ── Quick-add modal ── */
 
 .opentodo-quickadd-input,
-.opentodo-name-input {
+.opentodo-name-input,
+.opentodo-subtask-input {
   width: 100%;
   background: var(--background-modifier-form-field);
   border: 1px solid var(--background-modifier-border);
@@ -905,7 +904,8 @@ body.theme-dark {
 }
 
 .opentodo-quickadd-input:focus,
-.opentodo-name-input:focus {
+.opentodo-name-input:focus,
+.opentodo-subtask-input:focus {
   border-color: var(--text-accent);
 }
 

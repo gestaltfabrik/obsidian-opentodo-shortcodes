@@ -169,6 +169,12 @@ describe("evaluateFilter — priorities & keywords", () => {
     expect(filterTasks("p1", engine, tasks).map((t) => t.title)).toEqual(["p1"]);
     expect(filterTasks("p2", engine, tasks).map((t) => t.title)).toEqual(["p2"]);
     expect(filterTasks("p4", engine, tasks).map((t) => t.title)).toEqual(["p4"]);
+    // `priority = p2` reads as the same keyword.
+    expect(filterTasks("priority = p2", engine, tasks).map((t) => t.title)).toEqual(["p2"]);
+    // A field filter combines with the rest like any other term.
+    expect(filterTasks("priority = p4 & due = no date", engine, tasks)).toEqual(
+      filterTasks("p4 & no date", engine, tasks),
+    );
   });
 
   it("overdue / today / tomorrow", () => {
@@ -182,6 +188,8 @@ describe("evaluateFilter — priorities & keywords", () => {
     expect(filterTasks("today", engine, tasks).map((t) => t.title)).toEqual(["today"]);
     expect(filterTasks("tomorrow", engine, tasks).map((t) => t.title)).toEqual(["tomorrow"]);
     expect(filterTasks("no date", engine, tasks).map((t) => t.title)).toEqual(["none"]);
+    // `due = no date` reads as the same keyword.
+    expect(filterTasks("due = no date", engine, tasks).map((t) => t.title)).toEqual(["none"]);
   });
 
   it("someday / deferred / blocked", () => {

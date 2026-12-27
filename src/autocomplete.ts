@@ -84,6 +84,15 @@ export function listNames(engine: SyncStore, prefix: "#" | "@"): string[] {
 }
 
 /**
+ * Whether a field offers this kind of token. A caller that cannot honour one
+ * of them opts out through `prefixes` (the subtask modal, whose title cannot
+ * name a project); with no restriction both kinds are offered.
+ */
+export function acceptsPrefix(prefix: "#" | "@", prefixes?: Array<"#" | "@">): boolean {
+  return !prefixes || prefixes.includes(prefix);
+}
+
+/**
  * The name the popup may offer to create, or null when it must not be
  * offered: too short (2 characters minimum, trimmed), no letter at all
  * ("#42", "#2024" is a ticket reference, not a project) or an existing name
@@ -142,6 +151,12 @@ export function attachAutocomplete(
     /** Create a project/label; true when it now exists (token completed). */
     onCreate?: (prefix: "#" | "@", name: string) => Promise<boolean>;
     /**
+     * Kinds of token the popup offers, both by default. The subtask modal
+     * passes `["@"]`: a subtask stays in its parent's project, so its title
+     * cannot name a project.
+     */
+    prefixes?: Array<"#" | "@">;
+    /**
      * Called with the whole field value after a token was completed (name
      * picked or entity created). Lets a caller keep its own copy of the
      * draft: creating an entity notifies the store, which may redraw — and
@@ -179,6 +194,11 @@ export function attachAutocomplete(
 
   const show = (token: string, start: number) => {
     const prefix = token[0] as "#" | "@";
+    // A caller that cannot honour this kind of token stays quiet about it.
+    if (!acceptsPrefix(prefix, opts?.prefixes)) {
+      dismiss();
+      return;
+    }
     const typed = typedName(token);
     const query = typed.toLowerCase();
     const matches = listNames(engine, prefix).filter(

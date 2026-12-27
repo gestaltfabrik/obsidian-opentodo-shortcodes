@@ -99,7 +99,7 @@ Five commands are available from the command palette (Ctrl/Cmd+P):
 - **Add a task** - quick capture from anywhere in Obsidian (assign it a hotkey in Settings → Hotkeys): type a title and the quick-add syntax is parsed live (`@label`, `#project`, `p1`–`p4`, dates…), with a preview of what will be applied. Without a `#project` or a date, the task lands in the inbox.
 - **Create a project** and **Create a label** - ask for a name and create it on the server (no note or block needed, so a hotkey works). The dialog lists the closest existing names while you type and refuses a name that already exists.
 
-While typing a `#project` or `@label` token in the task input fields (block input, quick capture, subtask modal, inline title editing), a suggestion popup lists matching existing names: navigate with the arrow keys, accept with Enter/Tab. Names with spaces are quoted automatically. When the typed name matches nothing exactly (2 characters minimum), the last row of the popup offers **+ Create "name"**: accepting it creates the project or label on the server and completes the token. The quotes of the quoted form (`@"urgent"`) are syntax: the suggestions and the name offered for creation are those of the name itself, without the quotes.
+While typing a `#project` or `@label` token in the task input fields (block input, quick capture, inline title editing; `@label` only in the subtask modal, since a subtask stays in its parent's project), a suggestion popup lists matching existing names: navigate with the arrow keys, accept with Enter/Tab. Names with spaces are quoted automatically. When the typed name matches nothing exactly (2 characters minimum), the last row of the popup offers **+ Create "name"**: accepting it creates the project or label on the server and completes the token. The quotes of the quoted form (`@"urgent"`) are syntax: the suggestions and the name offered for creation are those of the name itself, without the quotes.
 
 The block displays:
 
@@ -107,7 +107,7 @@ The block displays:
 - an input field to create a task;
 - the list of tasks matching the filter.
 
-Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it is waiting in the offline queue (*Queued*). Ticking a task also ticks its open subtasks, as the OpenTodo apps do. **Click a task to edit it inline** (anywhere on the row: Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
+Each task shows its title, due date, priority, project and labels, plus a badge when it is recurring or a habit, or when it is waiting in the offline queue (*Queued*). A task with subtasks also shows a small ring, filled up to the share of them already done, next to the `done/total` count (counted over the whole account, so it shows even when the `subtasks` block option is off). Ticking a task also ticks its open subtasks, as the OpenTodo apps do. **Click a task to edit it inline** (anywhere on the row: Enter saves, Escape cancels; switch it off with **Inline editing** in the settings to open the editor window instead); the `+` that appears on hover adds a subtask; Ctrl/Cmd+click (or **View on the server** in the context menu) opens the task in OpenTodo. When saving, the same quick-add syntax as task creation applies: `@label`, `#project`, `p1`–`p4`, dates… are extracted from the edited text and the rest stays the title.
 
 ### Editing tasks
 
@@ -117,7 +117,7 @@ Each task shows its title, due date, priority, project and labels, plus a badge 
 - **View on the server**: open the task page in OpenTodo (same as Ctrl/Cmd+click on the task)
 - **Reschedule**: due today, tomorrow, in one week, or clear the due date
 - **Priority**: P1 to P4
-- **Add a subtask**: inherits the parent's project and due date
+- **Add a subtask**: always created in the parent's project, inherits its due date; a `#project` token naming another project is ignored (the server refuses a subtask outside its parent's project) and a notice says so
 - **Delete**: asks `Delete "task title"?` in a dialog (Cancel / Delete task), then removes the task and its subtasks, as the OpenTodo apps do (sent at once, or queued when the server is unreachable)
 
 Inline title editing is not in the menu: just click the task (or click it with **Inline editing** switched off to open this dialog). Labels are edited in the **Edit task** dialog.
@@ -187,6 +187,8 @@ due = this week
 | `no estimate` | `no estimate` | Tasks without an estimate |
 | `has subtasks` | `has subtasks` | Tasks with at least one subtask |
 | `no subtasks` | `no subtasks` | Tasks without subtasks |
+
+Two of them can also be written as a field comparison, because that is what people type: `due = no date` (`due = no time`, `deadline = no deadline`, `start = no start`) means the bare `no date` keyword, and `priority = p2` (or `priority = 2`) means `p2`. The block builder always writes the short form.
 
 ### Date values
 
@@ -329,6 +331,7 @@ The compared fields themselves stay English, even in French: write `due = today`
 | `3 jours` | +3 days |
 | `cette semaine` / `ce mois` / `ce trimestre` | Current period |
 | `la semaine dernière` / `le mois prochain`… | Relative periods |
+| `sans date`, `sans heure`, `sans échéance` | After `=`: `due = sans date` reads as the bare `sans date` keyword |
 
 ### Quick-add
 

@@ -57,6 +57,7 @@ export const strings: typeof frStrings = {
   "create": "Aanmaken",
   "subtask-of": "Subtaak van \"{title}\"",
   "subtask-placeholder": "Titel… (@label p1 morgen toegestaan)",
+  "subtask-project-ignored": "Een subtaak blijft in het project van de bovenliggende taak: {name} genegeerd",
   "command.refresh": "Vernieuwen",
   "command.insert-block": "Bouw een blok",
   "command.quick-add": "Taak toevoegen",

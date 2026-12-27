@@ -57,6 +57,7 @@ export const strings: typeof frStrings = {
   "create": "作成",
   "subtask-of": "「{title}」のサブタスク",
   "subtask-placeholder": "タイトル…（@ラベル p1 明日 が使えます）",
+  "subtask-project-ignored": "サブタスクは親タスクのプロジェクトに残ります: {name} は無視されました",
   "command.refresh": "更新",
   "command.insert-block": "ブロックを作成",
   "command.quick-add": "タスクを追加",

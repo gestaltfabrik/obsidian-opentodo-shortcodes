@@ -1,4 +1,4 @@
-import { MarkdownRenderChild, setIcon, Notice, Menu, moment } from "obsidian";
+import { MarkdownRenderChild, setIcon, Notice, Menu } from "obsidian";
 import type { App } from "obsidian";
 import type { Task, DueDate } from "./types";
 import type { SyncEngine, WriteOutcome } from "./sync";
@@ -6,13 +6,22 @@ import { parseBlockOptions, type SortMode } from "./blockoptions";
 import { parseFilter, type FilterNode } from "./filter/parser";
 import { extractDefaults } from "./filter/defaults";
 import { groupBySection } from "./grouping";
-import { selectTasks, pageTasks, rowState, subtaskCounts, type SubtaskCount } from "./tasklist";
+import {
+  selectTasks,
+  pageTasks,
+  rowState,
+  subtaskCounts,
+  SelectionMemo,
+  type SubtaskCount,
+} from "./tasklist";
+import { formatDueLabel } from "./duelabel";
 import { parseQuickAdd, buildQuickAddPatch } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
 import { autocompleteCreate } from "./tokencreate";
 import { t, tf } from "./i18n";
 import { todayStr, addDays } from "./dates";
 import { TaskEditorModal } from "./taskeditor";
+import { SubtaskModal } from "./subtaskmodal";
 import { confirmDeleteTask } from "./deletetask";
 import { noticeForFailure } from "./notices";
 import { errorMessage, isNetworkError } from "./neterror";
@@ -24,31 +33,36 @@ const PRIORITY_CSS_VARS: Record<number, string> = {
   4: "var(--ot-p4)",
 };
 
-function formatDueLabel(dateStr: string): string {
-  const today = todayStr();
-  const tomorrowStr = addDays(today, 1);
-  const yesterdayStr = addDays(today, -1);
-
-  const lang = moment.locale() || "fr-FR";
-
-  if (dateStr === today) {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
-  }
-  if (dateStr === tomorrowStr) {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(1, "day");
-  }
-  if (dateStr === yesterdayStr) {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-1, "day");
-  }
-
-  const d = new Date(dateStr + "T00:00:00");
-  const todayDate = new Date(today + "T00:00:00");
-  const diffDays = Math.round((d.getTime() - todayDate.getTime()) / 86400000);
-  if (diffDays > 0 && diffDays <= 6) {
-    return d.toLocaleDateString(lang, { weekday: "long" });
-  }
-
-  return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
+/**
+ * Ring drawn next to the subtask count: an unfilled circle whose outline is
+ * filled up to `progress` (0 to 1), the way the OpenTodo app shows how much
+ * of a task's subtasks are done. SVG, so the stroke stays crisp at any zoom;
+ * the arc starts at 12 o'clock (rotation is set in the stylesheet).
+ */
+function drawSubtaskRing(el: HTMLElement, progress: number) {
+  const radius = 6;
+  const circumference = 2 * Math.PI * radius;
+  const svg = el.createSvg("svg", {
+    cls: "ot-subtask-ring",
+    attr: { viewBox: "0 0 16 16", "aria-hidden": "true" },
+  });
+  svg.createSvg("circle", {
+    cls: "ot-ring-track",
+    attr: { cx: 8, cy: 8, r: radius },
+  });
+  // Nothing done yet: the track alone (a round cap would leave a dot).
+  if (progress <= 0) return;
+  svg.createSvg("circle", {
+    cls: "ot-ring-value",
+    attr: {
+      cx: 8,
+      cy: 8,
+      r: radius,
+      // One dash as long as the done share, then a gap at least as long as
+      // the whole circle: nothing is drawn twice.
+      "stroke-dasharray": `${circumference * progress} ${circumference}`,
+    },
+  });
 }
 
 /** Global display settings, read at render time (see plugin settings). */
@@ -76,6 +90,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   private noMeta = false;
   private visibleCount = 0;
   private sectionVisibleCounts: Map<string, number> = new Map();
+  /** Memo of the filtered list, keyed on the store version and the day. */
+  private selection = new SelectionMemo();
   /**
    * Text typed in the block's "add a task" field, kept across renders: a
    * poll, or creating a project/label, notifies the store and redraws the
@@ -156,6 +172,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     if (engine === this.engine) return;
     this.unsubscribe?.();
     this.engine = engine;
+    // The new store's version starts from zero: the memo would compare
+    // against a number that means nothing on it.
+    this.selection.invalidate();
     this.subscribe();
     this.render();
   }
@@ -297,14 +316,23 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     });
   }
 
-  /** Filter + subtask expansion + sort, shared by both render paths. */
+  /**
+   * Filter + subtask expansion + sort, shared by both render paths. Memoized
+   * on the store version and the day: a notification that changed nothing for
+   * this block (another block's write, another task's edit) does not re-run
+   * the filter.
+   */
   private filterTasks(allTasks: Task[]): Task[] {
-    return selectTasks(allTasks, this.filter!, this.engine, {
-      includeCompleted: this.showCompleted,
-      subtasks: this.showSubtasks,
-      sortMode: this.sortMode,
-      sortDesc: this.sortDesc,
-    });
+    return this.selection.select(
+      { version: this.engine.version, today: todayStr() },
+      () =>
+        selectTasks(allTasks, this.filter!, this.engine, {
+          includeCompleted: this.showCompleted,
+          subtasks: this.showSubtasks,
+          sortMode: this.sortMode,
+          sortDesc: this.sortDesc,
+        }),
+    );
   }
 
   private renderTaskList(el: HTMLElement, tasks: Task[]) {
@@ -620,8 +648,8 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       // subtasks are not listed in the block (`subtasks` option off).
       if (state.subtaskBadge) {
         const subEl = meta.createSpan({ cls: "ot-subtask-count" });
-        const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
-        setIcon(subIcon, "git-merge");
+        const ringEl = subEl.createSpan({ cls: "ot-subtask-icon" });
+        drawSubtaskRing(ringEl, state.subtaskProgress ?? 0);
         subEl.createSpan({ text: state.subtaskBadge });
       }
 
@@ -847,68 +875,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
    * Replaces window.prompt, which is broken in Obsidian mobile webviews.
    */
   private addSubtaskTo(parent: Task) {
-    const doc = this.containerEl.ownerDocument;
-    const overlay = doc.body.createDiv({ cls: "ot-modal-overlay" });
-    const box = overlay.createDiv({ cls: "ot-modal-box" });
-    box.createDiv({ cls: "ot-modal-label", text: t("subtask-of").replace("{title}", parent.title) });
-    const input = box.createEl("input", {
-      type: "text",
-      cls: "ot-modal-input",
-      placeholder: t("subtask-placeholder"),
-    });
-    const btns = box.createDiv({ cls: "ot-modal-btns" });
-    const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
-    const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
-
-    const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: autocompleteCreate(this.engine),
-    });
-    const close = () => {
-      autocomplete.destroy();
-      overlay.remove();
-    };
-
-    let busy = false;
-    const create = async () => {
-      // Enter + click (or two Enter presses) must not create the subtask twice.
-      if (busy) return;
-      const raw = input.value.trim();
-      if (!raw) return close();
-      // Same quick-add syntax as task creation: @label #project p1 p2 demain…
-      const qa = parseQuickAdd(raw, this.engine);
-      if (!qa.title) return close();
-      busy = true;
-      okBtn.setAttribute("disabled", "true");
-      try {
-        const created = await this.engine.pushCreateSubtask(parent.id, qa.title, {
-          projectId: qa.projectId ?? parent.project_id,
-          // Inherit the parent's due date so the subtask stays visible in
-          // date-filtered blocks (e.g. "due = today")
-          due: qa.due ?? parent.due,
-          // @labels typed in the subtask title (they used to be dropped).
-          labels: qa.labels,
-        });
-        new Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
-        close();
-      } catch (e: unknown) {
-        noticeForFailure(e, "create-failed");
-        busy = false;
-        okBtn.removeAttribute("disabled");
-      }
-    };
-
-    okBtn.addEventListener("click", () => void create());
-    cancelBtn.addEventListener("click", close);
-    input.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
-      if (e.key === "Enter") void create();
-      if (e.key === "Escape") close();
-    });
-    overlay.addEventListener("mousedown", (e) => {
-      if (e.target === overlay) close();
-    });
-
-    input.focus();
+    new SubtaskModal(this.app, this.engine, parent).open();
   }
 
   private renderNewTaskInput(el: HTMLElement) {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { selectTasks, pageTasks, rowState, subtaskCounts } from "../src/tasklist";
+import { selectTasks, pageTasks, rowState, subtaskCounts, SelectionMemo } from "../src/tasklist";
 import type { SelectionOptions } from "../src/tasklist";
 import { parseFilter } from "../src/filter/parser";
 import { MockSyncEngine, makeTask, makeLabel } from "./helpers";
@@ -251,6 +251,7 @@ describe("rowState", () => {
     expect(state.queued).toBe(false);
     expect(state.hasMeta).toBe(false);
     expect(state.subtaskBadge).toBeNull();
+    expect(state.subtaskProgress).toBeNull();
   });
 
   it("marks a subtask and a task with children", () => {
@@ -272,6 +273,7 @@ describe("rowState", () => {
     });
     expect(hidden.classes).toEqual([]);
     expect(hidden.subtaskBadge).toBe("0/3");
+    expect(hidden.subtaskProgress).toBe(0);
     expect(hidden.hasMeta).toBe(true);
 
     const listed = rowState(makeTask({ title: "parent" }), {
@@ -281,6 +283,21 @@ describe("rowState", () => {
     });
     expect(listed.classes).toEqual(["ot-task--has-subtasks"]);
     expect(listed.subtaskBadge).toBe("2/3");
+    expect(listed.subtaskProgress).toBeCloseTo(2 / 3);
+  });
+
+  it("gives the done share the ring is filled up to", () => {
+    const task = makeTask({ title: "parent" });
+    const shares: Array<[number, number, number]> = [
+      [1, 4, 0.25],
+      [3, 4, 0.75],
+      [4, 4, 1],
+    ];
+    for (const [done, total, expected] of shares) {
+      const state = rowState(task, { today: TODAY, subtasks: { done, total } });
+      expect(state.subtaskBadge).toBe(`${done}/${total}`);
+      expect(state.subtaskProgress).toBeCloseTo(expected);
+    }
   });
 
   it("has no badge for an empty count", () => {
@@ -289,6 +306,7 @@ describe("rowState", () => {
       subtasks: { done: 0, total: 0 },
     });
     expect(state.subtaskBadge).toBeNull();
+    expect(state.subtaskProgress).toBeNull();
     expect(state.hasMeta).toBe(false);
   });
 
@@ -348,5 +366,64 @@ describe("rowState", () => {
     engine.labels.set(label.id, label);
     const task = makeTask({ title: "t", labels: [label.id] });
     expect(rowState(task, { today: TODAY }).hasMeta).toBe(true);
+  });
+});
+
+describe("SelectionMemo", () => {
+  /** A compute closure that counts how many times it really ran. */
+  function counter() {
+    let runs = 0;
+    const compute = () => {
+      runs++;
+      return [makeTask({ title: `run ${runs}` })];
+    };
+    return { compute, runs: () => runs };
+  }
+
+  it("computes once while the store version and the day stay the same", () => {
+    const memo = new SelectionMemo();
+    const c = counter();
+    const first = memo.select({ version: 3, today: TODAY }, c.compute);
+    const second = memo.select({ version: 3, today: TODAY }, c.compute);
+    expect(c.runs()).toBe(1);
+    expect(second).toBe(first);
+  });
+
+  it("recomputes when the store version moves", () => {
+    const memo = new SelectionMemo();
+    const c = counter();
+    memo.select({ version: 3, today: TODAY }, c.compute);
+    memo.select({ version: 4, today: TODAY }, c.compute);
+    expect(c.runs()).toBe(2);
+  });
+
+  it("recomputes when the day changes under the same version", () => {
+    // A filter resolving "today" must not keep yesterday's answer.
+    const memo = new SelectionMemo();
+    const c = counter();
+    memo.select({ version: 3, today: TODAY }, c.compute);
+    memo.select({ version: 3, today: "2026-12-06" }, c.compute);
+    expect(c.runs()).toBe(2);
+  });
+
+  it("recomputes after invalidate(), even with the same key", () => {
+    // setEngine(): the new store's version means nothing on the old memo.
+    const memo = new SelectionMemo();
+    const c = counter();
+    memo.select({ version: 3, today: TODAY }, c.compute);
+    memo.invalidate();
+    memo.select({ version: 3, today: TODAY }, c.compute);
+    expect(c.runs()).toBe(2);
+  });
+
+  it("does not chain two different days as if they were the same", () => {
+    const memo = new SelectionMemo();
+    const c = counter();
+    memo.select({ version: 1, today: TODAY }, c.compute);
+    memo.select({ version: 2, today: TODAY }, c.compute);
+    memo.select({ version: 1, today: TODAY }, c.compute);
+    // Coming back to an older version is a change too (the key is compared
+    // for equality, not ordered): recomputed, then memoized again.
+    expect(c.runs()).toBe(3);
   });
 });

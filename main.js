@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => OpenTodoShortcodesPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian12 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_SETTINGS = {
@@ -45,6 +45,49 @@ var DEFAULT_STATE = {
   outbox: []
 };
 
+// src/entities.ts
+function blankTask(id) {
+  return {
+    id,
+    title: "",
+    project_id: null,
+    priority: 4,
+    due: null,
+    labels: [],
+    completed_at: null,
+    deleted_at: null,
+    created_at: 0
+  };
+}
+function blankProject(id) {
+  return { id, name: "", parent_id: null, deleted_at: null };
+}
+function blankLabel(id) {
+  return { id, name: "", deleted_at: null };
+}
+function blankSection(id) {
+  return { id, name: "", project_id: "", deleted_at: null };
+}
+function patchEntity(target, patch) {
+  for (const key of Object.keys(patch)) {
+    const value = patch[key];
+    if (value !== void 0) target[key] = value;
+  }
+  return target;
+}
+function normalizeTask(raw) {
+  return patchEntity(blankTask(raw.id), raw);
+}
+function normalizeProject(raw) {
+  return patchEntity(blankProject(raw.id), raw);
+}
+function normalizeLabel(raw) {
+  return patchEntity(blankLabel(raw.id), raw);
+}
+function normalizeSection(raw) {
+  return patchEntity(blankSection(raw.id), raw);
+}
+
 // src/outbox.ts
 var PENDING_ID_PREFIX = "pending:";
 function pendingTaskId(op) {
@@ -55,21 +98,21 @@ function isPendingTaskId(id) {
 }
 function pendingTaskFromOp(op) {
   const p = op.payload;
-  return {
-    id: pendingTaskId(op),
-    title: p.title ?? "",
-    description: p.description,
-    project_id: p.project_id ?? null,
-    parent_id: p.parent_id ?? null,
-    section_id: p.section_id ?? null,
-    priority: p.priority ?? 4,
-    due: p.due ?? null,
-    labels: p.labels ?? [],
-    completed_at: null,
-    deleted_at: null,
-    created_at: op.createdAt,
-    pending: true
-  };
+  return patchEntity(
+    { ...blankTask(pendingTaskId(op)), created_at: op.createdAt, pending: true },
+    {
+      title: p.title,
+      description: p.description,
+      project_id: p.project_id,
+      // Not part of the blank task's required fields: a placeholder has no
+      // parent and no section, spelled out rather than left undefined.
+      parent_id: p.parent_id ?? null,
+      section_id: p.section_id ?? null,
+      priority: p.priority,
+      due: p.due,
+      labels: p.labels
+    }
+  );
 }
 function normalizeOutbox(raw) {
   if (!Array.isArray(raw)) return [];
@@ -323,28 +366,6 @@ function isNetworkError(msg) {
 }
 
 // src/sync.ts
-function blankTask(id) {
-  return {
-    id,
-    title: "",
-    project_id: null,
-    priority: 4,
-    due: null,
-    labels: [],
-    completed_at: null,
-    deleted_at: null,
-    created_at: 0
-  };
-}
-function blankProject(id) {
-  return { id, name: "", parent_id: null, deleted_at: null };
-}
-function blankLabel(id) {
-  return { id, name: "", deleted_at: null };
-}
-function blankSection(id) {
-  return { id, name: "", project_id: "", deleted_at: null };
-}
 function isTransientServerError(e) {
   return e instanceof ApiError && e.status >= 500;
 }
@@ -362,6 +383,12 @@ var SyncEngine = class {
   labels = /* @__PURE__ */ new Map();
   sections = /* @__PURE__ */ new Map();
   listeners = /* @__PURE__ */ new Set();
+  /**
+   * Bumped on every change notification. A reader that memoizes a derived
+   * result (a block's filtered list) keys its memo on it: any applied write,
+   * sync op or setting change makes the version move.
+   */
+  storeVersion = 0;
   api;
   pollIntervalMs;
   startPromise = null;
@@ -425,7 +452,7 @@ var SyncEngine = class {
       if (op.kind !== "update" || !op.taskId) continue;
       const target = this.tasks.get(op.taskId);
       if (!target) continue;
-      Object.assign(target, op.payload);
+      patchEntity(target, op.payload);
       target.queued = true;
     }
   }
@@ -439,10 +466,10 @@ var SyncEngine = class {
         if (!map.has(item.id)) map.set(item.id, item);
       }
     };
-    fill(this.tasks, cache.tasks ?? []);
-    fill(this.projects, cache.projects ?? []);
-    fill(this.labels, cache.labels ?? []);
-    fill(this.sections, cache.sections ?? []);
+    fill(this.tasks, (cache.tasks ?? []).map(normalizeTask));
+    fill(this.projects, (cache.projects ?? []).map(normalizeProject));
+    fill(this.labels, (cache.labels ?? []).map(normalizeLabel));
+    fill(this.sections, (cache.sections ?? []).map(normalizeSection));
   }
   /** Build a snapshot of the current maps for persistence. */
   snapshot() {
@@ -471,7 +498,12 @@ var SyncEngine = class {
     this.listeners.delete(cb);
   }
   notifyListeners() {
+    this.storeVersion++;
     for (const cb of this.listeners) cb();
+  }
+  /** Changes whenever the store notifies its listeners (see notifyListeners). */
+  get version() {
+    return this.storeVersion;
   }
   async start() {
     if (this.startPromise) return this.startPromise;
@@ -511,13 +543,13 @@ var SyncEngine = class {
       this.api.getSections()
     ]);
     this.tasks.clear();
-    for (const t2 of tasks) this.tasks.set(t2.id, t2);
+    for (const t2 of tasks) this.tasks.set(t2.id, normalizeTask(t2));
     this.projects.clear();
-    for (const p of projects) this.projects.set(p.id, p);
+    for (const p of projects) this.projects.set(p.id, normalizeProject(p));
     this.labels.clear();
-    for (const l of labels) this.labels.set(l.id, l);
+    for (const l of labels) this.labels.set(l.id, normalizeLabel(l));
     this.sections.clear();
-    for (const s of sections) this.sections.set(s.id, s);
+    for (const s of sections) this.sections.set(s.id, normalizeSection(s));
     this.materializeOutbox();
     this.notifyCacheChange();
     try {
@@ -636,13 +668,14 @@ var SyncEngine = class {
         break;
     }
   }
+  /**
+   * One op = one field written on the entity, which is created blank when this
+   * device has never seen it. The merge itself lives in entities.ts
+   * (`patchEntity`): this is the only place a dynamic field name is written.
+   */
   applyEntityOp(map, op, blank) {
-    let entity = map.get(op.entityId);
-    if (!entity) {
-      entity = blank(op.entityId);
-      map.set(op.entityId, entity);
-    }
-    entity[op.field] = op.value;
+    const entity = map.get(op.entityId) ?? blank(op.entityId);
+    map.set(op.entityId, patchEntity(entity, { [op.field]: op.value }));
   }
   /** Last failure reported by the exchange loop (see warnExchangeFailure). */
   lastExchangeError = null;
@@ -746,7 +779,7 @@ var SyncEngine = class {
       return this.queueCreate(payload, key);
     }
     try {
-      const created = await this.api.createTask(payload, key);
+      const created = normalizeTask(await this.api.createTask(payload, key));
       this.tasks.set(created.id, created);
       this.notifyCacheChange();
       this.notifyListeners();
@@ -884,7 +917,7 @@ var SyncEngine = class {
    */
   async refreshTaskFromServer(taskId) {
     try {
-      const fresh = await this.api.getTask(taskId);
+      const fresh = normalizeTask(await this.api.getTask(taskId));
       this.tasks.set(fresh.id, fresh);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
@@ -897,10 +930,10 @@ var SyncEngine = class {
   /** Send one queued op to the server and apply its answer locally. */
   async replayOp(op) {
     if (op.kind === "create") {
-      const created = await this.api.createTask(
+      const created = normalizeTask(await this.api.createTask(
         op.payload,
         op.id
-      );
+      ));
       const pendingId = pendingTaskId(op);
       this.removeOutboxItem(op);
       this.tasks.delete(pendingId);
@@ -913,7 +946,7 @@ var SyncEngine = class {
       throw new ApiError(404, `OpenTodo API 404: task ${target} was never created`);
     }
     if (op.kind === "update") {
-      const updated = await this.api.updateTask(target, op.payload);
+      const updated = normalizeTask(await this.api.updateTask(target, op.payload));
       this.removeOutboxItem(op);
       this.tasks.set(updated.id, updated);
       return;
@@ -949,7 +982,7 @@ var SyncEngine = class {
    * which keeps one key per name for the retry window).
    */
   async pushCreateProject(name, idempotencyKey) {
-    const created = await this.api.createProject(name, idempotencyKey);
+    const created = normalizeProject(await this.api.createProject(name, idempotencyKey));
     this.projects.set(created.id, created);
     this.notifyCacheChange();
     this.notifyListeners();
@@ -957,7 +990,7 @@ var SyncEngine = class {
   }
   /** Create a label from its name (palette command, autocomplete popup). */
   async pushCreateLabel(name, idempotencyKey) {
-    const created = await this.api.createLabel(name, idempotencyKey);
+    const created = normalizeLabel(await this.api.createLabel(name, idempotencyKey));
     this.labels.set(created.id, created);
     this.notifyCacheChange();
     this.notifyListeners();
@@ -1023,7 +1056,7 @@ var SyncEngine = class {
       return this.queueUpdate(id, patch);
     }
     try {
-      const updated = await this.api.updateTask(id, patch);
+      const updated = normalizeTask(await this.api.updateTask(id, patch));
       this.tasks.set(updated.id, updated);
       this.notifyCacheChange();
       this.notifyListeners();
@@ -1042,7 +1075,7 @@ var SyncEngine = class {
   queueUpdate(taskId, patch) {
     const pending = this.outbox.find((op) => op.kind === "update" && op.taskId === taskId);
     if (pending) {
-      Object.assign(pending.payload, patch);
+      patchEntity(pending.payload, patch);
     } else {
       this.outbox.push({
         id: crypto.randomUUID(),
@@ -1054,7 +1087,7 @@ var SyncEngine = class {
     }
     const task = this.tasks.get(taskId);
     if (task) {
-      Object.assign(task, patch);
+      patchEntity(task, patch);
       task.queued = true;
     }
     this.onOutboxChange?.([...this.outbox]);
@@ -1176,7 +1209,7 @@ var SyncEngine = class {
 };
 
 // src/renderer.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 
 // src/blockoptions.ts
 function parseBlockOptions(source) {
@@ -1435,6 +1468,7 @@ var strings = {
   "create": "Cr\xE9er",
   "subtask-of": "Sous-t\xE2che de \xAB {title} \xBB",
   "subtask-placeholder": "Titre\u2026 (@\xE9tiquette p1 demain accept\xE9s)",
+  "subtask-project-ignored": "Une sous-t\xE2che reste dans le projet de son parent : \xAB {name} \xBB ignor\xE9",
   "command.refresh": "Rafra\xEEchir",
   "command.insert-block": "Construire un bloc",
   "command.quick-add": "Ajouter une t\xE2che",
@@ -1612,6 +1646,7 @@ var strings2 = {
   "create": "Create",
   "subtask-of": 'Subtask of "{title}"',
   "subtask-placeholder": "Title\u2026 (@label p1 tomorrow accepted)",
+  "subtask-project-ignored": "A subtask stays in its parent's project: {name} ignored",
   "command.refresh": "Refresh",
   "command.insert-block": "Build a block",
   "command.quick-add": "Add a task",
@@ -1788,6 +1823,7 @@ var strings3 = {
   "create": "Erstellen",
   "subtask-of": 'Teilaufgabe von "{title}"',
   "subtask-placeholder": "Titel\u2026 (@label p1 morgen m\xF6glich)",
+  "subtask-project-ignored": "Eine Teilaufgabe bleibt im Projekt der \xFCbergeordneten Aufgabe: {name} ignoriert",
   "command.refresh": "Aktualisieren",
   "command.insert-block": "Block erstellen",
   "command.quick-add": "Aufgabe hinzuf\xFCgen",
@@ -1964,6 +2000,7 @@ var strings4 = {
   "create": "Crear",
   "subtask-of": 'Subtarea de "{title}"',
   "subtask-placeholder": "T\xEDtulo\u2026 (@etiqueta p1 ma\xF1ana aceptados)",
+  "subtask-project-ignored": "Una subtarea se queda en el proyecto de su tarea principal: {name} ignorado",
   "command.refresh": "Actualizar",
   "command.insert-block": "Crear un bloque",
   "command.quick-add": "A\xF1adir una tarea",
@@ -2140,6 +2177,7 @@ var strings5 = {
   "create": "Crea",
   "subtask-of": 'Sottocomito di "{title}"',
   "subtask-placeholder": "Titolo\u2026 (@etichetta p1 domani accettati)",
+  "subtask-project-ignored": "Una sottoattivit\xE0 resta nel progetto dell'attivit\xE0 principale: {name} ignorato",
   "command.refresh": "Aggiorna",
   "command.insert-block": "Crea un blocco",
   "command.quick-add": "Aggiungi un'attivit\xE0",
@@ -2316,6 +2354,7 @@ var strings6 = {
   "create": "Aanmaken",
   "subtask-of": 'Subtaak van "{title}"',
   "subtask-placeholder": "Titel\u2026 (@label p1 morgen toegestaan)",
+  "subtask-project-ignored": "Een subtaak blijft in het project van de bovenliggende taak: {name} genegeerd",
   "command.refresh": "Vernieuwen",
   "command.insert-block": "Bouw een blok",
   "command.quick-add": "Taak toevoegen",
@@ -2492,6 +2531,7 @@ var strings7 = {
   "create": "Utw\xF3rz",
   "subtask-of": 'Podzadanie dla "{title}"',
   "subtask-placeholder": "Tytu\u0142\u2026 (@etykieta p1 jutro dozwolone)",
+  "subtask-project-ignored": "Podzadanie zostaje w projekcie zadania nadrz\u0119dnego: {name} zignorowano",
   "command.refresh": "Od\u015Bwie\u017C",
   "command.insert-block": "Utw\xF3rz blok",
   "command.quick-add": "Dodaj zadanie",
@@ -2668,6 +2708,7 @@ var strings8 = {
   "create": "Criar",
   "subtask-of": 'Subtarefa de "{title}"',
   "subtask-placeholder": "T\xEDtulo\u2026 (@etiqueta p1 amanh\xE3 aceites)",
+  "subtask-project-ignored": "Uma subtarefa fica no projeto da tarefa principal: {name} ignorado",
   "command.refresh": "Atualizar",
   "command.insert-block": "Criar um bloco",
   "command.quick-add": "Adicionar uma tarefa",
@@ -2844,6 +2885,7 @@ var strings9 = {
   "create": "Olu\u015Ftur",
   "subtask-of": '"{title}" alt g\xF6revi',
   "subtask-placeholder": "Ba\u015Fl\u0131k\u2026 (@etiket p1 yar\u0131n kabul edilir)",
+  "subtask-project-ignored": "Alt g\xF6rev, \xFCst g\xF6revinin projesinde kal\u0131r: {name} yok say\u0131ld\u0131",
   "command.refresh": "Yenile",
   "command.insert-block": "Blok olu\u015Ftur",
   "command.quick-add": "G\xF6rev ekle",
@@ -3020,6 +3062,7 @@ var strings10 = {
   "create": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
   "subtask-of": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0434\u043B\u044F \xAB{title}\xBB",
   "subtask-placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u2026 (@\u043C\u0435\u0442\u043A\u0430 p1 \u0437\u0430\u0432\u0442\u0440\u0430 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044E\u0442\u0441\u044F)",
+  "subtask-project-ignored": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0432 \u043F\u0440\u043E\u0435\u043A\u0442\u0435 \u0440\u043E\u0434\u0438\u0442\u0435\u043B\u044C\u0441\u043A\u043E\u0439 \u0437\u0430\u0434\u0430\u0447\u0438: {name} \u043F\u0440\u043E\u0438\u0433\u043D\u043E\u0440\u0438\u0440\u043E\u0432\u0430\u043D",
   "command.refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
   "command.insert-block": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u043B\u043E\u043A",
   "command.quick-add": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
@@ -3205,6 +3248,7 @@ var strings11 = {
   "create": "Creare",
   "subtask-of": "Subsarcin\u0103 a \u201E{title}\u201D",
   "subtask-placeholder": "Titlu\u2026 (@etichet\u0103 p1 m\xE2ine acceptate)",
+  "subtask-project-ignored": "O subtaref\u0103 r\u0103m\xE2ne \xEEn proiectul sarcinii p\u0103rinte: {name} ignorat",
   "command.refresh": "Re\xEEmprosp\u0103teaz\u0103",
   "command.insert-block": "Creeaz\u0103 un bloc",
   "command.quick-add": "Adaug\u0103 o sarcin\u0103",
@@ -3387,6 +3431,7 @@ var strings12 = {
   "create": "\u4F5C\u6210",
   "subtask-of": "\u300C{title}\u300D\u306E\u30B5\u30D6\u30BF\u30B9\u30AF",
   "subtask-placeholder": "\u30BF\u30A4\u30C8\u30EB\u2026\uFF08@\u30E9\u30D9\u30EB p1 \u660E\u65E5 \u304C\u4F7F\u3048\u307E\u3059\uFF09",
+  "subtask-project-ignored": "\u30B5\u30D6\u30BF\u30B9\u30AF\u306F\u89AA\u30BF\u30B9\u30AF\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u6B8B\u308A\u307E\u3059: {name} \u306F\u7121\u8996\u3055\u308C\u307E\u3057\u305F",
   "command.refresh": "\u66F4\u65B0",
   "command.insert-block": "\u30D6\u30ED\u30C3\u30AF\u3092\u4F5C\u6210",
   "command.quick-add": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
@@ -3563,6 +3608,7 @@ var strings13 = {
   "create": "\u5EFA\u7ACB",
   "subtask-of": "\u300C{title}\u300D\u7684\u5B50\u4EFB\u52D9",
   "subtask-placeholder": "\u6A19\u984C\u2026\uFF08\u53EF\u7528 @\u6A19\u7C64 p1 \u660E\u5929\uFF09",
+  "subtask-project-ignored": "\u5B50\u4EFB\u52D9\u6703\u7559\u5728\u4E0A\u5C64\u4EFB\u52D9\u7684\u5C08\u6848\u4E2D\uFF1A{name} \u5DF2\u5FFD\u7565",
   "command.refresh": "\u91CD\u65B0\u6574\u7406",
   "command.insert-block": "\u5EFA\u7ACB\u5340\u584A",
   "command.quick-add": "\u65B0\u589E\u4EFB\u52D9",
@@ -3804,6 +3850,11 @@ var KEYWORD_ALIASES = {
   "ouvert": "open"
 };
 var COMPARE_FIELDS = /* @__PURE__ */ new Set(["due", "created", "deadline", "start", "completed"]);
+var NO_FIELD_VALUES = {
+  due: { "no date": "date", "no time": "time", "sans date": "date", "sans heure": "time" },
+  deadline: { "no deadline": "deadline", "sans \xE9ch\xE9ance": "deadline" },
+  start: { "no start": "start" }
+};
 var WEEKDAYS = /* @__PURE__ */ new Set([
   // English
   "monday",
@@ -4019,8 +4070,21 @@ function parseAtom(s) {
       s.skipWhitespace();
       const op = tryReadOp(s);
       if (op) {
+        const noField = op === "=" ? readNoFieldValue(s, field) : null;
+        if (noField) return { type: "noField", field: noField };
         const value = readDateValue(s);
         return { type: "comparison", field, op, value };
+      }
+      s.pos = savedPos;
+    }
+  }
+  {
+    const savedPos = s.pos;
+    if (s.matchWord("priority")) {
+      s.skipWhitespace();
+      if (tryReadOp(s) === "=") {
+        const value = readPriorityValue(s);
+        if (value !== null) return { type: "priority", value };
       }
       s.pos = savedPos;
     }
@@ -4106,6 +4170,31 @@ function tryReadOp(s) {
   if (s.match("=")) return "=";
   if (s.matchWord("before")) return "before";
   if (s.matchWord("after")) return "after";
+  return null;
+}
+function readNoFieldValue(s, field) {
+  const spellings = NO_FIELD_VALUES[field];
+  if (!spellings) return null;
+  const longestFirst = Object.keys(spellings).sort((a, b) => b.length - a.length);
+  for (const text of longestFirst) {
+    const savedPos = s.pos;
+    if (s.matchWord(text)) return spellings[text];
+    s.pos = savedPos;
+  }
+  return null;
+}
+function readPriorityValue(s) {
+  const savedPos = s.pos;
+  const digits = readNumber(s);
+  if (digits !== null) {
+    const value = parseInt(digits, 10);
+    if (value >= 1 && value <= 4) return value;
+    s.pos = savedPos;
+    return null;
+  }
+  for (let i = 1; i <= 4; i++) {
+    if (s.matchWord(`p${i}`)) return i;
+  }
   return null;
 }
 function readDateValue(s) {
@@ -4678,6 +4767,26 @@ function selectTasks(allTasks, filter, engine, opts) {
   });
   return matched;
 }
+var SelectionMemo = class {
+  key = null;
+  tasks = [];
+  /**
+   * The list for this store version and day, recomputed only when one of the
+   * two changed. `compute` is what a caller would otherwise run every time.
+   */
+  select(key, compute) {
+    const k = `${key.version}|${key.today}`;
+    if (k !== this.key) {
+      this.key = k;
+      this.tasks = compute();
+    }
+    return this.tasks;
+  }
+  /** Drop the memo (the store instance was replaced: its version means nothing). */
+  invalidate() {
+    this.key = null;
+  }
+};
 function pageTasks(items, paging) {
   if (paging.limit !== null) {
     const display = items.slice(0, paging.limit);
@@ -4734,8 +4843,44 @@ function rowState(task, opts) {
     pending,
     queued,
     hasMeta,
-    subtaskBadge: subtasks ? `${subtasks.done}/${subtasks.total}` : null
+    subtaskBadge: subtasks ? `${subtasks.done}/${subtasks.total}` : null,
+    subtaskProgress: subtasks ? subtasks.done / subtasks.total : null
   };
+}
+
+// src/duelabel.ts
+var import_obsidian3 = require("obsidian");
+function memoByKey(build) {
+  const cache = /* @__PURE__ */ new Map();
+  return (key) => {
+    let hit = cache.get(key);
+    if (hit === void 0) {
+      hit = build(key);
+      cache.set(key, hit);
+    }
+    return hit;
+  };
+}
+var relativeDayFormat = memoByKey(
+  (lang) => new Intl.RelativeTimeFormat(lang, { numeric: "auto" })
+);
+var weekdayFormat = memoByKey((lang) => new Intl.DateTimeFormat(lang, { weekday: "long" }));
+var shortDayFormat = memoByKey(
+  (lang) => new Intl.DateTimeFormat(lang, { day: "numeric", month: "short" })
+);
+function formatDueLabel(dateStr) {
+  const today = todayStr();
+  const tomorrowStr = addDays(today, 1);
+  const yesterdayStr = addDays(today, -1);
+  const lang = import_obsidian3.moment.locale() || "fr-FR";
+  if (dateStr === today) return relativeDayFormat(lang).format(0, "day");
+  if (dateStr === tomorrowStr) return relativeDayFormat(lang).format(1, "day");
+  if (dateStr === yesterdayStr) return relativeDayFormat(lang).format(-1, "day");
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
+  const todayDate = /* @__PURE__ */ new Date(today + "T00:00:00");
+  const diffDays = Math.round((d.getTime() - todayDate.getTime()) / 864e5);
+  if (diffDays > 0 && diffDays <= 6) return weekdayFormat(lang).format(d);
+  return shortDayFormat(lang).format(d);
 }
 
 // src/quickadd.ts
@@ -4926,6 +5071,9 @@ function listNames(engine, prefix) {
   const source = prefix === "#" ? [...engine.projects.values()].filter((p) => !p.deleted_at && !p.archived) : [...engine.labels.values()].filter((l) => !l.deleted_at);
   return source.map((x) => x.name).sort((a, b) => a.localeCompare(b));
 }
+function acceptsPrefix(prefix, prefixes) {
+  return !prefixes || prefixes.includes(prefix);
+}
 function createCandidate(typed, matches) {
   const name = typed.trim();
   if (name.length < 2) return null;
@@ -4947,6 +5095,10 @@ function attachAutocomplete(input, engine, opts) {
   };
   const show = (token, start) => {
     const prefix = token[0];
+    if (!acceptsPrefix(prefix, opts?.prefixes)) {
+      dismiss();
+      return;
+    }
     const typed = typedName(token);
     const query = typed.toLowerCase();
     const matches = listNames(engine, prefix).filter(
@@ -5109,15 +5261,15 @@ function attachAutocomplete(input, engine, opts) {
 }
 
 // src/tokencreate.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian5 = require("obsidian");
 
 // src/notices.ts
-var import_obsidian3 = require("obsidian");
+var import_obsidian4 = require("obsidian");
 function noticeForError(msg, fallback) {
   if (isNetworkError(msg)) {
-    new import_obsidian3.Notice(t("offline-create"));
+    new import_obsidian4.Notice(t("offline-create"));
   } else {
-    new import_obsidian3.Notice(fallback);
+    new import_obsidian4.Notice(fallback);
   }
 }
 function noticeForFailure(e, key) {
@@ -5153,12 +5305,12 @@ async function createTokenEntity(engine, prefix, name) {
     if (prefix === "#") {
       const project = await engine.pushCreateProject(name, key);
       retryKeys.delete(retryId(prefix, name));
-      new import_obsidian4.Notice(tf("project-created")(project.name));
+      new import_obsidian5.Notice(tf("project-created")(project.name));
       return { id: project.id, name: project.name };
     }
     const label = await engine.pushCreateLabel(name, key);
     retryKeys.delete(retryId(prefix, name));
-    new import_obsidian4.Notice(tf("label-created")(label.name));
+    new import_obsidian5.Notice(tf("label-created")(label.name));
     return { id: label.id, name: label.name };
   } catch (e) {
     noticeForFailure(e, "create-failed");
@@ -5170,11 +5322,11 @@ function autocompleteCreate(engine) {
 }
 
 // src/taskeditor.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/namemodal.ts
-var import_obsidian5 = require("obsidian");
-var NameModal = class extends import_obsidian5.Modal {
+var import_obsidian6 = require("obsidian");
+var NameModal = class extends import_obsidian6.Modal {
   constructor(app, opts) {
     super(app);
     this.opts = opts;
@@ -5253,11 +5405,11 @@ var NameModal = class extends import_obsidian5.Modal {
 };
 
 // src/deletetask.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/confirmmodal.ts
-var import_obsidian6 = require("obsidian");
-var ConfirmModal = class extends import_obsidian6.Modal {
+var import_obsidian7 = require("obsidian");
+var ConfirmModal = class extends import_obsidian7.Modal {
   constructor(app, opts) {
     super(app);
     this.opts = opts;
@@ -5306,7 +5458,7 @@ function confirmDeleteTask(app, engine, task, opts = {}) {
     dimBackground: opts.dimBackground,
     onConfirm: async () => {
       const outcome = await engine.pushDeleteTask(task.id);
-      new import_obsidian7.Notice(outcome === "queued" ? t("change-queued") : t("task-deleted"));
+      new import_obsidian8.Notice(outcome === "queued" ? t("change-queued") : t("task-deleted"));
       opts.onDeleted?.();
     }
   }).open();
@@ -5342,7 +5494,7 @@ function dueToText(due) {
   return due.time ? `${due.date} ${due.time}` : due.date;
 }
 var NEW_PROJECT = "__new__";
-var TaskEditorModal = class extends import_obsidian8.Modal {
+var TaskEditorModal = class extends import_obsidian9.Modal {
   constructor(app, engine, task) {
     super(app);
     this.engine = engine;
@@ -5376,7 +5528,7 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
       cls: "opentodo-editor-cal-btn",
       attr: { "aria-label": t("editor.pick-date"), title: t("editor.pick-date") }
     });
-    (0, import_obsidian8.setIcon)(calBtn, "calendar");
+    (0, import_obsidian9.setIcon)(calBtn, "calendar");
     calBtn.addEventListener("click", () => {
       const due = parseDueText(dueInput.value, this.engine);
       datePicker.value = due?.date ?? "";
@@ -5454,7 +5606,7 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
       });
     });
     const projChevron = projWrap.createSpan({ cls: "opentodo-editor-select-chevron" });
-    (0, import_obsidian8.setIcon)(projChevron, "chevron-down");
+    (0, import_obsidian9.setIcon)(projChevron, "chevron-down");
     const labelIds = new Set(this.task.labels ?? []);
     const labelRow = this.field(el, "editor.labels").createDiv({
       cls: "opentodo-editor-labels"
@@ -5521,7 +5673,7 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
       deleteBtn.setAttribute("disabled", "true");
       try {
         const outcome = await this.engine.pushUpdateTask(this.task.id, patch);
-        new import_obsidian8.Notice(outcome === "queued" ? t("change-queued") : t("task-saved"));
+        new import_obsidian9.Notice(outcome === "queued" ? t("change-queued") : t("task-saved"));
         this.close();
       } catch (e) {
         noticeForFailure(e, "update-failed");
@@ -5586,6 +5738,89 @@ var TaskEditorModal = class extends import_obsidian8.Modal {
   }
 };
 
+// src/subtaskmodal.ts
+var import_obsidian10 = require("obsidian");
+function subtaskDefaults(qa, parent) {
+  return {
+    projectId: parent.project_id,
+    due: qa.due ?? parent.due,
+    labels: qa.labels,
+    ignoredProject: qa.projectId !== null && qa.projectId !== parent.project_id ? qa.projectId : null
+  };
+}
+var SubtaskModal = class extends import_obsidian10.Modal {
+  constructor(app, engine, parent) {
+    super(app);
+    this.engine = engine;
+    this.parent = parent;
+  }
+  busy = false;
+  autocomplete = null;
+  onOpen() {
+    const el = this.contentEl;
+    this.modalEl.addClass("opentodo-subtask-modal");
+    this.titleEl.setText(t("subtask-of").replace("{title}", this.parent.title));
+    const input = el.createEl("input", {
+      type: "text",
+      cls: "opentodo-subtask-input",
+      placeholder: t("subtask-placeholder")
+    });
+    const footer = el.createDiv({ cls: "opentodo-subtask-footer" });
+    const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
+    const okBtn = footer.createEl("button", { cls: "mod-cta", text: t("create") });
+    const create = async () => {
+      if (this.busy) return;
+      const raw = input.value.trim();
+      if (!raw) return this.close();
+      const qa = parseQuickAdd(raw, this.engine);
+      if (!qa.title) return this.close();
+      this.busy = true;
+      input.disabled = true;
+      okBtn.setAttribute("disabled", "true");
+      try {
+        const plan = subtaskDefaults(qa, this.parent);
+        const created = await this.engine.pushCreateSubtask(this.parent.id, qa.title, {
+          projectId: plan.projectId,
+          due: plan.due,
+          labels: plan.labels
+        });
+        if (plan.ignoredProject) {
+          const name = this.engine.getProjectName(plan.ignoredProject) ?? plan.ignoredProject;
+          new import_obsidian10.Notice(t("subtask-project-ignored").replace("{name}", name));
+        }
+        new import_obsidian10.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
+        this.close();
+      } catch (e) {
+        noticeForFailure(e, "create-failed");
+        this.busy = false;
+        input.disabled = false;
+        okBtn.removeAttribute("disabled");
+        input.focus();
+      }
+    };
+    this.autocomplete = attachAutocomplete(input, this.engine, {
+      onCreate: autocompleteCreate(this.engine),
+      prefixes: ["@"]
+    });
+    input.addEventListener("keydown", (e) => {
+      if (this.autocomplete?.isOpen() || this.autocomplete?.isBusy()) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void create();
+      } else if (e.key === "Escape") {
+        this.close();
+      }
+    });
+    okBtn.addEventListener("click", () => void create());
+    cancelBtn.addEventListener("click", () => this.close());
+    window.setTimeout(() => input.focus(), 10);
+  }
+  onClose() {
+    this.autocomplete?.destroy();
+    this.autocomplete = null;
+  }
+};
+
 // src/renderer.ts
 var PRIORITY_CSS_VARS = {
   1: "var(--ot-p1)",
@@ -5593,29 +5828,31 @@ var PRIORITY_CSS_VARS = {
   3: "var(--ot-p3)",
   4: "var(--ot-p4)"
 };
-function formatDueLabel(dateStr) {
-  const today = todayStr();
-  const tomorrowStr = addDays(today, 1);
-  const yesterdayStr = addDays(today, -1);
-  const lang = import_obsidian9.moment.locale() || "fr-FR";
-  if (dateStr === today) {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
-  }
-  if (dateStr === tomorrowStr) {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(1, "day");
-  }
-  if (dateStr === yesterdayStr) {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-1, "day");
-  }
-  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
-  const todayDate = /* @__PURE__ */ new Date(today + "T00:00:00");
-  const diffDays = Math.round((d.getTime() - todayDate.getTime()) / 864e5);
-  if (diffDays > 0 && diffDays <= 6) {
-    return d.toLocaleDateString(lang, { weekday: "long" });
-  }
-  return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
+function drawSubtaskRing(el, progress) {
+  const radius = 6;
+  const circumference = 2 * Math.PI * radius;
+  const svg = el.createSvg("svg", {
+    cls: "ot-subtask-ring",
+    attr: { viewBox: "0 0 16 16", "aria-hidden": "true" }
+  });
+  svg.createSvg("circle", {
+    cls: "ot-ring-track",
+    attr: { cx: 8, cy: 8, r: radius }
+  });
+  if (progress <= 0) return;
+  svg.createSvg("circle", {
+    cls: "ot-ring-value",
+    attr: {
+      cx: 8,
+      cy: 8,
+      r: radius,
+      // One dash as long as the done share, then a gap at least as long as
+      // the whole circle: nothing is drawn twice.
+      "stroke-dasharray": `${circumference * progress} ${circumference}`
+    }
+  });
 }
-var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
+var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
   constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName, app, display) {
     super(containerEl);
     this.source = source;
@@ -5657,6 +5894,8 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
   noMeta = false;
   visibleCount = 0;
   sectionVisibleCounts = /* @__PURE__ */ new Map();
+  /** Memo of the filtered list, keyed on the store version and the day. */
+  selection = new SelectionMemo();
   /**
    * Text typed in the block's "add a task" field, kept across renders: a
    * poll, or creating a project/label, notifies the store and redraws the
@@ -5704,6 +5943,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     if (engine === this.engine) return;
     this.unsubscribe?.();
     this.engine = engine;
+    this.selection.invalidate();
     this.subscribe();
     this.render();
   }
@@ -5764,7 +6004,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     countEl.setText(tf("task-count")(openCount, doneCount));
     header.createSpan({ cls: "ot-header-sep", text: "\xB7" });
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
-    (0, import_obsidian9.setIcon)(refreshBtn, "refresh-cw");
+    (0, import_obsidian11.setIcon)(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
     refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
@@ -5801,14 +6041,22 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       void this.engine.retry();
     });
   }
-  /** Filter + subtask expansion + sort, shared by both render paths. */
+  /**
+   * Filter + subtask expansion + sort, shared by both render paths. Memoized
+   * on the store version and the day: a notification that changed nothing for
+   * this block (another block's write, another task's edit) does not re-run
+   * the filter.
+   */
   filterTasks(allTasks) {
-    return selectTasks(allTasks, this.filter, this.engine, {
-      includeCompleted: this.showCompleted,
-      subtasks: this.showSubtasks,
-      sortMode: this.sortMode,
-      sortDesc: this.sortDesc
-    });
+    return this.selection.select(
+      { version: this.engine.version, today: todayStr() },
+      () => selectTasks(allTasks, this.filter, this.engine, {
+        includeCompleted: this.showCompleted,
+        subtasks: this.showSubtasks,
+        sortMode: this.sortMode,
+        sortDesc: this.sortDesc
+      })
+    );
   }
   renderTaskList(el, tasks) {
     const page = pageTasks(tasks, {
@@ -5927,7 +6175,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     if (canEdit) {
       const checkBtn = checkWrap.createEl("button", { cls: markCls });
       checkBtn.style.setProperty("--ot-prio-color", color);
-      if (task.completed_at) (0, import_obsidian9.setIcon)(checkBtn, "check");
+      if (task.completed_at) (0, import_obsidian11.setIcon)(checkBtn, "check");
       checkBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         checkBtn.setAttribute("disabled", "true");
@@ -5940,7 +6188,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     } else {
       const checkMark = checkWrap.createDiv({ cls: markCls + " ot-check--static" });
       checkMark.style.setProperty("--ot-prio-color", color);
-      if (task.completed_at) (0, import_obsidian9.setIcon)(checkMark, "check");
+      if (task.completed_at) (0, import_obsidian11.setIcon)(checkMark, "check");
     }
     const body = row.createDiv({ cls: "ot-task-body" });
     const titleRow = body.createDiv({ cls: "ot-title-row" });
@@ -5954,7 +6202,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     }
     if (canEdit) {
       const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
-      (0, import_obsidian9.setIcon)(addSubBtn, "plus");
+      (0, import_obsidian11.setIcon)(addSubBtn, "plus");
       addSubBtn.setAttribute("aria-label", t("add-subtask"));
       addSubBtn.setAttribute("title", t("add-subtask"));
       addSubBtn.addEventListener("click", (e) => {
@@ -6006,14 +6254,14 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
           dueEl.addClass("ot-due--overdue");
         }
         const icon = dueEl.createSpan({ cls: "ot-due-icon" });
-        (0, import_obsidian9.setIcon)(icon, "calendar");
+        (0, import_obsidian11.setIcon)(icon, "calendar");
         const label = formatDueLabel(task.due.date);
         dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
       }
       if (prio < 4) {
         const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
         const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
-        (0, import_obsidian9.setIcon)(prioIcon, "bar-chart-2");
+        (0, import_obsidian11.setIcon)(prioIcon, "bar-chart-2");
         prioEl.createSpan({ text: `P${prio}` });
       }
       if (task.project_id) {
@@ -6021,26 +6269,26 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         if (projName) {
           const projEl = meta.createSpan({ cls: "ot-project" });
           const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
-          (0, import_obsidian9.setIcon)(projIcon, "folder");
+          (0, import_obsidian11.setIcon)(projIcon, "folder");
           projEl.createSpan({ text: projName });
         }
       }
       if (task.recurrence) {
         const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
         const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
-        (0, import_obsidian9.setIcon)(recIcon, "repeat");
+        (0, import_obsidian11.setIcon)(recIcon, "repeat");
         recEl.createSpan({ text: t("badge.recurring") });
       }
       if (task.habit) {
         const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
         const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
-        (0, import_obsidian9.setIcon)(habitIcon, "flame");
+        (0, import_obsidian11.setIcon)(habitIcon, "flame");
         habitEl.createSpan({ text: t("badge.habit") });
       }
       if (state.subtaskBadge) {
         const subEl = meta.createSpan({ cls: "ot-subtask-count" });
-        const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
-        (0, import_obsidian9.setIcon)(subIcon, "git-merge");
+        const ringEl = subEl.createSpan({ cls: "ot-subtask-icon" });
+        drawSubtaskRing(ringEl, state.subtaskProgress ?? 0);
         subEl.createSpan({ text: state.subtaskBadge });
       }
       for (const lid of task.labels ?? []) {
@@ -6065,18 +6313,18 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
    * mistaken entry). The edits queued behind the creation go with it.
    */
   openQueuedMenu(evt, task) {
-    const menu = new import_obsidian9.Menu();
+    const menu = new import_obsidian11.Menu();
     menu.addItem(
       (item) => item.setTitle(t("queue.remove")).setIcon("trash").onClick(() => {
         this.engine.dropOutboxItem(task.id);
-        new import_obsidian9.Notice(tf("queue.removed")(task.title));
+        new import_obsidian11.Notice(tf("queue.removed")(task.title));
       })
     );
     menu.showAtMouseEvent(evt);
   }
   /** Context menu: quick date/priority edits, title, subtask, delete. */
   openTaskMenu(evt, task) {
-    const menu = new import_obsidian9.Menu();
+    const menu = new import_obsidian11.Menu();
     menu.addItem(
       (item) => item.setTitle(t("due-today")).setIcon("calendar-check").onClick(async () => {
         await this.updateTaskSafe(task.id, { due: { date: todayStr() } });
@@ -6147,7 +6395,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
   }
   /** Say that a change was kept in the queue (the server was unreachable). */
   notifyQueued(outcome) {
-    if (outcome === "queued") new import_obsidian9.Notice(t("change-queued"));
+    if (outcome === "queued") new import_obsidian11.Notice(t("change-queued"));
   }
   /** Inline title edit: replaces the row with an input, Enter saves. */
   editTaskTitle(task) {
@@ -6178,7 +6426,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
       if (Object.keys(patch).length > 0) {
         const outcome = await this.updateTaskSafe(task.id, patch);
-        if (outcome === "sent") new import_obsidian9.Notice(t("title-saved"));
+        if (outcome === "sent") new import_obsidian11.Notice(t("title-saved"));
       }
       this.render();
     };
@@ -6212,67 +6460,12 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
    * Replaces window.prompt, which is broken in Obsidian mobile webviews.
    */
   addSubtaskTo(parent) {
-    const doc = this.containerEl.ownerDocument;
-    const overlay = doc.body.createDiv({ cls: "ot-modal-overlay" });
-    const box = overlay.createDiv({ cls: "ot-modal-box" });
-    box.createDiv({ cls: "ot-modal-label", text: t("subtask-of").replace("{title}", parent.title) });
-    const input = box.createEl("input", {
-      type: "text",
-      cls: "ot-modal-input",
-      placeholder: t("subtask-placeholder")
-    });
-    const btns = box.createDiv({ cls: "ot-modal-btns" });
-    const cancelBtn = btns.createEl("button", { cls: "mod-muted", text: t("cancel") });
-    const okBtn = btns.createEl("button", { cls: "mod-cta", text: t("create") });
-    const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: autocompleteCreate(this.engine)
-    });
-    const close = () => {
-      autocomplete.destroy();
-      overlay.remove();
-    };
-    let busy = false;
-    const create = async () => {
-      if (busy) return;
-      const raw = input.value.trim();
-      if (!raw) return close();
-      const qa = parseQuickAdd(raw, this.engine);
-      if (!qa.title) return close();
-      busy = true;
-      okBtn.setAttribute("disabled", "true");
-      try {
-        const created = await this.engine.pushCreateSubtask(parent.id, qa.title, {
-          projectId: qa.projectId ?? parent.project_id,
-          // Inherit the parent's due date so the subtask stays visible in
-          // date-filtered blocks (e.g. "due = today")
-          due: qa.due ?? parent.due,
-          // @labels typed in the subtask title (they used to be dropped).
-          labels: qa.labels
-        });
-        new import_obsidian9.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
-        close();
-      } catch (e) {
-        noticeForFailure(e, "create-failed");
-        busy = false;
-        okBtn.removeAttribute("disabled");
-      }
-    };
-    okBtn.addEventListener("click", () => void create());
-    cancelBtn.addEventListener("click", close);
-    input.addEventListener("keydown", (e) => {
-      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
-      if (e.key === "Enter") void create();
-      if (e.key === "Escape") close();
-    });
-    overlay.addEventListener("mousedown", (e) => {
-      if (e.target === overlay) close();
-    });
-    input.focus();
+    new SubtaskModal(this.app, this.engine, parent).open();
   }
   renderNewTaskInput(el) {
     const row = el.createDiv({ cls: "ot-new-task" });
     const plusIcon = row.createSpan({ cls: "ot-new-plus" });
-    (0, import_obsidian9.setIcon)(plusIcon, "plus");
+    (0, import_obsidian11.setIcon)(plusIcon, "plus");
     const input = row.createEl("input", {
       type: "text",
       cls: "ot-new-input",
@@ -6327,10 +6520,10 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
 };
 
 // src/blockbuilder.ts
-var import_obsidian10 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 var DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
 var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
-var BlockBuilderModal = class extends import_obsidian10.Modal {
+var BlockBuilderModal = class extends import_obsidian12.Modal {
   constructor(app, engine, onInsert, activeEditor) {
     super(app);
     this.engine = engine;
@@ -6382,7 +6575,7 @@ var BlockBuilderModal = class extends import_obsidian10.Modal {
     });
     copyBtn.onclick = async () => {
       await navigator.clipboard.writeText(this.buildCode());
-      new import_obsidian10.Notice(t("builder.copied"));
+      new import_obsidian12.Notice(t("builder.copied"));
     };
     el.appendChild(copyBtn);
     el.createEl("h3", { text: t("builder.task-preview") });
@@ -6713,8 +6906,8 @@ function createBuilderSelect(host, options, current, onChange) {
 }
 
 // src/quickaddmodal.ts
-var import_obsidian11 = require("obsidian");
-var QuickAddModal = class extends import_obsidian11.Modal {
+var import_obsidian13 = require("obsidian");
+var QuickAddModal = class extends import_obsidian13.Modal {
   constructor(app, engine, onCreateTask, sourcePath) {
     super(app);
     this.engine = engine;
@@ -6825,7 +7018,7 @@ function resolveApiToken(storage, value) {
 
 // src/main.ts
 var REPO_URL = "https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes";
-var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
+var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
   settings = { ...DEFAULT_SETTINGS };
   /** Sync cursor, disk cache and outbox: state.json, not data.json. */
   state = { ...DEFAULT_STATE, outbox: [] };
@@ -6868,7 +7061,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
       name: t("command.refresh"),
       callback: async () => {
         if (!this.api.configured) {
-          new import_obsidian12.Notice(t("command.not-configured"));
+          new import_obsidian14.Notice(t("command.not-configured"));
           return;
         }
         try {
@@ -6896,7 +7089,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
       name: t("command.quick-add"),
       callback: () => {
         if (!this.api.configured) {
-          new import_obsidian12.Notice(t("command.not-configured"));
+          new import_obsidian14.Notice(t("command.not-configured"));
           return;
         }
         const file = this.app.workspace.getActiveFile();
@@ -6946,7 +7139,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
     try {
       await this.sync.start();
     } catch (e) {
-      new import_obsidian12.Notice(tf("sync-failed")(errorMessage(e)));
+      new import_obsidian14.Notice(tf("sync-failed")(errorMessage(e)));
       this.started = false;
     }
     if (this.sync.loadError) {
@@ -6988,7 +7181,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
    */
   openCreateModal(prefix) {
     if (!this.api.configured) {
-      new import_obsidian12.Notice(t("command.not-configured"));
+      new import_obsidian14.Notice(t("command.not-configured"));
       return;
     }
     new NameModal(this.app, {
@@ -7017,10 +7210,10 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
         if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
       onOutboxError: (op, msg, title) => {
-        new import_obsidian12.Notice(tf("outbox-dropped")(title, msg));
+        new import_obsidian14.Notice(tf("outbox-dropped")(title, msg));
       },
       onOutboxSent: (count) => {
-        new import_obsidian12.Notice(tf("outbox-flushed")(count));
+        new import_obsidian14.Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
         this.state.syncCursor = state.cursor;
@@ -7095,7 +7288,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new import_obsidian12.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
+      new import_obsidian14.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
       return task;
     } catch (e) {
       noticeForFailure(e, "create-failed");
@@ -7199,7 +7392,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
    */
   statePath() {
     const dir = this.manifest.dir;
-    return dir ? (0, import_obsidian12.normalizePath)(`${dir}/state.json`) : null;
+    return dir ? (0, import_obsidian14.normalizePath)(`${dir}/state.json`) : null;
   }
   async loadStateFile() {
     const path = this.statePath();
@@ -7219,7 +7412,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
     }
   }
 };
-var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
+var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
     super(app, plugin);
@@ -7398,11 +7591,11 @@ var OpenTodoSettingsTab = class extends import_obsidian12.PluginSettingTab {
       const rawVersion = String(health.version);
       this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
       await this.plugin.saveSettings();
-      new import_obsidian12.Notice(tf("connected")(health.version));
+      new import_obsidian14.Notice(tf("connected")(health.version));
       await this.plugin.restartSync();
       this.update();
     } catch (e) {
-      new import_obsidian12.Notice(tf("connect-failed")(errorMessage(e)));
+      new import_obsidian14.Notice(tf("connect-failed")(errorMessage(e)));
     }
   }
   /** Credits: plugin info + support links, rendered into the given element. */

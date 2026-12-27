@@ -5,6 +5,7 @@ import {
   listNames,
   createCandidate,
   typedName,
+  acceptsPrefix,
 } from "../src/autocomplete";
 import { MockSyncEngine } from "./helpers";
 
@@ -165,5 +166,24 @@ describe("formatAcceptedToken", () => {
   it("quotes names with spaces", () => {
     expect(formatAcceptedToken("#", "Projet Maison")).toBe('#"Projet Maison"');
     expect(formatAcceptedToken("@", "à faire")).toBe('@"à faire"');
+  });
+});
+
+describe("acceptsPrefix", () => {
+  it("offers both kinds when the caller sets no restriction", () => {
+    expect(acceptsPrefix("#")).toBe(true);
+    expect(acceptsPrefix("@")).toBe(true);
+  });
+
+  it("offers only what the caller listed", () => {
+    // The subtask modal: a subtask stays in its parent's project, so its
+    // title cannot name a project.
+    expect(acceptsPrefix("@", ["@"])).toBe(true);
+    expect(acceptsPrefix("#", ["@"])).toBe(false);
+  });
+
+  it("offers nothing when the list is empty", () => {
+    expect(acceptsPrefix("#", [])).toBe(false);
+    expect(acceptsPrefix("@", [])).toBe(false);
   });
 });

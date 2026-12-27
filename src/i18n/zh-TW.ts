@@ -57,6 +57,7 @@ export const strings: typeof frStrings = {
   "create": "建立",
   "subtask-of": "「{title}」的子任務",
   "subtask-placeholder": "標題…（可用 @標籤 p1 明天）",
+  "subtask-project-ignored": "子任務會留在上層任務的專案中：{name} 已忽略",
   "command.refresh": "重新整理",
   "command.insert-block": "建立區塊",
   "command.quick-add": "新增任務",

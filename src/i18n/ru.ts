@@ -57,6 +57,7 @@ export const strings: typeof frStrings = {
   "create": "Создать",
   "subtask-of": "Подзадача для «{title}»",
   "subtask-placeholder": "Название… (@метка p1 завтра поддерживаются)",
+  "subtask-project-ignored": "Подзадача остаётся в проекте родительской задачи: {name} проигнорирован",
   "command.refresh": "Обновить",
   "command.insert-block": "Создать блок",
   "command.quick-add": "Добавить задачу",

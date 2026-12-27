@@ -57,6 +57,7 @@ export const strings: typeof frStrings = {
   "create": "Oluştur",
   "subtask-of": "\"{title}\" alt görevi",
   "subtask-placeholder": "Başlık… (@etiket p1 yarın kabul edilir)",
+  "subtask-project-ignored": "Alt görev, üst görevinin projesinde kalır: {name} yok sayıldı",
   "command.refresh": "Yenile",
   "command.insert-block": "Blok oluştur",
   "command.quick-add": "Görev ekle",

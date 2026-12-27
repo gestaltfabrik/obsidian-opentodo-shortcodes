@@ -103,6 +103,39 @@ export function selectTasks(
   return matched;
 }
 
+/**
+ * Memo of one block's selection.
+ *
+ * A block's filter, its options and its store are fixed for the life of its
+ * renderer, so `selectTasks` only has two reasons to give a different answer:
+ * the store changed (its version moved) or the day did (the filter resolves
+ * "today", "this week"… while evaluating). Every notification used to re-run
+ * the filter for every block on screen; with this, a block whose store
+ * version and day did not move keeps its list.
+ */
+export class SelectionMemo {
+  private key: string | null = null;
+  private tasks: Task[] = [];
+
+  /**
+   * The list for this store version and day, recomputed only when one of the
+   * two changed. `compute` is what a caller would otherwise run every time.
+   */
+  select(key: { version: number; today: string }, compute: () => Task[]): Task[] {
+    const k = `${key.version}|${key.today}`;
+    if (k !== this.key) {
+      this.key = k;
+      this.tasks = compute();
+    }
+    return this.tasks;
+  }
+
+  /** Drop the memo (the store instance was replaced: its version means nothing). */
+  invalidate() {
+    this.key = null;
+  }
+}
+
 export interface Paging {
   /** `limit` block option: a hard cap, no "more" button. */
   limit: number | null;
@@ -179,6 +212,11 @@ export interface RowState {
   hasMeta: boolean;
   /** "done/total" of the task's subtasks, or null when it has none. */
   subtaskBadge: string | null;
+  /**
+   * Share of the task's subtasks that are done, from 0 to 1, or null when it
+   * has none: the ring drawn next to the badge is filled up to it.
+   */
+  subtaskProgress: number | null;
 }
 
 export interface SubtaskCount {
@@ -239,5 +277,6 @@ export function rowState(task: Task, opts: RowOptions): RowState {
     queued,
     hasMeta,
     subtaskBadge: subtasks ? `${subtasks.done}/${subtasks.total}` : null,
+    subtaskProgress: subtasks ? subtasks.done / subtasks.total : null,
   };
 }
