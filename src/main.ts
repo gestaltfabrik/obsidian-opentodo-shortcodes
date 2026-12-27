@@ -273,12 +273,18 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         new Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
+        // An exchange that left before the disconnection can still answer:
+        // its cursor belongs to an account we are no longer connected to.
+        if (!this.api.configured) return;
         this.state.syncCursor = state.cursor;
         this.state.syncGeneration = state.generation;
         this.state.deviceId = engine.persistentDeviceId;
         this.saveStateDebounced();
       },
       onCacheChange: () => {
+        // Same guard as the outbox: a cache snapshot arriving after the
+        // disconnection must not be written into the state on disk.
+        if (!this.api.configured) return;
         // Snapshot the current data into the state. Persisted debounced:
         // bursts of ops (initial load) coalesce into one write.
         if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
@@ -292,14 +298,20 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     return engine;
   }
 
+  /**
+   * Blocks rendered before an engine was rebuilt are still subscribed to the
+   * old one: hand them the new engine (they re-render with it).
+   */
+  private rebindRenderers() {
+    for (const renderer of this.renderers) renderer.setEngine(this.sync);
+  }
+
   async restartSync() {
     this.sync.stop();
     this.started = false;
     this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
     this.sync = this.createSyncEngine();
-    // Blocks rendered before the rebuild are still subscribed to the old
-    // engine: hand them the new one (they re-render).
-    for (const renderer of this.renderers) renderer.setEngine(this.sync);
+    this.rebindRenderers();
     if (this.api.configured) {
       await this.startSync();
     }
@@ -324,6 +336,11 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     this.settings.connectedUser = null;
     this.settings.connectedVersion = null;
     this.state = { ...DEFAULT_STATE, outbox: [] };
+    // A fresh engine, on empty credentials: the blocks must not keep showing
+    // the tasks (and the quick-add field) of the account that was just
+    // disconnected.
+    this.sync = this.createSyncEngine();
+    this.rebindRenderers();
     await this.saveState();
     await this.saveSettings();
   }
@@ -416,13 +433,6 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   /** Debounced state.json write (cursor, outbox, cache snapshot). */
   private stateSaveTimer: number | null = null;
 
-  /**
-   * True once state.json holds the state. Until then data.json keeps carrying
-   * it too (dataJsonPayload), so an upgrade cannot lose the outbox if the
-   * state file cannot be written.
-   */
-  private statePersisted = false;
-
   saveSettingsDebounced(): void {
     if (this.settingsSaveTimer) window.clearTimeout(this.settingsSaveTimer);
     this.settingsSaveTimer = window.setTimeout(() => {
@@ -444,13 +454,20 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
    * content is skipped: every write inside `.obsidian/` makes Obsidian fire a
    * vault "raw" event, which Obsidian Sync turns into a sync request
    * (Vault.reconcileInternalFile -> trigger("raw") -> sync onRaw).
+   *
+   * `lastStateJson` non-null also means "state.json holds the state" (it is
+   * set once the file was read at startup, or written since): data.json stops
+   * carrying a copy then, see dataJsonPayload. One flag for both facts, so the
+   * two cannot disagree - a second boolean was left false when state.json
+   * existed already, and data.json swallowed the whole cache again on the
+   * first setting changed.
    */
   private lastDataJson: string | null = null;
   private lastStateJson: string | null = null;
 
   /** data.json: the settings only. */
   async saveSettings() {
-    const payload = dataJsonPayload(this.settings, this.state, this.statePersisted);
+    const payload = dataJsonPayload(this.settings, this.state, this.lastStateJson !== null);
     const json = JSON.stringify(payload);
     if (json === this.lastDataJson) return;
     this.lastDataJson = json;
@@ -481,7 +498,6 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     try {
       await this.app.vault.adapter.write(path, json);
       this.lastStateJson = json;
-      this.statePersisted = true;
     } catch (e) {
       console.error("OpenTodo Shortcodes: could not write state.json", e);
     }

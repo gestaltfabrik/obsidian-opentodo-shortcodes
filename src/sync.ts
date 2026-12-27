@@ -23,22 +23,24 @@ import {
   normalizeTask,
   patchEntity,
 } from "./entities";
-import { isNetworkError, errorMessage } from "./neterror";
+import { isOfflineFailure, errorMessage } from "./neterror";
 
 type Entity = Task | Project | Label | Section;
 
 /**
  * 5xx: the server is momentarily unable to answer (restart, reverse proxy
- * waiting for the back-end, overload). Like a network error, it says nothing
- * about the request itself, so the outbox keeps the op for a later poll.
+ * waiting for the back-end, overload). 429 and 408 say the same thing in
+ * another way: "not now" (too many requests, request timeout), never "this
+ * request is wrong". Like a network error, none of them says anything about
+ * the request itself, so the outbox keeps the op for a later poll.
  */
 function isTransientServerError(e: unknown): boolean {
-  return e instanceof ApiError && e.status >= 500;
+  return e instanceof ApiError && (e.status >= 500 || e.status === 429 || e.status === 408);
 }
 
 /** Offline or a bad moment on the server: the write can wait in the outbox. */
 function isRetryableError(e: unknown, msg: string): boolean {
-  return isNetworkError(msg) || isTransientServerError(e);
+  return isOfflineFailure(msg) || isTransientServerError(e);
 }
 
 /**
@@ -469,7 +471,7 @@ export class SyncEngine implements SyncStore {
     const msg = errorMessage(e);
     if (msg === this.lastExchangeError) return;
     this.lastExchangeError = msg;
-    if (isNetworkError(msg)) console.warn(`[opentodo-shortcodes] ${prefix}: ${msg}`);
+    if (isOfflineFailure(msg)) console.warn(`[opentodo-shortcodes] ${prefix}: ${msg}`);
     else console.warn(`[opentodo-shortcodes] ${prefix}:`, e);
   }
 
@@ -635,11 +637,36 @@ export class SyncEngine implements SyncStore {
       (op) => op.kind === "create" && pendingTaskId(op) === pendingId,
     );
     if (i < 0) return false;
-    this.outbox.splice(i, 1);
-    for (let j = this.outbox.length - 1; j >= 0; j--) {
-      if (this.outbox[j].taskId === pendingId) this.outbox.splice(j, 1);
+
+    // The queued subtree goes with it. A creation queued under this one
+    // carries `parent_id: "pending:<key>"`, an id that will never exist: its
+    // POST would be refused by the server (400, parent not found) and the
+    // subtask lost behind an "op rejected" notice. Same for the ops queued
+    // against the cancelled row. Deleting a real task already walks its
+    // subtree (pushDeleteTask, descendantIds): this is the queued counterpart.
+    const doomed = new Set<string>([pendingId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const op of this.outbox) {
+        if (op.kind !== "create" || !op.payload.parent_id) continue;
+        if (!doomed.has(op.payload.parent_id)) continue;
+        const childId = pendingTaskId(op);
+        if (!doomed.has(childId)) {
+          doomed.add(childId);
+          grew = true;
+        }
+      }
     }
-    this.tasks.delete(pendingId);
+    for (let j = this.outbox.length - 1; j >= 0; j--) {
+      const op = this.outbox[j];
+      const dead =
+        op.kind === "create"
+          ? doomed.has(pendingTaskId(op))
+          : op.taskId !== undefined && doomed.has(op.taskId);
+      if (dead) this.outbox.splice(j, 1);
+    }
+    for (const id of doomed) this.tasks.delete(id);
     return true;
   }
 
@@ -692,9 +719,9 @@ export class SyncEngine implements SyncStore {
           sent++;
         } catch (e: unknown) {
           const msg = errorMessage(e);
-          // Still offline, or the server is having a bad moment (5xx): keep
-          // the queue for the next poll.
-          if (isNetworkError(msg) || isTransientServerError(e)) break;
+          // Still offline, or the server is having a bad moment (5xx, 429,
+          // 408): keep the queue for the next poll.
+          if (isOfflineFailure(msg) || isTransientServerError(e)) break;
           // Credentials refused (bad or revoked token): the whole queue would
           // fail the same way, so keep it and leave the user to fix the token.
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;

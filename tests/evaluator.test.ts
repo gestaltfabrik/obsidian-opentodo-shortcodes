@@ -200,6 +200,8 @@ describe("evaluateFilter — priorities & keywords", () => {
       makeTask({ title: "plain" }),
     ];
     expect(filterTasks("someday", engine, tasks).map((t) => t.title)).toEqual(["someday"]);
+    // The field spelling reads as the same keyword.
+    expect(filterTasks("start = someday", engine, tasks).map((t) => t.title)).toEqual(["someday"]);
     expect(filterTasks("deferred", engine, tasks).map((t) => t.title)).toEqual(["deferred"]);
     expect(filterTasks("blocked", engine, tasks).map((t) => t.title)).toEqual(["blocked"]);
     expect(filterTasks("unblocked", engine, tasks).map((t) => t.title)).toEqual(["someday", "deferred", "plain"]);

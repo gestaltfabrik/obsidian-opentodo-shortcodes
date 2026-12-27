@@ -24,7 +24,7 @@ import { TaskEditorModal } from "./taskeditor";
 import { SubtaskModal } from "./subtaskmodal";
 import { confirmDeleteTask } from "./deletetask";
 import { noticeForFailure } from "./notices";
-import { errorMessage, isNetworkError } from "./neterror";
+import { errorMessage, isOfflineFailure } from "./neterror";
 
 const PRIORITY_CSS_VARS: Record<number, string> = {
   1: "var(--ot-p1)",
@@ -108,11 +108,14 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
    */
   private newTaskBusy = { creating: false };
   /**
-   * True while an inline title editor is open. Rendering then would destroy
-   * the field (blurring it, which saves the half-typed text), so renders
-   * are postponed until the editor closes.
+   * The inline title editor open in this block, if any: one at a time.
+   * Rendering while it is open would destroy the field (blurring it, which
+   * saves the half-typed text), so renders are postponed until it closes. A
+   * single boolean was not enough - two rows could each replace their title
+   * with a field, and the pending save of the first redrew the block and
+   * wiped the second with what had been typed in it (B22).
    */
-  private inlineEditOpen = false;
+  private inlineEditor: { taskId: string; commit: (leaving: boolean) => boolean } | null = null;
   /** Per-render cleanables (autocomplete popups) — flushed onunload
    * and before each full re-render via `cleanupTransient()`. */
   private onunloadCleanup: Array<() => void> = [];
@@ -185,7 +188,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     this.onunloadCleanup = [];
     // The editor is gone with the DOM. A flag left set would postpone every
     // render of a block loaded again on the same instance.
-    this.inlineEditOpen = false;
+    this.inlineEditor = null;
   }
 
   private render() {
@@ -193,7 +196,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // replace the field and save what is typed so far. Nothing is lost: both
     // ways out of the editor (save and cancel, editTaskTitle) end with a
     // render(), which redraws what was postponed here.
-    if (this.inlineEditOpen) return;
+    if (this.inlineEditor) return;
     const el = this.containerEl;
     const hadFocus = this.newTaskInput !== null
       && el.ownerDocument.activeElement === this.newTaskInput;
@@ -240,7 +243,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       // all there is to draw.
       if (this.engine.loadError) {
         const msg = this.engine.loadError;
-        this.renderBanner(el, isNetworkError(msg) ? t("load-error-offline") : tf("load-error")(msg));
+        this.renderBanner(el, isOfflineFailure(msg) ? t("load-error-offline") : tf("load-error")(msg));
         return;
       }
       el.createDiv({ cls: "ot-loading", text: t("loading") });
@@ -791,6 +794,18 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
   /** Inline title edit: replaces the row with an input, Enter saves. */
   private editTaskTitle(task: Task) {
+    // One editor per block: clicking the title of another task commits the
+    // open one instead of stacking a second field. The click is ignored
+    // while a "+ Create" from the popup is in flight (the token is not
+    // resolved yet: saving now would store it half-typed); an open popup is
+    // simply dismissed, the user is leaving the field. The commit runs
+    // before the lookup below: committing nothing to change redraws the
+    // block right away, so the title element must be read after it.
+    if (this.inlineEditor) {
+      if (this.inlineEditor.taskId === task.id) return;
+      if (!this.inlineEditor.commit(true)) return;
+    }
+
     const titleEl = this.containerEl.querySelector<HTMLElement>(
       `[data-task-id="${CSS.escape(task.id)}"] .ot-title`,
     );
@@ -808,8 +823,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // Renders are postponed while the editor is open (see render()): a
     // store notification — a poll, or the project/label the user is
     // creating from the popup — must not replace the field mid-edit.
-    this.inlineEditOpen = true;
-
     const autocomplete = attachAutocomplete(input, this.engine, {
       onCreate: autocompleteCreate(this.engine),
     });
@@ -818,10 +831,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     let settled = false; // guards against double save (Enter + blur) and
     // against blur fired by DOM removal after Escape cancel
 
+    /** Only the editor that is still the block's own may clear the state. */
+    const release = () => {
+      if (this.inlineEditor?.taskId === task.id) this.inlineEditor = null;
+    };
+
     const save = async () => {
       if (settled) return;
       settled = true;
-      this.inlineEditOpen = false;
+      release();
       autocomplete.destroy();
       const raw = input.value.trim();
       // Compare the *fields* the text resolves to, not the raw string: a
@@ -840,11 +858,31 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     };
 
     const cancel = () => {
+      if (settled) return;
       settled = true;
-      this.inlineEditOpen = false;
+      release();
       autocomplete.destroy();
       this.render();
     };
+
+    /**
+     * End the edit: save, unless the autocomplete still owns the field. A
+     * "+ Create" POST defers it in every case (the token is not resolved
+     * yet); an open popup only defers it when the field was left by a blur,
+     * where the popup closes on its own within the delay (`leaving` marks
+     * the click on another task, which dismisses the popup for good).
+     * Returns false when the commit was deferred (the caller must leave the
+     * editor alone), true when it ran or had already run.
+     */
+    const commit = (leaving = false): boolean => {
+      if (settled) return true;
+      if (autocomplete.isBusy()) return false;
+      if (!leaving && autocomplete.isOpen()) return false;
+      void save();
+      return true;
+    };
+
+    this.inlineEditor = { taskId: task.id, commit };
 
     input.addEventListener("keydown", (e: KeyboardEvent) => {
       if (autocomplete.isOpen() || autocomplete.isBusy()) return;
@@ -856,16 +894,14 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       }
     });
     input.addEventListener("blur", () => {
-      if (settled) return;
       // A click on a suggestion keeps the focus in the field (the popup
       // prevents the focus change) and a "+ Create" runs a POST before
       // completing the token: give both the time to land before deciding
       // that the editor was really left.
       window.setTimeout(() => {
         if (settled) return;
-        if (autocomplete.isOpen() || autocomplete.isBusy()) return;
         if (input.ownerDocument.activeElement === input) return;
-        void save();
+        commit();
       }, 250);
     });
   }

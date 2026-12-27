@@ -49,6 +49,21 @@ describe("parseFilter", () => {
     expect(parseFilter("start = no start")).toEqual({ type: "noField", field: "start" });
   });
 
+  it("parses `start = someday` as the bare `someday` keyword", () => {
+    // `someday` is the one value of `start` no date can spell: it used to
+    // fail parsing and take the whole block down.
+    expect(parseFilter("start = someday")).toEqual({ type: "keyword", name: "someday" });
+    expect(parseFilter("start = un jour")).toEqual({ type: "keyword", name: "someday" });
+    expect(parseFilter("start = un de ces jours")).toEqual({ type: "keyword", name: "someday" });
+    // Still a real date value for the other spellings.
+    expect(parseFilter("start = today")).toEqual({
+      type: "comparison",
+      field: "start",
+      op: "=",
+      value: { kind: "relative", name: "today" },
+    });
+  });
+
   it("still reads a real date value after the field", () => {
     expect(parseFilter("due = today")).toEqual({
       type: "comparison",

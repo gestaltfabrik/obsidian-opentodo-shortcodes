@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { errorMessage, isNetworkError } from "../src/neterror";
+import { errorMessage, isNetworkError, isOfflineFailure, INVALID_RESPONSE } from "../src/neterror";
 
 describe("errorMessage", () => {
   it("takes the message of an Error", () => {
@@ -37,5 +37,19 @@ describe("isNetworkError", () => {
   it("does not mistake an HTTP error for a network failure", () => {
     expect(isNetworkError("OpenTodo API 401: unauthorized")).toBe(false);
     expect(isNetworkError("OpenTodo API 400: name must not be blank")).toBe(false);
+  });
+});
+
+describe("isOfflineFailure", () => {
+  it("covers the network failures and a 2xx that is not the API's JSON", () => {
+    expect(isOfflineFailure("net::ERR_INTERNET_DISCONNECTED")).toBe(true);
+    expect(isOfflineFailure("Failed to fetch")).toBe(true);
+    expect(isOfflineFailure(`OpenTodo API 200: ${INVALID_RESPONSE}`)).toBe(true);
+  });
+
+  it("leaves the server's own refusals out", () => {
+    expect(isOfflineFailure("OpenTodo API 400: name must not be blank")).toBe(false);
+    expect(isOfflineFailure("OpenTodo API 502: <html>bad gateway</html>")).toBe(false);
+    expect(isOfflineFailure(INVALID_RESPONSE.replace("body is not JSON", "HTML"))).toBe(false);
   });
 });

@@ -121,7 +121,10 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
       const mmStr = hmMatch[2] ?? hmMatch[3];
       const mm = mmStr !== undefined ? parseInt(mmStr) : 0;
       if (hh < 24 && mm < 60) {
-        result.time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+        // First time wins; a second one stays in the title, like a second
+        // date. It used to be swallowed (consumed, then overwritten).
+        if (!result.time) result.time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+        else parts.push(token);
         continue;
       }
     }
@@ -130,12 +133,14 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
     const dmyMatch = token.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
     if (dmyMatch) {
       if (!result.due) result.due = { date: `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` };
+      else parts.push(token);
       continue;
     }
 
     // YYYY-MM-DD
     if (/^\d{4}-\d{2}-\d{2}$/.test(token)) {
       if (!result.due) result.due = { date: token };
+      else parts.push(token);
       continue;
     }
 

@@ -67,6 +67,16 @@ describe("selectTasks", () => {
     expect(titles(out)).toEqual(["parent", "child"]);
   });
 
+  it("does not add a subtask the filter already kept", () => {
+    // `subtask` keeps the children; the `subtasks` option then adds the
+    // children of what is listed. Before, the already listed child came back
+    // a second time: A > B > C gave B, C, C.
+    const a = makeTask({ title: "A" });
+    const b = makeTask({ title: "B", parent_id: a.id });
+    const c = makeTask({ title: "C", parent_id: b.id });
+    expect(titles(select([a, b, c], "subtask", { subtasks: true }))).toEqual(["B", "C"]);
+  });
+
   it("does not add the subtasks of a task the filter did not match", () => {
     const parent = makeTask({ title: "parent", priority: 1 });
     const other = makeTask({ title: "other", priority: 2 });

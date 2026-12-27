@@ -85,6 +85,13 @@ const NO_FIELD_VALUES: Record<string, Record<string, string>> = {
   start: { "no start": "start" },
 };
 
+/**
+ * `start = someday`: the one value of `start` no date can spell. It reads as
+ * the `someday` keyword, which is what the evaluator knows. `start = no start`,
+ * the other absence, goes through `noField` above.
+ */
+const SOMEDAY_VALUES = ["un de ces jours", "someday", "un jour"];
+
 const WEEKDAYS = new Set([
   // English
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
@@ -329,6 +336,9 @@ function parseAtom(s: TokenStream): FilterNode {
         // builder emits the keyword, but this is what people type).
         const noField = op === "=" ? readNoFieldValue(s, field) : null;
         if (noField) return { type: "noField", field: noField };
+        if (op === "=" && field === "start" && matchSomedayValue(s)) {
+          return { type: "keyword", name: "someday" };
+        }
         const value = readDateValue(s);
         return { type: "comparison", field, op, value };
       }
@@ -473,6 +483,16 @@ function readNoFieldValue(s: TokenStream, field: string): string | null {
     s.pos = savedPos;
   }
   return null;
+}
+
+/** `someday` after `start =`, consuming nothing when it does not match. */
+function matchSomedayValue(s: TokenStream): boolean {
+  for (const text of SOMEDAY_VALUES) {
+    const savedPos = s.pos;
+    if (s.matchWord(text)) return true;
+    s.pos = savedPos;
+  }
+  return false;
 }
 
 /** `p2` or a bare `2` after `priority =`: 1 to 4, or null consuming nothing. */

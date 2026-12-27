@@ -1,6 +1,7 @@
 import { requestUrl, RequestUrlParam } from "obsidian";
 import type { Task, Project, Label, Section, SyncRequest, SyncResponse } from "./types";
 import { normalizeServerUrl } from "./serverurl";
+import { INVALID_RESPONSE } from "./neterror";
 
 /** A server answer with an HTTP error status (message kept for the notices). */
 export class ApiError extends Error {
@@ -62,7 +63,16 @@ export class OpenTodoAPI {
     // 204 No Content (DELETE) answers with an empty body: resp.json would
     // throw "Unexpected end of JSON input" on a request that succeeded.
     if (!resp.text.trim()) return undefined as T;
-    return JSON.parse(resp.text) as T;
+    try {
+      return JSON.parse(resp.text) as T;
+    } catch {
+      // A captive portal (or a proxy) answering 200 + HTML in place of the
+      // server. Nothing can be read from the answer, and the write cannot be
+      // confirmed either: reported as an unreachable server (see
+      // isOfflineFailure) so it waits in the outbox instead of escaping as a
+      // SyntaxError that no caller would queue.
+      throw new Error(`OpenTodo API ${resp.status}: ${INVALID_RESPONSE}`);
+    }
   }
 
   async healthz(): Promise<{ version: string }> {

@@ -134,6 +134,28 @@ describe("resolveDateValue", () => {
     expect(resolveDateValue({ kind: "period", name: "2026-W54" })).toBeNull();
   });
 
+  it("reads the ISO week in a timezone with a daylight saving change", () => {
+    // Sydney: the change of April falls between 1 January and the Monday of
+    // 2021-W14, so counting calendar days is the only way to get 14 (a
+    // difference of instants made it 15, and the week did not resolve at all).
+    const savedTz = process.env.TZ;
+    process.env.TZ = "Australia/Sydney";
+    try {
+      expect(resolveDateValue({ kind: "period", name: "2021-W14" })).toEqual({
+        type: "range",
+        start: "2021-04-05",
+        end: "2021-04-11",
+      });
+      expect(resolveDateValue({ kind: "period", name: "2021-W15" })).toEqual({
+        type: "range",
+        start: "2021-04-12",
+        end: "2021-04-18",
+      });
+    } finally {
+      process.env.TZ = savedTz;
+    }
+  });
+
   it("returns null for a period it does not know", () => {
     expect(resolveDateValue({ kind: "period", name: "someday" })).toBeNull();
   });

@@ -198,6 +198,18 @@ describe("parseQuickAdd", () => {
     expect(r.title).toBe("Tâche ce soir");
   });
 
+  it("a second absolute date stays in the title too", () => {
+    // The DD/MM/YYYY and YYYY-MM-DD branches used to consume the token
+    // without putting it back, so the second date disappeared.
+    const dmy = parseQuickAdd("Tâche 01/02/2026 05/03/2026", engine);
+    expect(dmy.due).toEqual({ date: "2026-02-01" });
+    expect(dmy.title).toBe("Tâche 05/03/2026");
+
+    const iso = parseQuickAdd("Tâche 2026-02-01 2026-03-05", engine);
+    expect(iso.due).toEqual({ date: "2026-02-01" });
+    expect(iso.title).toBe("Tâche 2026-03-05");
+  });
+
   it("weekday tokens that look like titles stay when unknown", () => {
     // 'mardi' is known; a made-up word is not
     const r = parseQuickAdd("Flurbnarf", engine);
@@ -236,6 +248,14 @@ describe("parseQuickAdd", () => {
     expect(parseQuickAdd("Task 12:00", engine).due).toEqual({ date: "2026-12-06", time: "12:00" });
     // A date typed alongside still wins over the today/tomorrow rule.
     expect(parseQuickAdd("Task demain 9h", engine).due).toEqual({ date: "2026-12-06", time: "09:00" });
+  });
+
+  it("a second time stays in the title", () => {
+    // Two times used to cancel out: the first was overwritten and neither
+    // was put back into the title.
+    const r = parseQuickAdd("Task demain 9h 18h", engine);
+    expect(r.due).toEqual({ date: "2026-12-06", time: "09:00" });
+    expect(r.title).toBe("Task 18h");
   });
 
   it("invalid times stay in the title", () => {

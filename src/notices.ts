@@ -1,13 +1,14 @@
 import { Notice } from "obsidian";
 import { t, tf } from "./i18n";
-import { isNetworkError, errorMessage } from "./neterror";
+import { isOfflineFailure, errorMessage } from "./neterror";
 
 /**
- * Network-level failures (offline, DNS, timeout) get a dedicated, clearer
+ * Failures that mean "the server could not be reached properly" (offline, DNS,
+ * timeout, or an answer that is not the API's JSON) get a dedicated, clearer
  * message than the raw browser error string.
  */
 export function noticeForError(msg: string, fallback: string): void {
-  if (isNetworkError(msg)) {
+  if (isOfflineFailure(msg)) {
     new Notice(t("offline-create"));
   } else {
     new Notice(fallback);

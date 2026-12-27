@@ -128,7 +128,13 @@ function isoWeekInfo(date: Date): { year: number; week: number } {
   const day = d.getDay() === 0 ? 7 : d.getDay();
   d.setDate(d.getDate() + 4 - day);
   const year = d.getFullYear();
-  const yearStart = new Date(year, 0, 1);
-  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  // Calendar days, not a difference of instants: when a daylight saving
+  // change falls between the two dates, two local midnights are not a
+  // multiple of 86 400 000 ms apart, and the week read back was off by one
+  // (a whole half of the year, in Sydney).
+  const dayOfYear = Math.round(
+    (Date.UTC(year, d.getMonth(), d.getDate()) - Date.UTC(year, 0, 1)) / 86400000,
+  ) + 1;
+  const week = Math.ceil(dayOfYear / 7);
   return { year, week };
 }

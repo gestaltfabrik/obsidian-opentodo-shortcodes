@@ -60,8 +60,11 @@ export function selectTasks(
 
   if (opts.subtasks) {
     const matchedIds = new Set(matched.map((t) => t.id));
+    // A subtask the filter already kept (a filter naming `subtask`, or one
+    // matching both a parent and its child) must not be added a second time:
+    // the block would list it twice and count it twice.
     const subtasks = allTasks.filter(
-      (t) => t.parent_id && matchedIds.has(t.parent_id) && !t.deleted_at,
+      (t) => t.parent_id && matchedIds.has(t.parent_id) && !t.deleted_at && !matchedIds.has(t.id),
     );
     matched = [...matched, ...subtasks];
   }

@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { OpenTodoAPI, ApiError } from "../src/api";
+import { isOfflineFailure } from "../src/neterror";
 import { requestUrlStub } from "./stubs/obsidian";
 
 /**
@@ -97,6 +98,17 @@ describe("OpenTodoAPI", () => {
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).status).toBe(500);
     expect((err as Error).message).toBe("OpenTodo API 500: HTTP 500");
+  });
+
+  it("reports a 2xx whose body is not JSON as an unreachable server", async () => {
+    // A captive portal answering 200 + HTML: the parse must not escape as a
+    // SyntaxError (no caller would queue a write on one), it is thrown as an
+    // offline failure.
+    requestUrlStub.respond = () => fakeResponse(200, "<html>login to the wifi</html>");
+    const err = await api().getTasks().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ApiError);
+    expect(isOfflineFailure((err as Error).message)).toBe(true);
   });
 
   it("normalizes the server URL before building the request", async () => {

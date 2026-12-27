@@ -431,6 +431,51 @@ describe("SyncEngine offline outbox", () => {
     expect(events.outbox[0][0].payload.title).toBe("Bread");
   });
 
+  it("queues a creation that hits a 429 or a 408 instead of losing it", async () => {
+    // "Not now" is not "this request is wrong": the op waits in the queue.
+    for (const status of [429, 408]) {
+      const api = fakeApi();
+      api.state.failure = new ApiError(status, `OpenTodo API ${status}: not now`);
+      const { engine, events } = makeEngine(api);
+
+      const task = await engine.pushCreateTask({ title: "Bread" });
+
+      expect(task.pending).toBe(true);
+      expect(events.outbox).toHaveLength(1);
+      expect(events.errors).toHaveLength(0);
+    }
+  });
+
+  it("keeps a queued op when the replay is rate limited", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+
+    const pending = await engine.pushCreateTask({ title: "Milk" });
+    api.state.offline = false;
+    api.state.failure = new ApiError(429, "OpenTodo API 429: rate limited");
+    await engine.refresh();
+
+    // Like a 5xx: nothing is dropped, nothing is reported as a refusal.
+    expect(events.errors).toHaveLength(0);
+    expect(engine.tasks.has(pending.id)).toBe(true);
+    expect(api.state.createCalls).toHaveLength(2);
+  });
+
+  it("queues a creation when a captive portal answers 200 with a non-JSON body", async () => {
+    const api = fakeApi();
+    api.state.failure = new Error(
+      "OpenTodo API 200: invalid response: body is not JSON",
+    );
+    const { engine, events } = makeEngine(api);
+
+    const task = await engine.pushCreateTask({ title: "Bread" });
+
+    expect(task.pending).toBe(true);
+    expect(events.outbox).toHaveLength(1);
+    expect(events.errors).toHaveLength(0);
+  });
+
   it("restores the queued creations at startup and keeps them out of the cache", async () => {
     const api = fakeApi();
     api.state.offline = true;
@@ -501,6 +546,46 @@ describe("SyncEngine offline outbox", () => {
     // The dropped one never got a server task.
     expect(engine.tasks.has("srv-" + milk.id.slice(PENDING_ID_PREFIX.length))).toBe(false);
     expect(engine.pendingCount).toBe(0);
+  });
+
+  it("dropOutboxItem takes the queued subtasks of that creation with it", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+
+    const parent = await engine.pushCreateTask({ title: "Courses" });
+    const child = await engine.pushCreateSubtask(parent.id, "Lait", {
+      projectId: null,
+      due: null,
+    });
+    const grandchild = await engine.pushCreateSubtask(child.id, "Demi-ecreme", {
+      projectId: null,
+      due: null,
+    });
+    const other = await engine.pushCreateTask({ title: "Autre" });
+    // An edit queued against the pending row, to pin the older rule too.
+    await engine.pushUpdateTask(parent.id, { priority: 2 });
+
+    expect(engine.pendingCount).toBe(5);
+
+    engine.dropOutboxItem(parent.id);
+
+    // A creation queued under a row that is gone would be replayed with a
+    // parent id that never exists (400, parent not found): the whole queued
+    // subtree goes with the cancelled creation.
+    expect(engine.tasks.has(parent.id)).toBe(false);
+    expect(engine.tasks.has(child.id)).toBe(false);
+    expect(engine.tasks.has(grandchild.id)).toBe(false);
+    expect(engine.tasks.has(other.id)).toBe(true);
+    expect(engine.pendingCount).toBe(1);
+
+    // Replaying sends the untouched task only, and no POST carries a
+    // pending parent id. (The offline attempts are recorded too: start clean.)
+    api.state.createCalls.length = 0;
+    api.state.offline = false;
+    await engine.refresh();
+    expect(api.state.createCalls.map((c) => c.payload.title)).toEqual(["Autre"]);
+    expect(api.state.createCalls[0].payload.parent_id).toBeUndefined();
   });
 
   it("dropOutboxItem ignores an id that is not queued", async () => {

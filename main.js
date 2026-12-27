@@ -200,6 +200,36 @@ function normalizeServerUrl(raw) {
   return url.replace(/\/+$/, "");
 }
 
+// src/neterror.ts
+function errorMessage(e) {
+  return e instanceof Error ? e.message : String(e);
+}
+var NETWORK_ERROR = new RegExp(
+  [
+    "ERR_INTERNET_DISCONNECTED",
+    "ERR_NETWORK_CHANGED",
+    "ERR_NAME_NOT_RESOLVED",
+    "ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET|CLOSED)",
+    "net::ERR",
+    "ENOTFOUND",
+    "ETIMEDOUT",
+    "ECONNREFUSED",
+    "EHOSTUNREACH",
+    "socket hang up",
+    "NetworkError",
+    "Failed to fetch",
+    "Load failed"
+  ].join("|"),
+  "i"
+);
+function isNetworkError(msg) {
+  return NETWORK_ERROR.test(msg);
+}
+var INVALID_RESPONSE = "invalid response: body is not JSON";
+function isOfflineFailure(msg) {
+  return isNetworkError(msg) || msg.includes(INVALID_RESPONSE);
+}
+
 // src/api.ts
 var ApiError = class extends Error {
   constructor(status, message) {
@@ -247,7 +277,11 @@ var OpenTodoAPI = class {
       throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`);
     }
     if (!resp.text.trim()) return void 0;
-    return JSON.parse(resp.text);
+    try {
+      return JSON.parse(resp.text);
+    } catch {
+      throw new Error(`OpenTodo API ${resp.status}: ${INVALID_RESPONSE}`);
+    }
   }
   async healthz() {
     return this.request("/healthz");
@@ -339,38 +373,12 @@ var OpenTodoAPI = class {
   }
 };
 
-// src/neterror.ts
-function errorMessage(e) {
-  return e instanceof Error ? e.message : String(e);
-}
-var NETWORK_ERROR = new RegExp(
-  [
-    "ERR_INTERNET_DISCONNECTED",
-    "ERR_NETWORK_CHANGED",
-    "ERR_NAME_NOT_RESOLVED",
-    "ERR_CONNECTION_(REFUSED|TIMED_OUT|RESET|CLOSED)",
-    "net::ERR",
-    "ENOTFOUND",
-    "ETIMEDOUT",
-    "ECONNREFUSED",
-    "EHOSTUNREACH",
-    "socket hang up",
-    "NetworkError",
-    "Failed to fetch",
-    "Load failed"
-  ].join("|"),
-  "i"
-);
-function isNetworkError(msg) {
-  return NETWORK_ERROR.test(msg);
-}
-
 // src/sync.ts
 function isTransientServerError(e) {
-  return e instanceof ApiError && e.status >= 500;
+  return e instanceof ApiError && (e.status >= 500 || e.status === 429 || e.status === 408);
 }
 function isRetryableError(e, msg) {
-  return isNetworkError(msg) || isTransientServerError(e);
+  return isOfflineFailure(msg) || isTransientServerError(e);
 }
 var SyncEngine = class {
   cursor = 0;
@@ -690,7 +698,7 @@ var SyncEngine = class {
     const msg = errorMessage(e);
     if (msg === this.lastExchangeError) return;
     this.lastExchangeError = msg;
-    if (isNetworkError(msg)) console.warn(`[opentodo-shortcodes] ${prefix}: ${msg}`);
+    if (isOfflineFailure(msg)) console.warn(`[opentodo-shortcodes] ${prefix}: ${msg}`);
     else console.warn(`[opentodo-shortcodes] ${prefix}:`, e);
   }
   /**
@@ -828,11 +836,26 @@ var SyncEngine = class {
       (op) => op.kind === "create" && pendingTaskId(op) === pendingId
     );
     if (i < 0) return false;
-    this.outbox.splice(i, 1);
-    for (let j = this.outbox.length - 1; j >= 0; j--) {
-      if (this.outbox[j].taskId === pendingId) this.outbox.splice(j, 1);
+    const doomed = /* @__PURE__ */ new Set([pendingId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const op of this.outbox) {
+        if (op.kind !== "create" || !op.payload.parent_id) continue;
+        if (!doomed.has(op.payload.parent_id)) continue;
+        const childId = pendingTaskId(op);
+        if (!doomed.has(childId)) {
+          doomed.add(childId);
+          grew = true;
+        }
+      }
     }
-    this.tasks.delete(pendingId);
+    for (let j = this.outbox.length - 1; j >= 0; j--) {
+      const op = this.outbox[j];
+      const dead = op.kind === "create" ? doomed.has(pendingTaskId(op)) : op.taskId !== void 0 && doomed.has(op.taskId);
+      if (dead) this.outbox.splice(j, 1);
+    }
+    for (const id of doomed) this.tasks.delete(id);
     return true;
   }
   /**
@@ -882,7 +905,7 @@ var SyncEngine = class {
           sent++;
         } catch (e) {
           const msg = errorMessage(e);
-          if (isNetworkError(msg) || isTransientServerError(e)) break;
+          if (isOfflineFailure(msg) || isTransientServerError(e)) break;
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
           this.removeOutboxItem(op);
           dropped = true;
@@ -3855,6 +3878,7 @@ var NO_FIELD_VALUES = {
   deadline: { "no deadline": "deadline", "sans \xE9ch\xE9ance": "deadline" },
   start: { "no start": "start" }
 };
+var SOMEDAY_VALUES = ["un de ces jours", "someday", "un jour"];
 var WEEKDAYS = /* @__PURE__ */ new Set([
   // English
   "monday",
@@ -4072,6 +4096,9 @@ function parseAtom(s) {
       if (op) {
         const noField = op === "=" ? readNoFieldValue(s, field) : null;
         if (noField) return { type: "noField", field: noField };
+        if (op === "=" && field === "start" && matchSomedayValue(s)) {
+          return { type: "keyword", name: "someday" };
+        }
         const value = readDateValue(s);
         return { type: "comparison", field, op, value };
       }
@@ -4182,6 +4209,14 @@ function readNoFieldValue(s, field) {
     s.pos = savedPos;
   }
   return null;
+}
+function matchSomedayValue(s) {
+  for (const text of SOMEDAY_VALUES) {
+    const savedPos = s.pos;
+    if (s.matchWord(text)) return true;
+    s.pos = savedPos;
+  }
+  return false;
 }
 function readPriorityValue(s) {
   const savedPos = s.pos;
@@ -4376,8 +4411,10 @@ function isoWeekInfo(date) {
   const day = d.getDay() === 0 ? 7 : d.getDay();
   d.setDate(d.getDate() + 4 - day);
   const year = d.getFullYear();
-  const yearStart = new Date(year, 0, 1);
-  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
+  const dayOfYear = Math.round(
+    (Date.UTC(year, d.getMonth(), d.getDate()) - Date.UTC(year, 0, 1)) / 864e5
+  ) + 1;
+  const week = Math.ceil(dayOfYear / 7);
   return { year, week };
 }
 
@@ -4730,7 +4767,7 @@ function selectTasks(allTasks, filter, engine, opts) {
   if (opts.subtasks) {
     const matchedIds = new Set(matched.map((t2) => t2.id));
     const subtasks = allTasks.filter(
-      (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at
+      (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at && !matchedIds.has(t2.id)
     );
     matched = [...matched, ...subtasks];
   }
@@ -4963,17 +5000,20 @@ function parseQuickAdd(input, engine) {
       const mmStr = hmMatch[2] ?? hmMatch[3];
       const mm = mmStr !== void 0 ? parseInt(mmStr) : 0;
       if (hh < 24 && mm < 60) {
-        result.time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+        if (!result.time) result.time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+        else parts.push(token);
         continue;
       }
     }
     const dmyMatch = token.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
     if (dmyMatch) {
       if (!result.due) result.due = { date: `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` };
+      else parts.push(token);
       continue;
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(token)) {
       if (!result.due) result.due = { date: token };
+      else parts.push(token);
       continue;
     }
     const lower = token.toLowerCase();
@@ -5266,7 +5306,7 @@ var import_obsidian5 = require("obsidian");
 // src/notices.ts
 var import_obsidian4 = require("obsidian");
 function noticeForError(msg, fallback) {
-  if (isNetworkError(msg)) {
+  if (isOfflineFailure(msg)) {
     new import_obsidian4.Notice(t("offline-create"));
   } else {
     new import_obsidian4.Notice(fallback);
@@ -5912,11 +5952,14 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
    */
   newTaskBusy = { creating: false };
   /**
-   * True while an inline title editor is open. Rendering then would destroy
-   * the field (blurring it, which saves the half-typed text), so renders
-   * are postponed until the editor closes.
+   * The inline title editor open in this block, if any: one at a time.
+   * Rendering while it is open would destroy the field (blurring it, which
+   * saves the half-typed text), so renders are postponed until it closes. A
+   * single boolean was not enough - two rows could each replace their title
+   * with a field, and the pending save of the first redrew the block and
+   * wiped the second with what had been typed in it (B22).
    */
-  inlineEditOpen = false;
+  inlineEditor = null;
   /** Per-render cleanables (autocomplete popups) — flushed onunload
    * and before each full re-render via `cleanupTransient()`. */
   onunloadCleanup = [];
@@ -5951,10 +5994,10 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     this.unsubscribe?.();
     for (const fn of this.onunloadCleanup) fn();
     this.onunloadCleanup = [];
-    this.inlineEditOpen = false;
+    this.inlineEditor = null;
   }
   render() {
-    if (this.inlineEditOpen) return;
+    if (this.inlineEditor) return;
     const el = this.containerEl;
     const hadFocus = this.newTaskInput !== null && el.ownerDocument.activeElement === this.newTaskInput;
     for (const fn of this.onunloadCleanup) fn();
@@ -5987,7 +6030,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     if (!this.engine.loaded && this.engine.tasks.size === 0) {
       if (this.engine.loadError) {
         const msg = this.engine.loadError;
-        this.renderBanner(el, isNetworkError(msg) ? t("load-error-offline") : tf("load-error")(msg));
+        this.renderBanner(el, isOfflineFailure(msg) ? t("load-error-offline") : tf("load-error")(msg));
         return;
       }
       el.createDiv({ cls: "ot-loading", text: t("loading") });
@@ -6399,6 +6442,10 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
   }
   /** Inline title edit: replaces the row with an input, Enter saves. */
   editTaskTitle(task) {
+    if (this.inlineEditor) {
+      if (this.inlineEditor.taskId === task.id) return;
+      if (!this.inlineEditor.commit(true)) return;
+    }
     const titleEl = this.containerEl.querySelector(
       `[data-task-id="${CSS.escape(task.id)}"] .ot-title`
     );
@@ -6411,16 +6458,18 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     titleEl.replaceWith(input);
     input.focus();
     input.select();
-    this.inlineEditOpen = true;
     const autocomplete = attachAutocomplete(input, this.engine, {
       onCreate: autocompleteCreate(this.engine)
     });
     this.onunloadCleanup.push(() => autocomplete.destroy());
     let settled = false;
+    const release = () => {
+      if (this.inlineEditor?.taskId === task.id) this.inlineEditor = null;
+    };
     const save = async () => {
       if (settled) return;
       settled = true;
-      this.inlineEditOpen = false;
+      release();
       autocomplete.destroy();
       const raw = input.value.trim();
       const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
@@ -6431,11 +6480,20 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       this.render();
     };
     const cancel = () => {
+      if (settled) return;
       settled = true;
-      this.inlineEditOpen = false;
+      release();
       autocomplete.destroy();
       this.render();
     };
+    const commit = (leaving = false) => {
+      if (settled) return true;
+      if (autocomplete.isBusy()) return false;
+      if (!leaving && autocomplete.isOpen()) return false;
+      void save();
+      return true;
+    };
+    this.inlineEditor = { taskId: task.id, commit };
     input.addEventListener("keydown", (e) => {
       if (autocomplete.isOpen() || autocomplete.isBusy()) return;
       if (e.key === "Enter") {
@@ -6446,12 +6504,10 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       }
     });
     input.addEventListener("blur", () => {
-      if (settled) return;
       window.setTimeout(() => {
         if (settled) return;
-        if (autocomplete.isOpen() || autocomplete.isBusy()) return;
         if (input.ownerDocument.activeElement === input) return;
-        void save();
+        commit();
       }, 250);
     });
   }
@@ -6580,33 +6636,10 @@ var BlockBuilderModal = class extends import_obsidian12.Modal {
     el.appendChild(copyBtn);
     el.createEl("h3", { text: t("builder.task-preview") });
     const listEl = el.createDiv({ cls: "opentodo-builder-tasks" });
-    const tasks = this.matchingTasks();
-    if (tasks.length === 0) {
-      listEl.createDiv({ cls: "opentodo-builder-empty", text: t("builder.no-match") });
-    } else {
-      const max = 8;
-      tasks.slice(0, max).forEach((task) => {
-        const row = listEl.createDiv({ cls: "opentodo-builder-task" });
-        const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${task.priority ?? 4}` });
-        badge.style.color = `var(--ot-p${task.priority ?? 4})`;
-        row.createSpan({ text: task.title });
-        const meta = row.createSpan({ cls: "opentodo-builder-meta" });
-        const parts = [];
-        if (task.due) parts.push(task.due.date);
-        const proj = this.engine.getProjectName(task.project_id);
-        if (proj) parts.push(proj);
-        meta.setText(parts.join(" \xB7 "));
-      });
-      if (tasks.length > max) {
-        listEl.createDiv({
-          cls: "opentodo-builder-more",
-          text: tf("builder.match-count")(tasks.length)
-        });
-      }
-    }
+    const matchCount = this.renderTaskPreview(listEl);
     const footer = el.createDiv({ cls: "opentodo-builder-footer" });
     const info = footer.createDiv({ cls: "opentodo-builder-info" });
-    info.setText(tf("builder.match-count")(tasks.length));
+    info.setText(tf("builder.match-count")(matchCount));
     const actions = footer.createDiv({ cls: "opentodo-builder-actions" });
     actions.createEl("button", { text: t("builder.cancel") }).onclick = () => this.close();
     if (this.activeEditor()) {
@@ -6843,20 +6876,74 @@ var BlockBuilderModal = class extends import_obsidian12.Modal {
     return "```opentodo\n" + lines.join("\n") + "\n```";
   }
   /* ── Matching tasks (real evaluation via the plugin's filter engine) ── */
+  /**
+   * The "matching tasks" list of the preview, drawn into `host` (emptied
+   * first: a keystroke redraws it without rebuilding the modal, which would
+   * take the focus out of the field being typed in). Returns the number of
+   * matching tasks, for the footer counter.
+   */
+  renderTaskPreview(host) {
+    host.empty();
+    const { tasks, error } = this.matchingTasks();
+    if (error) {
+      host.createDiv({ cls: "opentodo-builder-empty", text: tf("filter-error")(error) });
+      return 0;
+    }
+    if (tasks.length === 0) {
+      host.createDiv({ cls: "opentodo-builder-empty", text: t("builder.no-match") });
+      return 0;
+    }
+    const max = 8;
+    tasks.slice(0, max).forEach((task) => {
+      const row = host.createDiv({ cls: "opentodo-builder-task" });
+      const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${task.priority ?? 4}` });
+      badge.style.color = `var(--ot-p${task.priority ?? 4})`;
+      row.createSpan({ text: task.title });
+      const meta = row.createSpan({ cls: "opentodo-builder-meta" });
+      const parts = [];
+      if (task.due) parts.push(task.due.date);
+      const proj = this.engine.getProjectName(task.project_id);
+      if (proj) parts.push(proj);
+      meta.setText(parts.join(" \xB7 "));
+    });
+    if (tasks.length > max) {
+      host.createDiv({
+        cls: "opentodo-builder-more",
+        text: tf("builder.match-count")(tasks.length)
+      });
+    }
+    return tasks.length;
+  }
+  /**
+   * An empty filter is an `all` node: the evaluator applies the same
+   * visibility rules as a rendered block (deleted, completed, archived or
+   * trashed project), so the preview cannot promise tasks the block hides.
+   * A filter that does not parse comes back as an error, not as an empty
+   * list.
+   */
   matchingTasks() {
     try {
       const node = parseFilter(this.buildFilterString());
-      return evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
-    } catch {
-      return [];
+      const tasks = evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
+      return { tasks, error: null };
+    } catch (e) {
+      return { tasks: [], error: errorMessage(e) };
     }
   }
-  /** Text inputs trigger a full re-render when they lose focus, but
-   * keystroke-level updates only refresh the code preview (rebuilding
-   * the whole modal on every keypress would lose input focus). */
+  /**
+   * Keystroke-level refresh of the preview: the generated code, the list of
+   * matching tasks and its counter, without rebuilding the modal (which would
+   * take the focus out of the field being typed in). It used to refresh the
+   * code only, so the list and the counter stayed on the previous value.
+   */
   updatePreviewOnly() {
     const code = this.contentEl.querySelector(".opentodo-builder-code");
     if (code) code.setText(this.buildCode());
+    const list = this.contentEl.querySelector(".opentodo-builder-tasks");
+    if (!list) return;
+    const count = this.renderTaskPreview(list);
+    const info = this.contentEl.querySelector(".opentodo-builder-info");
+    if (info) info.setText(tf("builder.match-count")(count));
   }
 };
 function defaultValueFor(type, engine) {
@@ -6882,7 +6969,9 @@ function defaultValueFor(type, engine) {
   }
 }
 function quoteNameIfNeeded(name) {
-  return /\s/.test(name) ? `"${name}"` : name;
+  if (!/[\s&|!()=<>"]/.test(name) && !/^[#@]/.test(name)) return name;
+  const escaped = name.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return `"${escaped}"`;
 }
 function createBuilderSelect(host, options, current, onChange) {
   const sel = host.createEl("select", { cls: "opentodo-builder-select" });
@@ -7216,12 +7305,14 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
         new import_obsidian14.Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
+        if (!this.api.configured) return;
         this.state.syncCursor = state.cursor;
         this.state.syncGeneration = state.generation;
         this.state.deviceId = engine.persistentDeviceId;
         this.saveStateDebounced();
       },
       onCacheChange: () => {
+        if (!this.api.configured) return;
         if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
           this.cacheSaveTimer = null;
           this.state.cache = mergeCacheSnapshot(this.state.cache, engine.snapshot());
@@ -7231,12 +7322,19 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
     });
     return engine;
   }
+  /**
+   * Blocks rendered before an engine was rebuilt are still subscribed to the
+   * old one: hand them the new engine (they re-render with it).
+   */
+  rebindRenderers() {
+    for (const renderer of this.renderers) renderer.setEngine(this.sync);
+  }
   async restartSync() {
     this.sync.stop();
     this.started = false;
     this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
     this.sync = this.createSyncEngine();
-    for (const renderer of this.renderers) renderer.setEngine(this.sync);
+    this.rebindRenderers();
     if (this.api.configured) {
       await this.startSync();
     }
@@ -7258,6 +7356,8 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
     this.settings.connectedUser = null;
     this.settings.connectedVersion = null;
     this.state = { ...DEFAULT_STATE, outbox: [] };
+    this.sync = this.createSyncEngine();
+    this.rebindRenderers();
     await this.saveState();
     await this.saveSettings();
   }
@@ -7324,12 +7424,6 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
   cacheSaveTimer = null;
   /** Debounced state.json write (cursor, outbox, cache snapshot). */
   stateSaveTimer = null;
-  /**
-   * True once state.json holds the state. Until then data.json keeps carrying
-   * it too (dataJsonPayload), so an upgrade cannot lose the outbox if the
-   * state file cannot be written.
-   */
-  statePersisted = false;
   saveSettingsDebounced() {
     if (this.settingsSaveTimer) window.clearTimeout(this.settingsSaveTimer);
     this.settingsSaveTimer = window.setTimeout(() => {
@@ -7349,12 +7443,19 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
    * content is skipped: every write inside `.obsidian/` makes Obsidian fire a
    * vault "raw" event, which Obsidian Sync turns into a sync request
    * (Vault.reconcileInternalFile -> trigger("raw") -> sync onRaw).
+   *
+   * `lastStateJson` non-null also means "state.json holds the state" (it is
+   * set once the file was read at startup, or written since): data.json stops
+   * carrying a copy then, see dataJsonPayload. One flag for both facts, so the
+   * two cannot disagree - a second boolean was left false when state.json
+   * existed already, and data.json swallowed the whole cache again on the
+   * first setting changed.
    */
   lastDataJson = null;
   lastStateJson = null;
   /** data.json: the settings only. */
   async saveSettings() {
-    const payload = dataJsonPayload(this.settings, this.state, this.statePersisted);
+    const payload = dataJsonPayload(this.settings, this.state, this.lastStateJson !== null);
     const json = JSON.stringify(payload);
     if (json === this.lastDataJson) return;
     this.lastDataJson = json;
@@ -7381,7 +7482,6 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
     try {
       await this.app.vault.adapter.write(path, json);
       this.lastStateJson = json;
-      this.statePersisted = true;
     } catch (e) {
       console.error("OpenTodo Shortcodes: could not write state.json", e);
     }

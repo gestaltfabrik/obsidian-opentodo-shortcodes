@@ -4,6 +4,7 @@ import { t, tf } from "./i18n";
 import type { SyncStore } from "./sync";
 import type { Task } from "./types";
 import { parseFilter } from "./filter/parser";
+import { errorMessage } from "./neterror";
 import { evaluateFilter } from "./filter/evaluator";
 import type { FilterNode } from "./filter/parser";
 
@@ -118,35 +119,12 @@ export class BlockBuilderModal extends Modal {
     /* Section: matching tasks */
     el.createEl("h3", { text: t("builder.task-preview") });
     const listEl = el.createDiv({ cls: "opentodo-builder-tasks" });
-    const tasks = this.matchingTasks();
-    if (tasks.length === 0) {
-      listEl.createDiv({ cls: "opentodo-builder-empty", text: t("builder.no-match") });
-    } else {
-      const max = 8;
-      tasks.slice(0, max).forEach((task) => {
-        const row = listEl.createDiv({ cls: "opentodo-builder-task" });
-        const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${task.priority ?? 4}` });
-        badge.style.color = `var(--ot-p${task.priority ?? 4})`;
-        row.createSpan({ text: task.title });
-        const meta = row.createSpan({ cls: "opentodo-builder-meta" });
-        const parts: string[] = [];
-        if (task.due) parts.push(task.due.date);
-        const proj = this.engine.getProjectName(task.project_id);
-        if (proj) parts.push(proj);
-        meta.setText(parts.join(" · "));
-      });
-      if (tasks.length > max) {
-        listEl.createDiv({
-          cls: "opentodo-builder-more",
-          text: tf("builder.match-count")(tasks.length),
-        });
-      }
-    }
+    const matchCount = this.renderTaskPreview(listEl);
 
     /* Footer */
     const footer = el.createDiv({ cls: "opentodo-builder-footer" });
     const info = footer.createDiv({ cls: "opentodo-builder-info" });
-    info.setText(tf("builder.match-count")(tasks.length));
+    info.setText(tf("builder.match-count")(matchCount));
     const actions = footer.createDiv({ cls: "opentodo-builder-actions" });
     actions.createEl("button", { text: t("builder.cancel") }).onclick = () => this.close();
     // Opened from the ribbon there is no editor to insert into: the button
@@ -381,24 +359,78 @@ export class BlockBuilderModal extends Modal {
 
   /* ── Matching tasks (real evaluation via the plugin's filter engine) ── */
 
-  private matchingTasks(): Task[] {
-    // An empty filter is an `all` node: the evaluator applies the same
-    // visibility rules as a rendered block (deleted, completed, archived or
-    // trashed project), so the preview cannot promise tasks the block hides.
+  /**
+   * The "matching tasks" list of the preview, drawn into `host` (emptied
+   * first: a keystroke redraws it without rebuilding the modal, which would
+   * take the focus out of the field being typed in). Returns the number of
+   * matching tasks, for the footer counter.
+   */
+  private renderTaskPreview(host: HTMLElement): number {
+    host.empty();
+    const { tasks, error } = this.matchingTasks();
+    if (error) {
+      // The inserted block would show a red filter-error banner: claiming
+      // "no task matches" here would promise the opposite.
+      host.createDiv({ cls: "opentodo-builder-empty", text: tf("filter-error")(error) });
+      return 0;
+    }
+    if (tasks.length === 0) {
+      host.createDiv({ cls: "opentodo-builder-empty", text: t("builder.no-match") });
+      return 0;
+    }
+    const max = 8;
+    tasks.slice(0, max).forEach((task) => {
+      const row = host.createDiv({ cls: "opentodo-builder-task" });
+      const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${task.priority ?? 4}` });
+      badge.style.color = `var(--ot-p${task.priority ?? 4})`;
+      row.createSpan({ text: task.title });
+      const meta = row.createSpan({ cls: "opentodo-builder-meta" });
+      const parts: string[] = [];
+      if (task.due) parts.push(task.due.date);
+      const proj = this.engine.getProjectName(task.project_id);
+      if (proj) parts.push(proj);
+      meta.setText(parts.join(" · "));
+    });
+    if (tasks.length > max) {
+      host.createDiv({
+        cls: "opentodo-builder-more",
+        text: tf("builder.match-count")(tasks.length),
+      });
+    }
+    return tasks.length;
+  }
+
+  /**
+   * An empty filter is an `all` node: the evaluator applies the same
+   * visibility rules as a rendered block (deleted, completed, archived or
+   * trashed project), so the preview cannot promise tasks the block hides.
+   * A filter that does not parse comes back as an error, not as an empty
+   * list.
+   */
+  private matchingTasks(): { tasks: Task[]; error: string | null } {
     try {
       const node: FilterNode = parseFilter(this.buildFilterString());
-      return evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
-    } catch {
-      return [];
+      const tasks = evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
+      return { tasks, error: null };
+    } catch (e: unknown) {
+      return { tasks: [], error: errorMessage(e) };
     }
   }
 
-  /** Text inputs trigger a full re-render when they lose focus, but
-   * keystroke-level updates only refresh the code preview (rebuilding
-   * the whole modal on every keypress would lose input focus). */
+  /**
+   * Keystroke-level refresh of the preview: the generated code, the list of
+   * matching tasks and its counter, without rebuilding the modal (which would
+   * take the focus out of the field being typed in). It used to refresh the
+   * code only, so the list and the counter stayed on the previous value.
+   */
   private updatePreviewOnly() {
     const code = this.contentEl.querySelector(".opentodo-builder-code");
     if (code) code.setText(this.buildCode());
+    const list = this.contentEl.querySelector<HTMLElement>(".opentodo-builder-tasks");
+    if (!list) return;
+    const count = this.renderTaskPreview(list);
+    const info = this.contentEl.querySelector(".opentodo-builder-info");
+    if (info) info.setText(tf("builder.match-count")(count));
   }
 }
 
@@ -421,9 +453,21 @@ function defaultValueFor(type: BuilderCondition["type"], engine: SyncStore): str
   }
 }
 
-/** Quote a project/label name in the generated code when it has spaces. */
-function quoteNameIfNeeded(name: string): string {
-  return /\s/.test(name) ? `"${name}"` : name;
+/**
+ * Quote a project/label name in the generated code when the filter syntax
+ * would not read it back as typed: a space, one of the term boundaries
+ * (`&`, `|`, `!`, parens, comparison chars) or a double quote all end
+ * `readName()`, and a leading `#` or `@` would be read as syntax. Quoted, a
+ * backslash and a quote are escaped the way `readQuotedName()` expects.
+ *
+ * `@R&D` used to be emitted as is: the parser read `@R`, failed, and the
+ * preview (which swallowed the error) showed "no task matches" while the
+ * inserted block showed a filter error.
+ */
+export function quoteNameIfNeeded(name: string): string {
+  if (!/[\s&|!()=<>"]/.test(name) && !/^[#@]/.test(name)) return name;
+  const escaped = name.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return `"${escaped}"`;
 }
 
 interface BuilderSelect {
