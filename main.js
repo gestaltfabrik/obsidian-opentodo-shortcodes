@@ -45,6 +45,17 @@ var DEFAULT_SETTINGS = {
 
 // src/api.ts
 var import_obsidian = require("obsidian");
+
+// src/serverurl.ts
+function normalizeServerUrl(raw) {
+  let url = raw.trim();
+  if (!url.startsWith("http://") && !url.startsWith("https://")) {
+    url = "https://" + url;
+  }
+  return url.replace(/\/+$/, "");
+}
+
+// src/api.ts
 var ApiError = class extends Error {
   constructor(status, message) {
     super(message);
@@ -65,11 +76,7 @@ var OpenTodoAPI = class {
     return this.serverUrl.length > 0 && this.token.length > 0;
   }
   baseUrl() {
-    let url = this.serverUrl.trim();
-    if (!url.startsWith("http://") && !url.startsWith("https://")) {
-      url = "https://" + url;
-    }
-    return url.replace(/\/+$/, "");
+    return normalizeServerUrl(this.serverUrl);
   }
   async request(path, options = {}) {
     const url = this.baseUrl() + path;
@@ -1170,6 +1177,9 @@ function parseBlockOptions(source) {
 function localDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+function msToDate(ms) {
+  return localDateStr(new Date(ms));
+}
 function todayStr() {
   return localDateStr(/* @__PURE__ */ new Date());
 }
@@ -1177,6 +1187,10 @@ function addDays(dateStr, n) {
   const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
   d.setDate(d.getDate() + n);
   return localDateStr(d);
+}
+function dueEquals(a, b) {
+  if (!a || !b) return !a && !b;
+  return a.date === b.date && (a.time ?? null) === (b.time ?? null);
 }
 
 // src/localized-dates.ts
@@ -1198,6 +1212,16 @@ var WEEKDAY_WORDS = {
   "samedi": 6,
   "dimanche": 0
 };
+function weekdayIndex(name) {
+  return WEEKDAY_WORDS[name.toLowerCase()] ?? -1;
+}
+function nextWeekdayDate(dayIndex, includeToday) {
+  const now = /* @__PURE__ */ new Date();
+  let diff = dayIndex - now.getDay();
+  if (diff < 0) diff += 7;
+  if (diff === 0 && !includeToday) diff = 7;
+  return addDays(localDateStr(now), diff);
+}
 var SIMPLE_DATE_KEYWORDS = {
   "today": () => todayStr(),
   "aujourd'hui": () => todayStr(),
@@ -4070,6 +4094,168 @@ function readNumber(s) {
   return null;
 }
 
+// src/filter/datevalue.ts
+function resolveDateValue(value) {
+  switch (value.kind) {
+    case "relative": {
+      const today = todayStr();
+      if (value.name === "today") return { type: "single", date: today };
+      if (value.name === "tomorrow") return { type: "single", date: addDays(today, 1) };
+      if (value.name === "yesterday") return { type: "single", date: addDays(today, -1) };
+      const dayIndex = weekdayIndex(value.name);
+      if (dayIndex >= 0) {
+        return { type: "single", date: nextWeekdayDate(dayIndex, true) };
+      }
+      return null;
+    }
+    case "absolute":
+      return { type: "single", date: value.date };
+    case "offset": {
+      const today = todayStr();
+      const days = value.direction === "past" ? -value.days : value.days;
+      return { type: "single", date: addDays(today, days) };
+    }
+    case "period":
+      return resolvePeriod(value.name);
+  }
+}
+function resolvePeriod(name) {
+  const now = /* @__PURE__ */ new Date();
+  const lower = name.toLowerCase();
+  if (lower.startsWith("this ") || lower.startsWith("last ") || lower.startsWith("next ")) {
+    const [prefix, unit] = lower.split(" ");
+    const offset = prefix === "last" ? -1 : prefix === "next" ? 1 : 0;
+    if (unit === "week") {
+      const day = now.getDay();
+      const monday = new Date(now);
+      monday.setDate(now.getDate() - (day + 6) % 7 + offset * 7);
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+      return { type: "range", start: msToDate(monday.getTime()), end: msToDate(sunday.getTime()) };
+    }
+    if (unit === "month") {
+      const year = now.getFullYear();
+      const month2 = now.getMonth() + offset;
+      const start = new Date(year, month2, 1);
+      const end = new Date(year, month2 + 1, 0);
+      return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+    }
+    if (unit === "quarter") {
+      const currentQuarter = Math.floor(now.getMonth() / 3);
+      const targetQuarter = currentQuarter + offset;
+      const year = now.getFullYear();
+      const startMonth = targetQuarter * 3;
+      const start = new Date(year, startMonth, 1);
+      const end = new Date(year, startMonth + 3, 0);
+      return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+    }
+  }
+  const month = lower.match(/^(\d{4})-(\d{2})$/);
+  if (month) {
+    const year = Number(month[1]);
+    const m = Number(month[2]);
+    if (m < 1 || m > 12) return null;
+    const start = new Date(year, m - 1, 1);
+    const end = new Date(year, m, 0);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
+  const week = lower.match(/^(\d{4})-w(\d{2})$/);
+  if (week) {
+    const start = isoWeekStart(Number(week[1]), Number(week[2]));
+    if (!start) return null;
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
+  return null;
+}
+function isoWeekStart(year, week) {
+  if (week < 1 || week > 53) return null;
+  const jan4 = new Date(year, 0, 4);
+  const jan4Day = jan4.getDay() === 0 ? 7 : jan4.getDay();
+  const monday = new Date(year, 0, 4 - (jan4Day - 1) + (week - 1) * 7);
+  const info = isoWeekInfo(monday);
+  if (info.year !== year || info.week !== week) return null;
+  return monday;
+}
+function isoWeekInfo(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = d.getDay() === 0 ? 7 : d.getDay();
+  d.setDate(d.getDate() + 4 - day);
+  const year = d.getFullYear();
+  const yearStart = new Date(year, 0, 1);
+  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
+  return { year, week };
+}
+
+// src/filter/defaults.ts
+function extractDefaults(node, engine) {
+  const result = { projectId: null, due: null };
+  walk(node, result, engine);
+  return result;
+}
+function walk(node, out, engine) {
+  switch (node.type) {
+    case "project":
+      if (!out.projectId) {
+        const proj = engine.findProjectByName(node.name);
+        if (proj) out.projectId = proj.id;
+      }
+      break;
+    case "comparison":
+      if (node.field === "due" && node.op === "=" && !out.due) {
+        const resolved = resolveDateValue(node.value);
+        if (resolved?.type === "single") out.due = { date: resolved.date };
+      }
+      break;
+    case "keyword":
+      if (node.name === "today" && !out.due) {
+        out.due = { date: todayStr() };
+      } else if (node.name === "tomorrow" && !out.due) {
+        out.due = { date: addDays(todayStr(), 1) };
+      }
+      break;
+    case "and":
+    case "or":
+      walk(node.left, out, engine);
+      walk(node.right, out, engine);
+      break;
+    default:
+      break;
+  }
+}
+
+// src/grouping.ts
+function groupBySection(tasks, subtasks) {
+  const rootIds = new Set(tasks.filter((t2) => !t2.parent_id).map((t2) => t2.id));
+  const children = /* @__PURE__ */ new Map();
+  const roots = [];
+  for (const task of tasks) {
+    if (subtasks && task.parent_id && rootIds.has(task.parent_id)) {
+      const list = children.get(task.parent_id) ?? [];
+      list.push(task);
+      children.set(task.parent_id, list);
+    } else {
+      roots.push(task);
+    }
+  }
+  const groups = [];
+  const bySection = /* @__PURE__ */ new Map();
+  const add = (task) => {
+    const key = task.section_id ?? "";
+    let group = bySection.get(key);
+    if (!group) {
+      group = { sectionId: task.section_id ?? null, roots: [], children };
+      bySection.set(key, group);
+      groups.push(group);
+    }
+    group.roots.push(task);
+  };
+  for (const task of roots) if (!task.section_id) add(task);
+  for (const task of roots) if (task.section_id) add(task);
+  return groups;
+}
+
 // src/filter/evaluator.ts
 function evaluateFilter(filter, tasks, engine, opts) {
   const includeCompleted = opts?.includeCompleted === true || filterMentionsCompleted(filter);
@@ -4248,119 +4434,6 @@ function getTaskDateStr(field, task) {
   }
   return null;
 }
-function msToDate(ms) {
-  return localDateStr(new Date(ms));
-}
-function resolveDateValue(value) {
-  switch (value.kind) {
-    case "relative": {
-      const today = todayStr();
-      if (value.name === "today") return { type: "single", date: today };
-      if (value.name === "tomorrow") return { type: "single", date: addDays(today, 1) };
-      if (value.name === "yesterday") return { type: "single", date: addDays(today, -1) };
-      const dayIndex = weekdayIndex(value.name);
-      if (dayIndex >= 0) {
-        const now = /* @__PURE__ */ new Date();
-        const currentDay = now.getDay();
-        const normalizedCurrent = currentDay === 0 ? 7 : currentDay;
-        const normalizedTarget = dayIndex === 0 ? 7 : dayIndex;
-        let diff = normalizedTarget - normalizedCurrent;
-        if (diff < 0) diff += 7;
-        return { type: "single", date: addDays(today, diff) };
-      }
-      return null;
-    }
-    case "absolute":
-      return { type: "single", date: value.date };
-    case "offset": {
-      const today = todayStr();
-      const days = value.direction === "past" ? -value.days : value.days;
-      return { type: "single", date: addDays(today, days) };
-    }
-    case "period":
-      return resolvePeriod(value.name);
-  }
-}
-function resolvePeriod(name) {
-  const now = /* @__PURE__ */ new Date();
-  const lower = name.toLowerCase();
-  if (lower.startsWith("this ") || lower.startsWith("last ") || lower.startsWith("next ")) {
-    const [prefix, unit] = lower.split(" ");
-    const offset = prefix === "last" ? -1 : prefix === "next" ? 1 : 0;
-    if (unit === "week") {
-      const day = now.getDay();
-      const monday = new Date(now);
-      monday.setDate(now.getDate() - (day + 6) % 7 + offset * 7);
-      const sunday = new Date(monday);
-      sunday.setDate(monday.getDate() + 6);
-      return { type: "range", start: msToDate(monday.getTime()), end: msToDate(sunday.getTime()) };
-    }
-    if (unit === "month") {
-      const year = now.getFullYear();
-      const month2 = now.getMonth() + offset;
-      const start = new Date(year, month2, 1);
-      const end = new Date(year, month2 + 1, 0);
-      return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-    }
-    if (unit === "quarter") {
-      const currentQuarter = Math.floor(now.getMonth() / 3);
-      const targetQuarter = currentQuarter + offset;
-      const year = now.getFullYear();
-      const startMonth = targetQuarter * 3;
-      const start = new Date(year, startMonth, 1);
-      const end = new Date(year, startMonth + 3, 0);
-      return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-    }
-  }
-  const month = lower.match(/^(\d{4})-(\d{2})$/);
-  if (month) {
-    const year = Number(month[1]);
-    const m = Number(month[2]);
-    if (m < 1 || m > 12) return null;
-    const start = new Date(year, m - 1, 1);
-    const end = new Date(year, m, 0);
-    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-  }
-  const week = lower.match(/^(\d{4})-w(\d{2})$/);
-  if (week) {
-    const start = isoWeekStart(Number(week[1]), Number(week[2]));
-    if (!start) return null;
-    const end = new Date(start);
-    end.setDate(start.getDate() + 6);
-    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-  }
-  return null;
-}
-function isoWeekStart(year, week) {
-  if (week < 1 || week > 53) return null;
-  const jan4 = new Date(year, 0, 4);
-  const jan4Day = jan4.getDay() === 0 ? 7 : jan4.getDay();
-  const monday = new Date(year, 0, 4 - (jan4Day - 1) + (week - 1) * 7);
-  const info = isoWeekInfo(monday);
-  if (info.year !== year || info.week !== week) return null;
-  return monday;
-}
-function isoWeekInfo(date) {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const day = d.getDay() === 0 ? 7 : d.getDay();
-  d.setDate(d.getDate() + 4 - day);
-  const year = d.getFullYear();
-  const yearStart = new Date(year, 0, 1);
-  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
-  return { year, week };
-}
-function weekdayIndex(name) {
-  const days = {
-    sunday: 0,
-    monday: 1,
-    tuesday: 2,
-    wednesday: 3,
-    thursday: 4,
-    friday: 5,
-    saturday: 6
-  };
-  return days[name.toLowerCase()] ?? -1;
-}
 function compareDates(a, b) {
   if (a < b) return -1;
   if (a > b) return 1;
@@ -4440,112 +4513,125 @@ function evalSearch(field, text, task) {
   return false;
 }
 
-// src/filter/defaults.ts
-function extractDefaults(node, engine) {
-  const result = { projectId: null, due: null };
-  walk(node, result, engine);
-  return result;
-}
-function walk(node, out, engine) {
+// src/tasklist.ts
+function filterMentionsSubtasks(node) {
   switch (node.type) {
-    case "project":
-      if (!out.projectId) {
-        const proj = engine.findProjectByName(node.name);
-        if (proj) out.projectId = proj.id;
-      }
-      break;
-    case "comparison":
-      if (node.field === "due" && node.op === "=" && !out.due) {
-        const resolved = resolveDateValueToDue(node.value);
-        if (resolved) out.due = resolved;
-      }
-      break;
     case "keyword":
-      if (node.name === "today" && !out.due) {
-        out.due = { date: todayStr() };
-      } else if (node.name === "tomorrow" && !out.due) {
-        out.due = { date: addDays(todayStr(), 1) };
-      }
-      break;
+      return node.name === "subtask";
     case "and":
     case "or":
-      walk(node.left, out, engine);
-      walk(node.right, out, engine);
-      break;
+      return filterMentionsSubtasks(node.left) || filterMentionsSubtasks(node.right);
+    case "not":
+      return filterMentionsSubtasks(node.child);
     default:
-      break;
+      return false;
   }
 }
-function resolveDateValueToDue(value) {
-  switch (value.kind) {
-    case "relative": {
-      const today = todayStr();
-      if (value.name === "today") return { date: today };
-      if (value.name === "tomorrow") return { date: addDays(today, 1) };
-      if (value.name === "yesterday") return { date: addDays(today, -1) };
-      const dayIdx = weekdayIndex2(value.name);
-      if (dayIdx >= 0) {
-        const now = /* @__PURE__ */ new Date();
-        const cur = now.getDay() === 0 ? 7 : now.getDay();
-        const tgt = dayIdx === 0 ? 7 : dayIdx;
-        let diff = tgt - cur;
-        if (diff < 0) diff += 7;
-        return { date: addDays(today, diff) };
-      }
-      return null;
-    }
-    case "absolute":
-      return { date: value.date };
-    case "offset": {
-      const days = value.direction === "past" ? -value.days : value.days;
-      return { date: addDays(todayStr(), days) };
-    }
-    default:
-      return null;
+function selectTasks(allTasks, filter, engine, opts) {
+  let matched = evaluateFilter(filter, allTasks, engine, {
+    includeCompleted: opts.includeCompleted
+  });
+  if (!filterMentionsSubtasks(filter)) {
+    matched = matched.filter((t2) => !t2.parent_id);
   }
+  if (opts.subtasks) {
+    const matchedIds = new Set(matched.map((t2) => t2.id));
+    const subtasks = allTasks.filter(
+      (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at
+    );
+    matched = [...matched, ...subtasks];
+  }
+  matched.sort((a, b) => {
+    if (a.completed_at && !b.completed_at) return 1;
+    if (!a.completed_at && b.completed_at) return -1;
+    let cmp = 0;
+    switch (opts.sortMode) {
+      case "due":
+        if (a.due && b.due) cmp = a.due.date.localeCompare(b.due.date);
+        else if (a.due && !b.due) cmp = -1;
+        else if (!a.due && b.due) cmp = 1;
+        break;
+      case "created":
+        cmp = a.created_at - b.created_at;
+        break;
+      case "title":
+        cmp = (a.title ?? "").localeCompare(b.title ?? "");
+        break;
+      case "priority":
+      default:
+        if ((a.priority ?? 4) !== (b.priority ?? 4)) {
+          cmp = (a.priority ?? 4) - (b.priority ?? 4);
+        } else if (a.due && b.due) {
+          cmp = a.due.date.localeCompare(b.due.date);
+        } else if (a.due && !b.due) {
+          cmp = -1;
+        } else if (!a.due && b.due) {
+          cmp = 1;
+        }
+        break;
+    }
+    return opts.sortDesc ? -cmp : cmp;
+  });
+  return matched;
 }
-function weekdayIndex2(name) {
-  const days = {
-    sunday: 0,
-    monday: 1,
-    tuesday: 2,
-    wednesday: 3,
-    thursday: 4,
-    friday: 5,
-    saturday: 6
-  };
-  return days[name.toLowerCase()] ?? -1;
+function pageTasks(items, paging) {
+  if (paging.limit !== null) {
+    const display = items.slice(0, paging.limit);
+    return {
+      display,
+      showMore: false,
+      visible: display.length,
+      remaining: Math.max(0, items.length - display.length)
+    };
+  }
+  if (paging.more !== null) {
+    const visible = paging.visible > 0 ? paging.visible : paging.more;
+    const display = items.slice(0, visible);
+    return {
+      display,
+      showMore: visible < items.length,
+      visible,
+      remaining: Math.max(0, items.length - visible)
+    };
+  }
+  return { display: items, showMore: false, visible: items.length, remaining: 0 };
 }
-
-// src/grouping.ts
-function groupBySection(tasks, subtasks) {
-  const rootIds = new Set(tasks.filter((t2) => !t2.parent_id).map((t2) => t2.id));
-  const children = /* @__PURE__ */ new Map();
-  const roots = [];
+function subtaskCounts(tasks) {
+  const counts = /* @__PURE__ */ new Map();
   for (const task of tasks) {
-    if (subtasks && task.parent_id && rootIds.has(task.parent_id)) {
-      const list = children.get(task.parent_id) ?? [];
-      list.push(task);
-      children.set(task.parent_id, list);
-    } else {
-      roots.push(task);
-    }
+    if (!task.parent_id || task.deleted_at) continue;
+    const count = counts.get(task.parent_id) ?? { done: 0, total: 0 };
+    count.total++;
+    if (task.completed_at) count.done++;
+    counts.set(task.parent_id, count);
   }
-  const groups = [];
-  const bySection = /* @__PURE__ */ new Map();
-  const add = (task) => {
-    const key = task.section_id ?? "";
-    let group = bySection.get(key);
-    if (!group) {
-      group = { sectionId: task.section_id ?? null, roots: [], children };
-      bySection.set(key, group);
-      groups.push(group);
-    }
-    group.roots.push(task);
+  return counts;
+}
+function rowState(task, opts) {
+  const depth = opts.depth ?? 0;
+  const hasChildren = opts.hasChildren === true;
+  const pending = task.pending === true;
+  const queued = pending || task.queued === true;
+  const priority = task.priority ?? 4;
+  const subtasks = opts.subtasks && opts.subtasks.total > 0 ? opts.subtasks : null;
+  const classes = [];
+  if (depth > 0) classes.push("ot-task--subtask");
+  if (hasChildren) classes.push("ot-task--has-subtasks");
+  if (task.completed_at) classes.push("ot-task--done");
+  if (queued) classes.push("ot-task--pending");
+  if (task.due && !task.completed_at) {
+    if (task.due.date < opts.today) classes.push("ot-task--overdue");
+    else if (task.due.date === opts.today) classes.push("ot-task--due-today");
+  }
+  const hasMeta = Boolean(task.due) || priority < 4 || Boolean(task.project_id) || (task.labels ?? []).length > 0 || hasChildren || Boolean(subtasks) || Boolean(task.recurrence) || Boolean(task.habit);
+  return {
+    classes,
+    priority,
+    pending,
+    queued,
+    hasMeta,
+    subtaskBadge: subtasks ? `${subtasks.done}/${subtasks.total}` : null
   };
-  for (const task of roots) if (!task.section_id) add(task);
-  for (const task of roots) if (task.section_id) add(task);
-  return groups;
 }
 
 // src/quickadd.ts
@@ -4559,7 +4645,6 @@ function parseQuickAdd(input, engine) {
     time: null
   };
   const parts = [];
-  const today = /* @__PURE__ */ new Date();
   let rest = input;
   const addLabel = (id) => {
     if (!result.labels.includes(id)) result.labels.push(id);
@@ -4650,10 +4735,7 @@ function parseQuickAdd(input, engine) {
     }
     if (lower in WEEKDAY_WORDS) {
       if (!result.due) {
-        const dayIndex = WEEKDAY_WORDS[lower];
-        let diff = dayIndex - today.getDay();
-        if (diff <= 0) diff += 7;
-        result.due = { date: addDays(todayStr(), diff) };
+        result.due = { date: nextWeekdayDate(WEEKDAY_WORDS[lower], false) };
       } else {
         parts.push(token);
       }
@@ -4682,8 +4764,7 @@ function buildQuickAddPatch(task, qa) {
   if (titleChanged) patch.title = qa.title;
   if (qa.due) {
     const due = qa.due.time == null && task.due?.time && task.due.date === qa.due.date ? { ...qa.due, time: task.due.time } : qa.due;
-    const sameDue = task.due?.date === due.date && (task.due?.time ?? null) === (due.time ?? null);
-    if (!sameDue) patch.due = due;
+    if (!dueEquals(task.due, due)) patch.due = due;
   }
   if (qa.priority != null && qa.priority !== (task.priority ?? 4)) {
     patch.priority = qa.priority;
@@ -5139,10 +5220,7 @@ function buildTaskPatch(task, draft, engine) {
     if (task.due) patch.due = null;
   } else {
     const due = parseDueText(dueText, engine);
-    if (due) {
-      const unchanged = task.due && task.due.date === due.date && (task.due.time ?? null) === (due.time ?? null);
-      if (!unchanged) patch.due = due;
-    }
+    if (due && !dueEquals(task.due, due)) patch.due = due;
   }
   if (draft.priority !== (task.priority ?? 4)) patch.priority = draft.priority;
   if (draft.projectId !== (task.project_id ?? null)) patch.project_id = draft.projectId;
@@ -5409,19 +5487,6 @@ var PRIORITY_CSS_VARS = {
   3: "var(--ot-p3)",
   4: "var(--ot-p4)"
 };
-function filterMentionsSubtasks(node) {
-  switch (node.type) {
-    case "keyword":
-      return node.name === "subtask";
-    case "and":
-    case "or":
-      return filterMentionsSubtasks(node.left) || filterMentionsSubtasks(node.right);
-    case "not":
-      return filterMentionsSubtasks(node.child);
-    default:
-      return false;
-  }
-}
 function formatDueLabel(dateStr) {
   const today = todayStr();
   const tomorrowStr = addDays(today, 1);
@@ -5510,6 +5575,12 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
   /** Per-render cleanables (autocomplete popups) — flushed onunload
    * and before each full re-render via `cleanupTransient()`. */
   onunloadCleanup = [];
+  /**
+   * Subtasks of every task in the account, by parent id, rebuilt on each
+   * render: the "2/3" badge must show on a task whose subtasks are not
+   * listed in the block (`subtasks` option off).
+   */
+  subtaskCounts = /* @__PURE__ */ new Map();
   onload() {
     this.subscribe();
     this.render();
@@ -5593,6 +5664,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
       }
     }
     const allTasks = Array.from(this.engine.tasks.values());
+    this.subtaskCounts = subtaskCounts(allTasks);
     const matched = this.filterTasks(allTasks);
     const header = el.createDiv({ cls: "ot-header" });
     const openCount = matched.filter((t2) => !t2.completed_at).length;
@@ -5622,6 +5694,7 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
   /** Shared by the loaded path and the hydrated-cache path. */
   renderTaskData(el) {
     const allTasks = Array.from(this.engine.tasks.values());
+    this.subtaskCounts = subtaskCounts(allTasks);
     const matched = this.filterTasks(allTasks);
     const header = el.createDiv({ cls: "ot-header" });
     const openCount = matched.filter((t2) => !t2.completed_at).length;
@@ -5638,71 +5711,26 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
   }
   /** Filter + subtask expansion + sort, shared by both render paths. */
   filterTasks(allTasks) {
-    let matched = evaluateFilter(this.filter, allTasks, this.engine, {
-      includeCompleted: this.showCompleted
+    return selectTasks(allTasks, this.filter, this.engine, {
+      includeCompleted: this.showCompleted,
+      subtasks: this.showSubtasks,
+      sortMode: this.sortMode,
+      sortDesc: this.sortDesc
     });
-    if (!filterMentionsSubtasks(this.filter)) {
-      matched = matched.filter((t2) => !t2.parent_id);
-    }
-    if (this.showSubtasks) {
-      const matchedIds = new Set(matched.map((t2) => t2.id));
-      const subtasks = allTasks.filter(
-        (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at
-      );
-      matched = [...matched, ...subtasks];
-    }
-    matched.sort((a, b) => {
-      if (a.completed_at && !b.completed_at) return 1;
-      if (!a.completed_at && b.completed_at) return -1;
-      let cmp = 0;
-      switch (this.sortMode) {
-        case "due":
-          if (a.due && b.due) cmp = a.due.date.localeCompare(b.due.date);
-          else if (a.due && !b.due) cmp = -1;
-          else if (!a.due && b.due) cmp = 1;
-          break;
-        case "created":
-          cmp = a.created_at - b.created_at;
-          break;
-        case "title":
-          cmp = (a.title ?? "").localeCompare(b.title ?? "");
-          break;
-        case "priority":
-        default:
-          if ((a.priority ?? 4) !== (b.priority ?? 4)) {
-            cmp = (a.priority ?? 4) - (b.priority ?? 4);
-          } else if (a.due && b.due) {
-            cmp = a.due.date.localeCompare(b.due.date);
-          } else if (a.due && !b.due) {
-            cmp = -1;
-          } else if (!a.due && b.due) {
-            cmp = 1;
-          }
-          break;
-      }
-      return this.sortDesc ? -cmp : cmp;
-    });
-    return matched;
   }
   renderTaskList(el, tasks) {
-    let displayTasks;
-    let showMoreBtn = false;
-    if (this.limit !== null) {
-      displayTasks = tasks.slice(0, this.limit);
-    } else if (this.more !== null) {
-      if (this.visibleCount <= 0) this.visibleCount = this.more;
-      displayTasks = tasks.slice(0, this.visibleCount);
-      showMoreBtn = this.visibleCount < tasks.length;
-    } else {
-      displayTasks = tasks;
-    }
+    const page = pageTasks(tasks, {
+      limit: this.limit,
+      more: this.more,
+      visible: this.visibleCount
+    });
+    this.visibleCount = page.visible;
     const listEl = el.createDiv({ cls: "ot-task-list" });
-    this.renderTaskItems(listEl, displayTasks);
-    if (showMoreBtn) {
-      const remaining = tasks.length - this.visibleCount;
+    this.renderTaskItems(listEl, page.display);
+    if (page.showMore) {
       const btn = el.createEl("button", {
         cls: "ot-more-btn",
-        text: tf("show-more")(remaining)
+        text: tf("show-more")(page.remaining)
       });
       btn.addEventListener("click", () => {
         this.visibleCount += this.more;
@@ -5722,17 +5750,9 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     if (sectionName) {
       wrapper.createDiv({ cls: "ot-section-header", text: sectionName });
     }
-    let displayTasks;
-    let showMoreBtn = false;
-    if (this.limit !== null) {
-      displayTasks = tasks.slice(0, this.limit);
-    } else if (this.more !== null) {
-      const visible = this.sectionVisibleCounts.get(sectionKey) ?? this.more;
-      displayTasks = tasks.slice(0, visible);
-      showMoreBtn = visible < tasks.length;
-    } else {
-      displayTasks = tasks;
-    }
+    const stored = this.sectionVisibleCounts.get(sectionKey) ?? this.more ?? 0;
+    const page = pageTasks(tasks, { limit: this.limit, more: this.more, visible: stored });
+    const displayTasks = page.display;
     const listEl = wrapper.createDiv({ cls: "ot-task-list" });
     if (this.showSubtasks) {
       for (const task of displayTasks) {
@@ -5750,16 +5770,13 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         this.renderTask(listEl, task, 0);
       }
     }
-    if (showMoreBtn) {
-      const visible = this.sectionVisibleCounts.get(sectionKey) ?? this.more;
-      const remaining = tasks.length - visible;
+    if (page.showMore) {
       const btn = wrapper.createEl("button", {
         cls: "ot-more-btn",
-        text: tf("show-more")(remaining)
+        text: tf("show-more")(page.remaining)
       });
       btn.addEventListener("click", () => {
-        const cur = this.sectionVisibleCounts.get(sectionKey) ?? this.more;
-        this.sectionVisibleCounts.set(sectionKey, cur + this.more);
+        this.sectionVisibleCounts.set(sectionKey, page.visible + this.more);
         this.render();
       });
     }
@@ -5795,28 +5812,22 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
     }
   }
   renderTask(listEl, task, depth = 0, children, isLastChild = false) {
+    const today = todayStr();
+    const state = rowState(task, {
+      depth,
+      // Listed subtasks (the `subtasks` option) drop the row's bottom border;
+      // the badge below counts the task's subtasks either way.
+      hasChildren: (children?.length ?? 0) > 0,
+      subtasks: this.subtaskCounts.get(task.id),
+      today
+    });
     const row = listEl.createDiv({ cls: "ot-task" });
     row.setAttribute("data-task-id", task.id);
-    if (depth > 0) {
-      row.addClass("ot-task--subtask");
-    }
-    if (children && children.length > 0) {
-      row.addClass("ot-task--has-subtasks");
-    }
-    if (task.completed_at) row.addClass("ot-task--done");
-    if (task.pending || task.queued) row.addClass("ot-task--pending");
-    if (task.due && !task.completed_at) {
-      const today = todayStr();
-      if (task.due.date < today) {
-        row.addClass("ot-task--overdue");
-      } else if (task.due.date === today) {
-        row.addClass("ot-task--due-today");
-      }
-    }
-    const prio = task.priority ?? 4;
+    for (const cls of state.classes) row.addClass(cls);
+    const prio = state.priority;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
-    const pending = task.pending === true;
-    const queued = pending || task.queued === true;
+    const pending = state.pending;
+    const queued = state.queued;
     const inlineEdit = this.display().inlineEdit;
     const canEdit = this.display().allowEdit;
     const checkWrap = row.createDiv({ cls: "ot-check-wrap" });
@@ -5896,13 +5907,10 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         this.openTaskMenu(e, task);
       });
     }
-    const hasChildren = children && children.length > 0;
-    const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0 || hasChildren || task.recurrence || task.habit;
-    if (hasMeta && !this.noMeta && this.display().showMeta) {
+    if (state.hasMeta && !this.noMeta && this.display().showMeta) {
       const meta = body.createDiv({ cls: "ot-meta" });
       if (task.due) {
         const dueEl = meta.createSpan({ cls: "ot-due" });
-        const today = todayStr();
         if (task.due.date < today && !task.completed_at) {
           dueEl.addClass("ot-due--overdue");
         }
@@ -5938,13 +5946,11 @@ var ShortcodeRenderer = class extends import_obsidian9.MarkdownRenderChild {
         (0, import_obsidian9.setIcon)(habitIcon, "flame");
         habitEl.createSpan({ text: t("badge.habit") });
       }
-      if (hasChildren) {
-        const done = children.filter((c) => c.completed_at).length;
-        const total = children.length;
+      if (state.subtaskBadge) {
         const subEl = meta.createSpan({ cls: "ot-subtask-count" });
         const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
         (0, import_obsidian9.setIcon)(subIcon, "git-merge");
-        subEl.createSpan({ text: `${done}/${total}` });
+        subEl.createSpan({ text: state.subtaskBadge });
       }
       for (const lid of task.labels ?? []) {
         const lname = this.engine.getLabelName(lid);
@@ -7017,11 +7023,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian12.Plugin {
     return resolveApiToken(this.app.secretStorage, this.settings.apiToken);
   }
   serverBaseUrl() {
-    let url = this.settings.serverUrl.trim();
-    if (!url.startsWith("http://") && !url.startsWith("https://")) {
-      url = "https://" + url;
-    }
-    return url.replace(/\/+$/, "");
+    return normalizeServerUrl(this.settings.serverUrl);
   }
   async createTask(title, defaults, labels, priority) {
     try {

@@ -14,6 +14,7 @@ import { t, tf, setLocale } from "./i18n";
 import { noticeForError } from "./notices";
 import { resolveApiToken } from "./secrets";
 import { normalizeOutbox } from "./outbox";
+import { normalizeServerUrl } from "./serverurl";
 
 /** Repository URL, used by the credits links. */
 const REPO_URL = "https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes";
@@ -337,11 +338,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   }
 
   serverBaseUrl(): string {
-    let url = this.settings.serverUrl.trim();
-    if (!url.startsWith("http://") && !url.startsWith("https://")) {
-      url = "https://" + url;
-    }
-    return url.replace(/\/+$/, "");
+    return normalizeServerUrl(this.settings.serverUrl);
   }
 
   private async createTask(

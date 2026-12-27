@@ -4,9 +4,9 @@ import type { Task, DueDate } from "./types";
 import type { SyncEngine, WriteOutcome } from "./sync";
 import { parseBlockOptions, type SortMode } from "./blockoptions";
 import { parseFilter, type FilterNode } from "./filter/parser";
-import { evaluateFilter } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
 import { groupBySection } from "./grouping";
+import { selectTasks, pageTasks, rowState, subtaskCounts, type SubtaskCount } from "./tasklist";
 import { parseQuickAdd, buildQuickAddPatch } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
 import { autocompleteCreate } from "./tokencreate";
@@ -22,20 +22,6 @@ const PRIORITY_CSS_VARS: Record<number, string> = {
   3: "var(--ot-p3)",
   4: "var(--ot-p4)",
 };
-
-function filterMentionsSubtasks(node: FilterNode): boolean {
-  switch (node.type) {
-    case "keyword":
-      return node.name === "subtask";
-    case "and":
-    case "or":
-      return filterMentionsSubtasks(node.left) || filterMentionsSubtasks(node.right);
-    case "not":
-      return filterMentionsSubtasks(node.child);
-    default:
-      return false;
-  }
-}
 
 function formatDueLabel(dateStr: string): string {
   const today = todayStr();
@@ -113,6 +99,12 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   /** Per-render cleanables (autocomplete popups) — flushed onunload
    * and before each full re-render via `cleanupTransient()`. */
   private onunloadCleanup: Array<() => void> = [];
+  /**
+   * Subtasks of every task in the account, by parent id, rebuilt on each
+   * render: the "2/3" badge must show on a task whose subtasks are not
+   * listed in the block (`subtasks` option off).
+   */
+  private subtaskCounts: Map<string, SubtaskCount> = new Map();
 
   constructor(
     containerEl: HTMLElement,
@@ -254,6 +246,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
 
     const allTasks = Array.from(this.engine.tasks.values());
+    this.subtaskCounts = subtaskCounts(allTasks);
     const matched = this.filterTasks(allTasks);
 
     // Header: count + refresh
@@ -294,6 +287,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   /** Shared by the loaded path and the hydrated-cache path. */
   private renderTaskData(el: HTMLElement) {
     const allTasks = Array.from(this.engine.tasks.values());
+    this.subtaskCounts = subtaskCounts(allTasks);
     const matched = this.filterTasks(allTasks);
 
     // Header: count only (no refresh — the load path shows it)
@@ -317,83 +311,29 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
 
   /** Filter + subtask expansion + sort, shared by both render paths. */
   private filterTasks(allTasks: Task[]): Task[] {
-    let matched = evaluateFilter(this.filter!, allTasks, this.engine, {
+    return selectTasks(allTasks, this.filter!, this.engine, {
       includeCompleted: this.showCompleted,
+      subtasks: this.showSubtasks,
+      sortMode: this.sortMode,
+      sortDesc: this.sortDesc,
     });
-
-    // By default only root tasks are listed; but if the filter explicitly
-    // targets subtasks, don't strip them out.
-    if (!filterMentionsSubtasks(this.filter!)) {
-      matched = matched.filter((t) => !t.parent_id);
-    }
-
-    if (this.showSubtasks) {
-      const matchedIds = new Set(matched.map((t) => t.id));
-      const subtasks = allTasks.filter(
-        (t) => t.parent_id && matchedIds.has(t.parent_id) && !t.deleted_at,
-      );
-      matched = [...matched, ...subtasks];
-    }
-
-    matched.sort((a, b) => {
-      if (a.completed_at && !b.completed_at) return 1;
-      if (!a.completed_at && b.completed_at) return -1;
-
-      let cmp = 0;
-      switch (this.sortMode) {
-        case "due":
-          if (a.due && b.due) cmp = a.due.date.localeCompare(b.due.date);
-          else if (a.due && !b.due) cmp = -1;
-          else if (!a.due && b.due) cmp = 1;
-          break;
-        case "created":
-          cmp = a.created_at - b.created_at;
-          break;
-        case "title":
-          // `?? ""`: an entity rebuilt from sync ops may not carry a title yet.
-          cmp = (a.title ?? "").localeCompare(b.title ?? "");
-          break;
-        case "priority":
-        default:
-          if ((a.priority ?? 4) !== (b.priority ?? 4)) {
-            cmp = (a.priority ?? 4) - (b.priority ?? 4);
-          } else if (a.due && b.due) {
-            cmp = a.due.date.localeCompare(b.due.date);
-          } else if (a.due && !b.due) {
-            cmp = -1;
-          } else if (!a.due && b.due) {
-            cmp = 1;
-          }
-          break;
-      }
-      return this.sortDesc ? -cmp : cmp;
-    });
-
-    return matched;
   }
 
   private renderTaskList(el: HTMLElement, tasks: Task[]) {
-    let displayTasks: Task[];
-    let showMoreBtn = false;
-
-    if (this.limit !== null) {
-      displayTasks = tasks.slice(0, this.limit);
-    } else if (this.more !== null) {
-      if (this.visibleCount <= 0) this.visibleCount = this.more;
-      displayTasks = tasks.slice(0, this.visibleCount);
-      showMoreBtn = this.visibleCount < tasks.length;
-    } else {
-      displayTasks = tasks;
-    }
+    const page = pageTasks(tasks, {
+      limit: this.limit,
+      more: this.more,
+      visible: this.visibleCount,
+    });
+    this.visibleCount = page.visible;
 
     const listEl = el.createDiv({ cls: "ot-task-list" });
-    this.renderTaskItems(listEl, displayTasks);
+    this.renderTaskItems(listEl, page.display);
 
-    if (showMoreBtn) {
-      const remaining = tasks.length - this.visibleCount;
+    if (page.showMore) {
       const btn = el.createEl("button", {
         cls: "ot-more-btn",
-        text: tf("show-more")(remaining),
+        text: tf("show-more")(page.remaining),
       });
       btn.addEventListener("click", () => {
         this.visibleCount += this.more!;
@@ -426,18 +366,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       wrapper.createDiv({ cls: "ot-section-header", text: sectionName });
     }
 
-    let displayTasks: Task[];
-    let showMoreBtn = false;
-
-    if (this.limit !== null) {
-      displayTasks = tasks.slice(0, this.limit);
-    } else if (this.more !== null) {
-      const visible = this.sectionVisibleCounts.get(sectionKey) ?? this.more;
-      displayTasks = tasks.slice(0, visible);
-      showMoreBtn = visible < tasks.length;
-    } else {
-      displayTasks = tasks;
-    }
+    const stored = this.sectionVisibleCounts.get(sectionKey) ?? this.more ?? 0;
+    const page = pageTasks(tasks, { limit: this.limit, more: this.more, visible: stored });
+    const displayTasks = page.display;
 
     const listEl = wrapper.createDiv({ cls: "ot-task-list" });
 
@@ -458,16 +389,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       }
     }
 
-    if (showMoreBtn) {
-      const visible = this.sectionVisibleCounts.get(sectionKey) ?? this.more!;
-      const remaining = tasks.length - visible;
+    if (page.showMore) {
       const btn = wrapper.createEl("button", {
         cls: "ot-more-btn",
-        text: tf("show-more")(remaining),
+        text: tf("show-more")(page.remaining),
       });
       btn.addEventListener("click", () => {
-        const cur = this.sectionVisibleCounts.get(sectionKey) ?? this.more!;
-        this.sectionVisibleCounts.set(sectionKey, cur + this.more!);
+        this.sectionVisibleCounts.set(sectionKey, page.visible + this.more!);
         this.render();
       });
     }
@@ -507,34 +435,24 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   }
 
   private renderTask(listEl: HTMLElement, task: Task, depth = 0, children?: Task[], isLastChild = false) {
+    const today = todayStr();
+    const state = rowState(task, {
+      depth,
+      // Listed subtasks (the `subtasks` option) drop the row's bottom border;
+      // the badge below counts the task's subtasks either way.
+      hasChildren: (children?.length ?? 0) > 0,
+      subtasks: this.subtaskCounts.get(task.id),
+      today,
+    });
+
     const row = listEl.createDiv({ cls: "ot-task" });
     row.setAttribute("data-task-id", task.id);
-    if (depth > 0) {
-      row.addClass("ot-task--subtask");
-    }
-    if (children && children.length > 0) {
-      row.addClass("ot-task--has-subtasks");
-    }
-    if (task.completed_at) row.addClass("ot-task--done");
-    if (task.pending || task.queued) row.addClass("ot-task--pending");
+    for (const cls of state.classes) row.addClass(cls);
 
-    if (task.due && !task.completed_at) {
-      const today = todayStr();
-      if (task.due.date < today) {
-        row.addClass("ot-task--overdue");
-      } else if (task.due.date === today) {
-        row.addClass("ot-task--due-today");
-      }
-    }
-
-    const prio = task.priority ?? 4;
+    const prio = state.priority;
     const color = PRIORITY_CSS_VARS[prio] ?? PRIORITY_CSS_VARS[4];
-    // `pending`: a queued creation, no server id yet (no OpenTodo link until
-    // the outbox has sent it). `queued`: the row has unsent changes, shown
-    // with the same badge. Both stay editable: new writes simply join the
-    // queue behind the ones already waiting.
-    const pending = task.pending === true;
-    const queued = pending || task.queued === true;
+    const pending = state.pending;
+    const queued = state.queued;
     const inlineEdit = this.display().inlineEdit;
     const canEdit = this.display().allowEdit;
 
@@ -662,17 +580,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
 
     // Line 2: metadata
-    const hasChildren = children && children.length > 0;
-    const hasMeta = task.due || prio < 4 || task.project_id || (task.labels ?? []).length > 0
-      || hasChildren || task.recurrence || task.habit;
     // The `nometa` block option overrides the global "Task metadata" setting.
-    if (hasMeta && !this.noMeta && this.display().showMeta) {
+    if (state.hasMeta && !this.noMeta && this.display().showMeta) {
       const meta = body.createDiv({ cls: "ot-meta" });
 
       // Due date
       if (task.due) {
         const dueEl = meta.createSpan({ cls: "ot-due" });
-        const today = todayStr();
         if (task.due.date < today && !task.completed_at) {
           dueEl.addClass("ot-due--overdue");
         }
@@ -715,14 +629,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         habitEl.createSpan({ text: t("badge.habit") });
       }
 
-      // Subtask count
-      if (hasChildren) {
-        const done = children.filter((c) => c.completed_at).length;
-        const total = children.length;
+      // Subtask count: counted in the account, so it shows on a task whose
+      // subtasks are not listed in the block (`subtasks` option off).
+      if (state.subtaskBadge) {
         const subEl = meta.createSpan({ cls: "ot-subtask-count" });
         const subIcon = subEl.createSpan({ cls: "ot-subtask-icon" });
         setIcon(subIcon, "git-merge");
-        subEl.createSpan({ text: `${done}/${total}` });
+        subEl.createSpan({ text: state.subtaskBadge });
       }
 
       // Labels

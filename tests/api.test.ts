@@ -98,4 +98,16 @@ describe("OpenTodoAPI", () => {
     expect((err as ApiError).status).toBe(500);
     expect((err as Error).message).toBe("OpenTodo API 500: HTTP 500");
   });
+
+  it("normalizes the server URL before building the request", async () => {
+    // Same rule as the settings tab (src/serverurl.ts): scheme added, spaces
+    // and trailing slashes dropped. A bare host used to fail outright.
+    const seen: Array<{ url?: string }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { url?: string });
+      return fakeResponse(204, "");
+    };
+    await new OpenTodoAPI("  to2.example/  ", "tok").deleteTask("t1");
+    expect(seen[0].url).toBe("https://to2.example/api/v1/tasks/t1");
+  });
 });

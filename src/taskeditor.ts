@@ -1,5 +1,6 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
 import { t, tf } from "./i18n";
+import { dueEquals } from "./dates";
 import { parseQuickAdd } from "./quickadd";
 import { noticeForError } from "./notices";
 import { NameModal } from "./namemodal";
@@ -50,12 +51,7 @@ export function buildTaskPatch(task: Task, draft: TaskDraft, engine: SyncStore):
   } else {
     const due = parseDueText(dueText, engine);
     // Unrecognized text leaves the current due date untouched.
-    if (due) {
-      const unchanged = task.due
-        && task.due.date === due.date
-        && (task.due.time ?? null) === (due.time ?? null);
-      if (!unchanged) patch.due = due;
-    }
+    if (due && !dueEquals(task.due, due)) patch.due = due;
   }
 
   if (draft.priority !== (task.priority ?? 4)) patch.priority = draft.priority;

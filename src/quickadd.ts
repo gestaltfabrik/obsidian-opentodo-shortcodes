@@ -1,7 +1,7 @@
 import type { DueDate, Task } from "./types";
 import type { SyncStore } from "./sync";
-import { todayStr, addDays } from "./dates";
-import { WEEKDAY_WORDS, SIMPLE_DATE_KEYWORDS, matchDatePhrase } from "./localized-dates";
+import { todayStr, addDays, dueEquals } from "./dates";
+import { WEEKDAY_WORDS, SIMPLE_DATE_KEYWORDS, matchDatePhrase, nextWeekdayDate } from "./localized-dates";
 
 // Date keywords are resolved via the shared localized-dates module:
 // weekday words from WEEKDAY_WORDS, simple keywords from
@@ -30,7 +30,6 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
   };
 
   const parts: string[] = [];
-  const today = new Date();
   let rest = input;
 
   // The same @label typed twice is attached once: the server would store the
@@ -150,10 +149,10 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
     }
     if (lower in WEEKDAY_WORDS) {
       if (!result.due) {
-        const dayIndex = WEEKDAY_WORDS[lower];
-        let diff = dayIndex - today.getDay();
-        if (diff <= 0) diff += 7;
-        result.due = { date: addDays(todayStr(), diff) };
+        // Next occurrence, today excluded: "saturday" typed on a Saturday is
+        // the Saturday of next week (the filter reads the word the other way
+        // round, see nextWeekdayDate).
+        result.due = { date: nextWeekdayDate(WEEKDAY_WORDS[lower], false) };
       } else {
         parts.push(token);
       }
@@ -204,9 +203,7 @@ export function buildQuickAddPatch(task: Task, qa: QuickAddResult): Partial<Task
     const due = qa.due.time == null && task.due?.time && task.due.date === qa.due.date
       ? { ...qa.due, time: task.due.time }
       : qa.due;
-    const sameDue = task.due?.date === due.date
-      && (task.due?.time ?? null) === (due.time ?? null);
-    if (!sameDue) patch.due = due;
+    if (!dueEquals(task.due, due)) patch.due = due;
   }
 
   if (qa.priority != null && qa.priority !== (task.priority ?? 4)) {

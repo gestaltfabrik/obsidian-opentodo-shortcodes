@@ -1,0 +1,352 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { selectTasks, pageTasks, rowState, subtaskCounts } from "../src/tasklist";
+import type { SelectionOptions } from "../src/tasklist";
+import { parseFilter } from "../src/filter/parser";
+import { MockSyncEngine, makeTask, makeLabel } from "./helpers";
+import type { Task } from "../src/types";
+
+// Freeze "today" at Saturday 2026-12-05, 12:00 local - fake timers mock
+// both Date.now() and new Date(), which the source code uses.
+beforeAll(() => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 5, 12, 0, 0) });
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+const TODAY = "2026-12-05";
+
+const baseOpts: SelectionOptions = {
+  includeCompleted: false,
+  subtasks: false,
+  sortMode: null,
+  sortDesc: false,
+};
+
+function select(tasks: Task[], query: string, opts: Partial<SelectionOptions> = {}) {
+  const engine = new MockSyncEngine();
+  for (const task of tasks) engine.tasks.set(task.id, task);
+  return selectTasks(tasks, parseFilter(query), engine, { ...baseOpts, ...opts });
+}
+
+const titles = (tasks: { title: string }[]) => tasks.map((t) => t.title);
+
+describe("selectTasks", () => {
+  it("keeps the tasks the filter matches", () => {
+    const tasks = [
+      makeTask({ title: "urgent one", priority: 1 }),
+      makeTask({ title: "later one", priority: 4 }),
+    ];
+    expect(titles(select(tasks, "p1"))).toEqual(["urgent one"]);
+  });
+
+  it("drops subtasks when the filter does not mention them", () => {
+    const parent = makeTask({ title: "parent" });
+    const child = makeTask({ title: "child", parent_id: parent.id });
+    expect(titles(select([parent, child], "open"))).toEqual(["parent"]);
+  });
+
+  it("keeps the subtasks a filter explicitly targets", () => {
+    const parent = makeTask({ title: "parent" });
+    const child = makeTask({ title: "child", parent_id: parent.id });
+    expect(titles(select([parent, child], "subtask"))).toEqual(["child"]);
+  });
+
+  it("adds the live subtasks of the matched tasks with the subtasks option", () => {
+    const parent = makeTask({ title: "parent", priority: 1 });
+    const child = makeTask({ title: "child", parent_id: parent.id, priority: 4 });
+    const deleted = makeTask({
+      title: "deleted child",
+      parent_id: parent.id,
+      deleted_at: Date.now(),
+    });
+    const other = makeTask({ title: "unrelated", priority: 4 });
+
+    const out = select([parent, child, deleted, other], "p1", { subtasks: true });
+    expect(titles(out)).toEqual(["parent", "child"]);
+  });
+
+  it("does not add the subtasks of a task the filter did not match", () => {
+    const parent = makeTask({ title: "parent", priority: 1 });
+    const other = makeTask({ title: "other", priority: 2 });
+    const child = makeTask({ title: "child of other", parent_id: other.id });
+
+    expect(titles(select([parent, other, child], "p1", { subtasks: true }))).toEqual(["parent"]);
+  });
+
+  it("sorts by priority, then due date, by default", () => {
+    const tasks = [
+      makeTask({ title: "p3", priority: 3 }),
+      makeTask({ title: "p1 late", priority: 1, due: { date: "2026-12-20" } }),
+      makeTask({ title: "p1 soon", priority: 1, due: { date: "2026-12-06" } }),
+      makeTask({ title: "p1 no due", priority: 1 }),
+    ];
+    expect(titles(select(tasks, "open"))).toEqual(["p1 soon", "p1 late", "p1 no due", "p3"]);
+  });
+
+  it("sorts by due date, created, or title when asked", () => {
+    const a = makeTask({ title: "b task", priority: 3, due: { date: "2026-12-09" }, created_at: 200 });
+    const b = makeTask({ title: "a task", priority: 1, due: { date: "2026-12-07" }, created_at: 100 });
+    const c = makeTask({ title: "c task", priority: 2, created_at: 300 });
+
+    expect(titles(select([a, b, c], "open", { sortMode: "due" }))).toEqual([
+      "a task",
+      "b task",
+      "c task",
+    ]);
+    expect(titles(select([a, b, c], "open", { sortMode: "created" }))).toEqual([
+      "a task",
+      "b task",
+      "c task",
+    ]);
+    expect(titles(select([a, b, c], "open", { sortMode: "title" }))).toEqual([
+      "a task",
+      "b task",
+      "c task",
+    ]);
+  });
+
+  it("reverses the order with sortDesc", () => {
+    const tasks = [
+      makeTask({ title: "p1 first", priority: 1 }),
+      makeTask({ title: "p4 last", priority: 4 }),
+    ];
+    expect(titles(select(tasks, "open", { sortDesc: true }))).toEqual(["p4 last", "p1 first"]);
+  });
+
+  it("puts completed tasks after the open ones", () => {
+    // `!subtask` matches every root task, done or not: the completed one
+    // stays listed because of includeCompleted, and is sorted last.
+    const tasks = [
+      makeTask({ title: "done", priority: 1, completed_at: Date.now() }),
+      makeTask({ title: "open", priority: 4 }),
+    ];
+    expect(titles(select(tasks, "!subtask", { includeCompleted: true }))).toEqual([
+      "open",
+      "done",
+    ]);
+  });
+
+  it("hides completed tasks unless the option or the filter asks for them", () => {
+    const tasks = [
+      makeTask({ title: "done", completed_at: Date.now() }),
+      makeTask({ title: "open" }),
+    ];
+    expect(titles(select(tasks, "open"))).toEqual(["open"]);
+    expect(titles(select(tasks, "completed"))).toEqual(["done"]);
+  });
+
+  it("hides the tasks of a trashed project", () => {
+    const tasks = [makeTask({ title: "orphan", project_id: "proj-gone" })];
+    expect(select(tasks, "open")).toEqual([]);
+  });
+});
+
+describe("pageTasks", () => {
+  const items = ["a", "b", "c", "d", "e"];
+
+  it("shows everything when neither limit nor more is set", () => {
+    const page = pageTasks(items, { limit: null, more: null, visible: 0 });
+    expect(page.display).toEqual(items);
+    expect(page.showMore).toBe(false);
+    expect(page.remaining).toBe(0);
+  });
+
+  it("caps the list at limit, without a more button", () => {
+    const page = pageTasks(items, { limit: 2, more: null, visible: 0 });
+    expect(page.display).toEqual(["a", "b"]);
+    expect(page.showMore).toBe(false);
+    expect(page.remaining).toBe(3);
+  });
+
+  it("starts at `more` rows and counts what is left", () => {
+    const page = pageTasks(items, { limit: null, more: 2, visible: 0 });
+    expect(page.display).toEqual(["a", "b"]);
+    expect(page.showMore).toBe(true);
+    expect(page.visible).toBe(2);
+    expect(page.remaining).toBe(3);
+  });
+
+  it("grows by the visible count carried from the previous render", () => {
+    const page = pageTasks(items, { limit: null, more: 2, visible: 4 });
+    expect(page.display).toEqual(["a", "b", "c", "d"]);
+    expect(page.showMore).toBe(true);
+    expect(page.visible).toBe(4);
+    expect(page.remaining).toBe(1);
+  });
+
+  it("hides the more button once everything is visible", () => {
+    const page = pageTasks(items, { limit: null, more: 2, visible: 5 });
+    expect(page.display).toEqual(items);
+    expect(page.showMore).toBe(false);
+    expect(page.remaining).toBe(0);
+  });
+
+  it("never asks for a more button when the list is shorter than the step", () => {
+    const page = pageTasks(["a", "b"], { limit: null, more: 5, visible: 0 });
+    expect(page.display).toEqual(["a", "b"]);
+    expect(page.showMore).toBe(false);
+    expect(page.visible).toBe(5);
+    expect(page.remaining).toBe(0);
+  });
+
+  it("gives limit precedence over more when both are set", () => {
+    const page = pageTasks(items, { limit: 1, more: 2, visible: 0 });
+    expect(page.display).toEqual(["a"]);
+    expect(page.showMore).toBe(false);
+  });
+
+  it("works on an empty list", () => {
+    const page = pageTasks([], { limit: null, more: 2, visible: 0 });
+    expect(page.display).toEqual([]);
+    expect(page.showMore).toBe(false);
+    expect(page.remaining).toBe(0);
+  });
+});
+
+describe("subtaskCounts", () => {
+  it("counts the live subtasks of every parent, done or not", () => {
+    const parent = makeTask({ title: "parent" });
+    const other = makeTask({ title: "other parent" });
+    const tasks = [
+      parent,
+      other,
+      makeTask({ title: "a", parent_id: parent.id }),
+      makeTask({ title: "b", parent_id: parent.id, completed_at: Date.now() }),
+      makeTask({ title: "c", parent_id: parent.id, completed_at: Date.now() }),
+      makeTask({ title: "d", parent_id: other.id }),
+    ];
+    const counts = subtaskCounts(tasks);
+    expect(counts.get(parent.id)).toEqual({ done: 2, total: 3 });
+    expect(counts.get(other.id)).toEqual({ done: 0, total: 1 });
+  });
+
+  it("ignores deleted subtasks and tasks without a parent", () => {
+    const parent = makeTask({ title: "parent" });
+    const tasks = [
+      parent,
+      makeTask({ title: "gone", parent_id: parent.id, deleted_at: Date.now() }),
+      makeTask({ title: "orphan", parent_id: "missing-parent" }),
+    ];
+    const counts = subtaskCounts(tasks);
+    expect(counts.has(parent.id)).toBe(false);
+    // An orphan subtask still counts for the parent id it points at (the
+    // parent is simply not in the account).
+    expect(counts.get("missing-parent")).toEqual({ done: 0, total: 1 });
+  });
+
+  it("returns no entry for a task without subtasks", () => {
+    const task = makeTask({ title: "alone" });
+    expect(subtaskCounts([task]).size).toBe(0);
+  });
+});
+
+describe("rowState", () => {
+  it("a plain open task has no class beyond ot-task and no metadata line", () => {
+    const state = rowState(makeTask({ title: "plain" }), { today: TODAY });
+    expect(state.classes).toEqual([]);
+    expect(state.priority).toBe(4);
+    expect(state.pending).toBe(false);
+    expect(state.queued).toBe(false);
+    expect(state.hasMeta).toBe(false);
+    expect(state.subtaskBadge).toBeNull();
+  });
+
+  it("marks a subtask and a task with children", () => {
+    const task = makeTask({ title: "t" });
+    expect(rowState(task, { today: TODAY, depth: 1 }).classes).toEqual(["ot-task--subtask"]);
+    expect(rowState(task, { today: TODAY, hasChildren: true }).classes).toEqual([
+      "ot-task--has-subtasks",
+    ]);
+    expect(rowState(task, { today: TODAY, hasChildren: true }).hasMeta).toBe(true);
+  });
+
+  it("shows the subtask badge even when the subtasks are not listed", () => {
+    // The `subtasks` option is off: no `ot-task--has-subtasks` class (the row
+    // keeps its border, there is no subtask group below it), but the count
+    // comes from the account and the metadata line is drawn for it.
+    const hidden = rowState(makeTask({ title: "parent" }), {
+      today: TODAY,
+      subtasks: { done: 0, total: 3 },
+    });
+    expect(hidden.classes).toEqual([]);
+    expect(hidden.subtaskBadge).toBe("0/3");
+    expect(hidden.hasMeta).toBe(true);
+
+    const listed = rowState(makeTask({ title: "parent" }), {
+      today: TODAY,
+      hasChildren: true,
+      subtasks: { done: 2, total: 3 },
+    });
+    expect(listed.classes).toEqual(["ot-task--has-subtasks"]);
+    expect(listed.subtaskBadge).toBe("2/3");
+  });
+
+  it("has no badge for an empty count", () => {
+    const state = rowState(makeTask({ title: "t" }), {
+      today: TODAY,
+      subtasks: { done: 0, total: 0 },
+    });
+    expect(state.subtaskBadge).toBeNull();
+    expect(state.hasMeta).toBe(false);
+  });
+
+  it("marks a done task, and never as overdue", () => {
+    const done = makeTask({
+      title: "done",
+      completed_at: Date.now(),
+      due: { date: "2026-01-01" },
+    });
+    const state = rowState(done, { today: TODAY });
+    expect(state.classes).toEqual(["ot-task--done"]);
+  });
+
+  it("marks overdue and due-today dates, not future ones", () => {
+    const overdue = makeTask({ title: "late", due: { date: "2026-12-04" } });
+    const dueToday = makeTask({ title: "now", due: { date: TODAY } });
+    const future = makeTask({ title: "later", due: { date: "2026-12-20" } });
+
+    expect(rowState(overdue, { today: TODAY }).classes).toEqual(["ot-task--overdue"]);
+    expect(rowState(dueToday, { today: TODAY }).classes).toEqual(["ot-task--due-today"]);
+    expect(rowState(future, { today: TODAY }).classes).toEqual([]);
+  });
+
+  it("shows the waiting badge for a queued creation and for queued changes", () => {
+    const created = rowState(makeTask({ title: "queued creation", pending: true }), {
+      today: TODAY,
+    });
+    expect(created.classes).toEqual(["ot-task--pending"]);
+    expect(created.pending).toBe(true);
+    expect(created.queued).toBe(true);
+
+    const edited = rowState(makeTask({ title: "queued edit", queued: true }), { today: TODAY });
+    expect(edited.classes).toEqual(["ot-task--pending"]);
+    expect(edited.pending).toBe(false);
+    expect(edited.queued).toBe(true);
+  });
+
+  it("has a metadata line for a priority, a project, labels or a recurrence", () => {
+    expect(rowState(makeTask({ title: "p1", priority: 1 }), { today: TODAY }).hasMeta).toBe(true);
+    expect(rowState(makeTask({ title: "proj", project_id: "p1" }), { today: TODAY }).hasMeta).toBe(true);
+    expect(rowState(makeTask({ title: "lab", labels: ["l1"] }), { today: TODAY }).hasMeta).toBe(true);
+    expect(rowState(makeTask({ title: "rec", recurrence: { freq: "daily" } as never }), {
+      today: TODAY,
+    }).hasMeta).toBe(true);
+    expect(rowState(makeTask({ title: "habit", habit: true }), { today: TODAY }).hasMeta).toBe(true);
+    expect(rowState(makeTask({ title: "due", due: { date: "2026-12-20" } }), { today: TODAY }).hasMeta).toBe(true);
+  });
+
+  it("keeps the priority, defaulting to P4", () => {
+    expect(rowState(makeTask({ title: "t", priority: 2 }), { today: TODAY }).priority).toBe(2);
+    expect(rowState(makeTask({ title: "t", priority: undefined }), { today: TODAY }).priority).toBe(4);
+  });
+
+  it("labels do not need the label entity to be known", () => {
+    const engine = new MockSyncEngine();
+    const label = makeLabel({ name: "urgent" });
+    engine.labels.set(label.id, label);
+    const task = makeTask({ title: "t", labels: [label.id] });
+    expect(rowState(task, { today: TODAY }).hasMeta).toBe(true);
+  });
+});

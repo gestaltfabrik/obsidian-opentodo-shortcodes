@@ -1,5 +1,6 @@
 import { requestUrl, RequestUrlParam } from "obsidian";
 import type { Task, Project, Label, Section, SyncRequest, SyncResponse } from "./types";
+import { normalizeServerUrl } from "./serverurl";
 
 /** A server answer with an HTTP error status (message kept for the notices). */
 export class ApiError extends Error {
@@ -28,11 +29,7 @@ export class OpenTodoAPI {
   }
 
   private baseUrl(): string {
-    let url = this.serverUrl.trim();
-    if (!url.startsWith("http://") && !url.startsWith("https://")) {
-      url = "https://" + url;
-    }
-    return url.replace(/\/+$/, "");
+    return normalizeServerUrl(this.serverUrl);
   }
 
   private async request<T>(path: string, options: Partial<RequestUrlParam> = {}): Promise<T> {

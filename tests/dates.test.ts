@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { todayStr, addDays, localDateStr } from "../src/dates";
+import { todayStr, addDays, localDateStr, dueEquals } from "../src/dates";
 
 describe("dates helpers (local timezone)", () => {
   it("localDateStr formats with zero-padding", () => {
@@ -35,5 +35,26 @@ describe("dates helpers (local timezone)", () => {
   it("roundtrip: addDays then subtract returns original", () => {
     const base = "2026-06-15";
     expect(addDays(addDays(base, 40), -40)).toBe(base);
+  });
+});
+
+describe("dueEquals", () => {
+  it("compares the day and the time", () => {
+    expect(dueEquals({ date: "2026-12-05" }, { date: "2026-12-05" })).toBe(true);
+    expect(dueEquals({ date: "2026-12-05", time: "09:00" }, { date: "2026-12-05", time: "09:00" })).toBe(true);
+    expect(dueEquals({ date: "2026-12-05", time: "09:00" }, { date: "2026-12-05" })).toBe(false);
+    expect(dueEquals({ date: "2026-12-05", time: "09:00" }, { date: "2026-12-05", time: "10:00" })).toBe(false);
+    expect(dueEquals({ date: "2026-12-05" }, { date: "2026-12-06" })).toBe(false);
+  });
+
+  it("treats an absent time and an explicit null alike", () => {
+    expect(dueEquals({ date: "2026-12-05" }, { date: "2026-12-05", time: null })).toBe(true);
+  });
+
+  it("only two missing due dates are equal", () => {
+    expect(dueEquals(null, null)).toBe(true);
+    expect(dueEquals(undefined, null)).toBe(true);
+    expect(dueEquals(null, { date: "2026-12-05" })).toBe(false);
+    expect(dueEquals({ date: "2026-12-05" }, null)).toBe(false);
   });
 });

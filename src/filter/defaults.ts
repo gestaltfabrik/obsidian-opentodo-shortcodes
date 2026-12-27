@@ -1,7 +1,8 @@
-import type { FilterNode, DateValue } from "./parser";
+import type { FilterNode } from "./parser";
 import type { DueDate } from "../types";
 import type { SyncStore } from "../sync";
 import { todayStr, addDays } from "../dates";
+import { resolveDateValue } from "./datevalue";
 
 export interface FilterDefaults {
   projectId: string | null;
@@ -24,8 +25,10 @@ function walk(node: FilterNode, out: FilterDefaults, engine: SyncStore): void {
       break;
     case "comparison":
       if (node.field === "due" && node.op === "=" && !out.due) {
-        const resolved = resolveDateValueToDue(node.value);
-        if (resolved) out.due = resolved;
+        const resolved = resolveDateValue(node.value);
+        // A period ("this week", "2026-12"…) resolves to a range: there is
+        // no single date to default a new task to.
+        if (resolved?.type === "single") out.due = { date: resolved.date };
       }
       break;
     case "keyword":
@@ -43,41 +46,4 @@ function walk(node: FilterNode, out: FilterDefaults, engine: SyncStore): void {
     default:
       break;
   }
-}
-
-function resolveDateValueToDue(value: DateValue): DueDate | null {
-  switch (value.kind) {
-    case "relative": {
-      const today = todayStr();
-      if (value.name === "today") return { date: today };
-      if (value.name === "tomorrow") return { date: addDays(today, 1) };
-      if (value.name === "yesterday") return { date: addDays(today, -1) };
-      const dayIdx = weekdayIndex(value.name);
-      if (dayIdx >= 0) {
-        const now = new Date();
-        const cur = now.getDay() === 0 ? 7 : now.getDay();
-        const tgt = dayIdx === 0 ? 7 : dayIdx;
-        let diff = tgt - cur;
-        if (diff < 0) diff += 7;
-        return { date: addDays(today, diff) };
-      }
-      return null;
-    }
-    case "absolute":
-      return { date: value.date };
-    case "offset": {
-      const days = value.direction === "past" ? -value.days : value.days;
-      return { date: addDays(todayStr(), days) };
-    }
-    default:
-      return null;
-  }
-}
-
-function weekdayIndex(name: string): number {
-  const days: Record<string, number> = {
-    sunday: 0, monday: 1, tuesday: 2, wednesday: 3,
-    thursday: 4, friday: 5, saturday: 6,
-  };
-  return days[name.toLowerCase()] ?? -1;
 }

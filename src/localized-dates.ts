@@ -8,7 +8,7 @@
  *    prochaine"…) — regex-based resolvers over a raw text remainder.
  */
 
-import { todayStr, addDays } from "./dates";
+import { todayStr, addDays, localDateStr } from "./dates";
 
 // ─── Weekdays ───
 
@@ -21,6 +21,27 @@ export const WEEKDAY_WORDS: Record<string, number> = {
   "lundi": 1, "mardi": 2, "mercredi": 3, "jeudi": 4,
   "vendredi": 5, "samedi": 6, "dimanche": 0,
 };
+
+/** JS day index (0=Sunday) of a weekday word, or -1 when it is not one. */
+export function weekdayIndex(name: string): number {
+  return WEEKDAY_WORDS[name.toLowerCase()] ?? -1;
+}
+
+/**
+ * Date of the next `dayIndex` (0=Sunday … 6=Saturday).
+ *
+ * `includeToday` is the one difference between the two rules the plugin
+ * mirrors from OpenTodo: a filter reading "due = friday" counts today when
+ * today is a Friday, while a quick-add "friday" always means the Friday of
+ * next week (compare "due = friday" with "Task friday" in the tests).
+ */
+export function nextWeekdayDate(dayIndex: number, includeToday: boolean): string {
+  const now = new Date();
+  let diff = dayIndex - now.getDay();
+  if (diff < 0) diff += 7;
+  if (diff === 0 && !includeToday) diff = 7;
+  return addDays(localDateStr(now), diff);
+}
 
 // ─── Single-token keywords ───
 
