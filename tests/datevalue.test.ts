@@ -68,37 +68,37 @@ describe("resolveDateValue", () => {
   });
 
   it("resolves this/last/next week, month and quarter to ranges", () => {
-    expect(resolveDateValue({ kind: "period", name: "this week" })).toEqual({
+    expect(resolveDateValue({ kind: "period", prefix: "this", unit: "week" })).toEqual({
       type: "range",
       start: "2026-11-30",
       end: "2026-12-06",
     });
-    expect(resolveDateValue({ kind: "period", name: "next week" })).toEqual({
+    expect(resolveDateValue({ kind: "period", prefix: "next", unit: "week" })).toEqual({
       type: "range",
       start: "2026-12-07",
       end: "2026-12-13",
     });
-    expect(resolveDateValue({ kind: "period", name: "last week" })).toEqual({
+    expect(resolveDateValue({ kind: "period", prefix: "last", unit: "week" })).toEqual({
       type: "range",
       start: "2026-11-23",
       end: "2026-11-29",
     });
-    expect(resolveDateValue({ kind: "period", name: "this month" })).toEqual({
+    expect(resolveDateValue({ kind: "period", prefix: "this", unit: "month" })).toEqual({
       type: "range",
       start: "2026-12-01",
       end: "2026-12-31",
     });
-    expect(resolveDateValue({ kind: "period", name: "last month" })).toEqual({
+    expect(resolveDateValue({ kind: "period", prefix: "last", unit: "month" })).toEqual({
       type: "range",
       start: "2026-11-01",
       end: "2026-11-30",
     });
-    expect(resolveDateValue({ kind: "period", name: "next quarter" })).toEqual({
+    expect(resolveDateValue({ kind: "period", prefix: "next", unit: "quarter" })).toEqual({
       type: "range",
       start: "2027-01-01",
       end: "2027-03-31",
     });
-    expect(resolveDateValue({ kind: "period", name: "this quarter" })).toEqual({
+    expect(resolveDateValue({ kind: "period", prefix: "this", unit: "quarter" })).toEqual({
       type: "range",
       start: "2026-10-01",
       end: "2026-12-31",
@@ -106,32 +106,32 @@ describe("resolveDateValue", () => {
   });
 
   it("resolves an explicit month YYYY-MM", () => {
-    expect(resolveDateValue({ kind: "period", name: "2026-02" })).toEqual({
+    expect(resolveDateValue({ kind: "month", year: 2026, month: 2 })).toEqual({
       type: "range",
       start: "2026-02-01",
       end: "2026-02-28",
     });
-    expect(resolveDateValue({ kind: "period", name: "2026-13" })).toBeNull();
-    expect(resolveDateValue({ kind: "period", name: "2026-00" })).toBeNull();
+    expect(resolveDateValue({ kind: "month", year: 2026, month: 13 })).toBeNull();
+    expect(resolveDateValue({ kind: "month", year: 2026, month: 0 })).toBeNull();
   });
 
   it("resolves an explicit ISO week YYYY-Www", () => {
     // 2026-12-05 (a Saturday) is in ISO week 49, Monday 30 November to
     // Sunday 6 December: the same range as "this week".
-    expect(resolveDateValue({ kind: "period", name: "2026-W49" })).toEqual({
+    expect(resolveDateValue({ kind: "week", year: 2026, week: 49 })).toEqual({
       type: "range",
       start: "2026-11-30",
       end: "2026-12-06",
     });
     // 2026 starts on a Thursday: it has a week 53.
-    expect(resolveDateValue({ kind: "period", name: "2026-W53" })).toEqual({
+    expect(resolveDateValue({ kind: "week", year: 2026, week: 53 })).toEqual({
       type: "range",
       start: "2026-12-28",
       end: "2027-01-03",
     });
     // 2025 starts on a Wednesday: week 53 does not exist there.
-    expect(resolveDateValue({ kind: "period", name: "2025-W53" })).toBeNull();
-    expect(resolveDateValue({ kind: "period", name: "2026-W54" })).toBeNull();
+    expect(resolveDateValue({ kind: "week", year: 2025, week: 53 })).toBeNull();
+    expect(resolveDateValue({ kind: "week", year: 2026, week: 54 })).toBeNull();
   });
 
   it("reads the ISO week in a timezone with a daylight saving change", () => {
@@ -141,12 +141,12 @@ describe("resolveDateValue", () => {
     const savedTz = process.env.TZ;
     process.env.TZ = "Australia/Sydney";
     try {
-      expect(resolveDateValue({ kind: "period", name: "2021-W14" })).toEqual({
+      expect(resolveDateValue({ kind: "week", year: 2021, week: 14 })).toEqual({
         type: "range",
         start: "2021-04-05",
         end: "2021-04-11",
       });
-      expect(resolveDateValue({ kind: "period", name: "2021-W15" })).toEqual({
+      expect(resolveDateValue({ kind: "week", year: 2021, week: 15 })).toEqual({
         type: "range",
         start: "2021-04-12",
         end: "2021-04-18",
@@ -154,10 +154,6 @@ describe("resolveDateValue", () => {
     } finally {
       process.env.TZ = savedTz;
     }
-  });
-
-  it("returns null for a period it does not know", () => {
-    expect(resolveDateValue({ kind: "period", name: "someday" })).toBeNull();
   });
 });
 

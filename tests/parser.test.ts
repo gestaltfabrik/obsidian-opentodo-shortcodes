@@ -260,14 +260,24 @@ describe("parseFilter", () => {
   });
 
   it("parses periods", () => {
-    for (const p of ["this week", "last month", "next quarter"]) {
-      expect(parseFilter(`due = ${p}`)).toEqual({
-        type: "comparison",
-        field: "due",
-        op: "=",
-        value: { kind: "period", name: p },
-      });
-    }
+    expect(parseFilter("due = this week")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", prefix: "this", unit: "week" },
+    });
+    expect(parseFilter("due = last month")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", prefix: "last", unit: "month" },
+    });
+    expect(parseFilter("due = next quarter")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "period", prefix: "next", unit: "quarter" },
+    });
   });
 
   it("parses ISO weeks and months as periods", () => {
@@ -275,13 +285,13 @@ describe("parseFilter", () => {
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "period", name: "2026-W49" },
+      value: { kind: "week", year: 2026, week: 49 },
     });
     expect(parseFilter("due = 2026-12")).toEqual({
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "period", name: "2026-12" },
+      value: { kind: "month", year: 2026, month: 12 },
     });
   });
 
@@ -436,7 +446,7 @@ describe("parseFilter", () => {
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "offset", days: 2, direction: "future" },
+      value: { kind: "relative", name: "day after tomorrow" },
     });
   });
 
@@ -487,25 +497,25 @@ describe("parseFilter", () => {
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "period", name: "this week" },
+      value: { kind: "period", prefix: "this", unit: "week" },
     });
     expect(parseFilter("due = la semaine dernière")).toEqual({
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "period", name: "last week" },
+      value: { kind: "period", prefix: "last", unit: "week" },
     });
     expect(parseFilter("due = le mois prochain")).toEqual({
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "period", name: "next month" },
+      value: { kind: "period", prefix: "next", unit: "month" },
     });
     expect(parseFilter("due = ce trimestre")).toEqual({
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "period", name: "this quarter" },
+      value: { kind: "period", prefix: "this", unit: "quarter" },
     });
   });
 

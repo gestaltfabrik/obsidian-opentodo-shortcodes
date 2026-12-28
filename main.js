@@ -1366,6 +1366,30 @@ function dueEquals(a, b) {
 }
 
 // src/localized-dates.ts
+var DAY_VOCABULARY = {
+  "today": { days: 0, spellings: ["today", "aujourd'hui"] },
+  "tomorrow": { days: 1, spellings: ["tomorrow", "demain"] },
+  "yesterday": { days: -1, spellings: ["yesterday", "hier"] },
+  "day after tomorrow": { days: 2, spellings: ["day after tomorrow", "apr\xE8s-demain"] }
+};
+var DAY_WORDS = {};
+for (const name of Object.keys(DAY_VOCABULARY)) {
+  const { days, spellings } = DAY_VOCABULARY[name];
+  for (const spelling of spellings) DAY_WORDS[spelling] = { name, days };
+}
+var DAY_WORD_SPELLINGS = Object.keys(DAY_WORDS).sort((a, b) => b.length - a.length);
+function dayWordOffset(name) {
+  return Object.hasOwn(DAY_VOCABULARY, name) ? DAY_VOCABULARY[name].days : null;
+}
+var WEEKDAY_NAMES = [
+  "sunday",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday"
+];
 var WEEKDAY_WORDS = {
   // English
   "monday": 1,
@@ -1385,7 +1409,10 @@ var WEEKDAY_WORDS = {
   "dimanche": 0
 };
 function weekdayIndex(name) {
-  return WEEKDAY_WORDS[name.toLowerCase()] ?? -1;
+  return Object.hasOwn(WEEKDAY_WORDS, name.toLowerCase()) ? WEEKDAY_WORDS[name.toLowerCase()] : -1;
+}
+function weekdayName(dayIndex) {
+  return WEEKDAY_NAMES[dayIndex];
 }
 function nextWeekdayDate(dayIndex, includeToday) {
   const now = /* @__PURE__ */ new Date();
@@ -1394,22 +1421,17 @@ function nextWeekdayDate(dayIndex, includeToday) {
   if (diff === 0 && !includeToday) diff = 7;
   return addDays(localDateStr(now), diff);
 }
-var SIMPLE_DATE_KEYWORDS = {
-  "today": () => todayStr(),
-  "aujourd'hui": () => todayStr(),
-  "tomorrow": () => addDays(todayStr(), 1),
-  "demain": () => addDays(todayStr(), 1),
-  "yesterday": () => addDays(todayStr(), -1),
-  "hier": () => addDays(todayStr(), -1),
-  "apr\xE8s-demain": () => addDays(todayStr(), 2)
-};
+var MULTI_WORD_DAY_RESOLVERS = DAY_WORD_SPELLINGS.filter(
+  (spelling) => spelling.includes(" ")
+).map((spelling) => ({
+  re: new RegExp(`^${spelling.split(" ").join("\\s+")}(?![\\p{L}\\d])`, "iu"),
+  resolve: (m) => ({
+    date: addDays(todayStr(), DAY_WORDS[spelling].days),
+    length: m[0].length
+  })
+}));
 var PHRASE_RESOLVERS = [
-  {
-    // "day after tomorrow" → +2 days (multi-word, matched before the
-    // single-token loop in quickadd can't see it)
-    re: /^day\s+after\s+tomorrow(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: addDays(todayStr(), 2), length: m[0].length })
-  },
+  ...MULTI_WORD_DAY_RESOLVERS,
   {
     // "ce soir" / "this evening" → today
     re: /^(?:ce soir|this evening)(?![\p{L}\d])/iu,
@@ -1490,13 +1512,10 @@ var strings = {
   "badge.pending": "En attente",
   "queue.remove": "Retirer de la file d'attente",
   "priority": "Priorit\xE9",
-  "subtask-created": "Sous-t\xE2che cr\xE9\xE9e : {title}",
   "task-deleted": "T\xE2che supprim\xE9e",
   "title-saved": "Titre modifi\xE9",
   "add-task": "Ajouter une t\xE2che\u2026",
   "settings.connected": "Connect\xE9",
-  "settings.disconnect": "D\xE9connexion",
-  "settings.disconnect-desc": "Le jeton, les projets et \xE9tiquettes en cache seront supprim\xE9s de cet appareil.",
   "settings.disconnect-btn": "D\xE9connecter",
   "settings.server-url": "Adresse du serveur",
   "settings.server-url-desc": "Votre serveur OpenTodo (ex. todo.example.com)",
@@ -1670,13 +1689,10 @@ var strings2 = {
   "badge.pending": "Queued",
   "queue.remove": "Remove from queue",
   "priority": "Priority",
-  "subtask-created": "Subtask created",
   "task-deleted": "Task deleted",
   "title-saved": "Title updated",
   "add-task": "Add a task\u2026",
   "settings.connected": "Connected",
-  "settings.disconnect": "Disconnect",
-  "settings.disconnect-desc": "The token, cached projects and labels will be removed from this device.",
   "settings.disconnect-btn": "Disconnect",
   "settings.server-url": "Server address",
   "settings.server-url-desc": "Your OpenTodo server (e.g. todo.example.com)",
@@ -1849,13 +1865,10 @@ var strings3 = {
   "badge.pending": "Ausstehend",
   "queue.remove": "Aus der Warteschlange entfernen",
   "priority": "Priorit\xE4t",
-  "subtask-created": "Teilaufgabe erstellt",
   "task-deleted": "Aufgabe gel\xF6scht",
   "title-saved": "Titel aktualisiert",
   "add-task": "Aufgabe hinzuf\xFCgen\u2026",
   "settings.connected": "Verbunden",
-  "settings.disconnect": "Trennen",
-  "settings.disconnect-desc": "Das Token, zwischengespeicherte Projekte und Labels werden von diesem Ger\xE4t entfernt.",
   "settings.disconnect-btn": "Trennen",
   "settings.server-url": "Serveradresse",
   "settings.server-url-desc": "Ihr OpenTodo-Server (z.\xA0B. todo.example.com)",
@@ -2028,13 +2041,10 @@ var strings4 = {
   "badge.pending": "En cola",
   "queue.remove": "Quitar de la cola",
   "priority": "Prioridad",
-  "subtask-created": "Subtarea creada",
   "task-deleted": "Tarea eliminada",
   "title-saved": "T\xEDtulo actualizado",
   "add-task": "A\xF1adir una tarea\u2026",
   "settings.connected": "Conectado",
-  "settings.disconnect": "Desconectar",
-  "settings.disconnect-desc": "El token, los proyectos y etiquetas en cach\xE9 se eliminar\xE1n de este dispositivo.",
   "settings.disconnect-btn": "Desconectar",
   "settings.server-url": "Direcci\xF3n del servidor",
   "settings.server-url-desc": "Tu servidor OpenTodo (ej. todo.example.com)",
@@ -2207,13 +2217,10 @@ var strings5 = {
   "badge.pending": "In coda",
   "queue.remove": "Rimuovi dalla coda",
   "priority": "Priorit\xE0",
-  "subtask-created": "Sottoattivit\xE0 creata",
   "task-deleted": "Attivit\xE0 eliminata",
   "title-saved": "Titolo aggiornato",
   "add-task": "Aggiungi un'attivit\xE0\u2026",
   "settings.connected": "Connesso",
-  "settings.disconnect": "Disconnetti",
-  "settings.disconnect-desc": "Il token, i progetti e le etichette nella cache verranno rimossi da questo dispositivo.",
   "settings.disconnect-btn": "Disconnetti",
   "settings.server-url": "Indirizzo del server",
   "settings.server-url-desc": "Il tuo server OpenTodo (es. todo.example.com)",
@@ -2386,13 +2393,10 @@ var strings6 = {
   "badge.pending": "In wachtrij",
   "queue.remove": "Uit de wachtrij verwijderen",
   "priority": "Prioriteit",
-  "subtask-created": "Subtaak aangemaakt",
   "task-deleted": "Taak verwijderd",
   "title-saved": "Titel bijgewerkt",
   "add-task": "Taak toevoegen\u2026",
   "settings.connected": "Verbonden",
-  "settings.disconnect": "Verbinding verbreken",
-  "settings.disconnect-desc": "Het token, projecten en labels in de cache worden van dit apparaat verwijderd.",
   "settings.disconnect-btn": "Verbreken",
   "settings.server-url": "Serveradres",
   "settings.server-url-desc": "Uw OpenTodo-server (bijv. todo.example.com)",
@@ -2565,13 +2569,10 @@ var strings7 = {
   "badge.pending": "W kolejce",
   "queue.remove": "Usu\u0144 z kolejki",
   "priority": "Priorytet",
-  "subtask-created": "Podzadanie utworzone",
   "task-deleted": "Zadanie usuni\u0119te",
   "title-saved": "Tytu\u0142 zaktualizowany",
   "add-task": "Dodaj zadanie\u2026",
   "settings.connected": "Po\u0142\u0105czono",
-  "settings.disconnect": "Roz\u0142\u0105cz",
-  "settings.disconnect-desc": "Token, zapisane projekty i etykiety zostan\u0105 usuni\u0119te z tego urz\u0105dzenia.",
   "settings.disconnect-btn": "Roz\u0142\u0105cz",
   "settings.server-url": "Adres serwera",
   "settings.server-url-desc": "Tw\xF3j serwer OpenTodo (np. todo.example.com)",
@@ -2744,13 +2745,10 @@ var strings8 = {
   "badge.pending": "Na fila",
   "queue.remove": "Remover da fila",
   "priority": "Prioridade",
-  "subtask-created": "Subtarefa criada",
   "task-deleted": "Tarefa exclu\xEDda",
   "title-saved": "T\xEDtulo atualizado",
   "add-task": "Adicionar tarefa\u2026",
   "settings.connected": "Conectado",
-  "settings.disconnect": "Desconectar",
-  "settings.disconnect-desc": "O token, projetos e etiquetas em cache ser\xE3o removidos deste dispositivo.",
   "settings.disconnect-btn": "Desconectar",
   "settings.server-url": "Endere\xE7o do servidor",
   "settings.server-url-desc": "Seu servidor OpenTodo (ex. todo.example.com)",
@@ -2923,13 +2921,10 @@ var strings9 = {
   "badge.pending": "Kuyrukta",
   "queue.remove": "Kuyruktan kald\u0131r",
   "priority": "\xD6ncelik",
-  "subtask-created": "Alt g\xF6rev olu\u015Fturuldu",
   "task-deleted": "G\xF6rev silindi",
   "title-saved": "Ba\u015Fl\u0131k g\xFCncellendi",
   "add-task": "G\xF6rev ekle\u2026",
   "settings.connected": "Ba\u011Fland\u0131",
-  "settings.disconnect": "Ba\u011Flant\u0131y\u0131 kes",
-  "settings.disconnect-desc": "Token, \xF6nbelle\u011Fe al\u0131nm\u0131\u015F projeler ve etiketler bu cihazdan kald\u0131r\u0131lacak.",
   "settings.disconnect-btn": "Ba\u011Flant\u0131y\u0131 kes",
   "settings.server-url": "Sunucu adresi",
   "settings.server-url-desc": "OpenTodo sunucunuz (\xF6r. todo.example.com)",
@@ -3102,13 +3097,10 @@ var strings10 = {
   "badge.pending": "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
   "queue.remove": "\u0423\u0431\u0440\u0430\u0442\u044C \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
   "priority": "\u041F\u0440\u0438\u043E\u0440\u0438\u0442\u0435\u0442",
-  "subtask-created": "\u041F\u043E\u0434\u0437\u0430\u0434\u0430\u0447\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0430",
   "task-deleted": "\u0417\u0430\u0434\u0430\u0447\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0430",
   "title-saved": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u043E",
   "add-task": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\u2026",
   "settings.connected": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
-  "settings.disconnect": "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F",
-  "settings.disconnect-desc": "\u0422\u043E\u043A\u0435\u043D, \u043A\u044D\u0448\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u044B \u0438 \u043C\u0435\u0442\u043A\u0438 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B \u0441 \u044D\u0442\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430.",
   "settings.disconnect-btn": "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
   "settings.server-url": "\u0410\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430",
   "settings.server-url-desc": "\u0412\u0430\u0448 \u0441\u0435\u0440\u0432\u0435\u0440 OpenTodo (\u043D\u0430\u043F\u0440. todo.example.com)",
@@ -3290,13 +3282,10 @@ var strings11 = {
   "badge.pending": "\xCEn coad\u0103",
   "queue.remove": "Scoate din coad\u0103",
   "priority": "Prioritate",
-  "subtask-created": "Subsarcin\u0103 creat\u0103",
   "task-deleted": "Sarcin\u0103 \u0219tears\u0103",
   "title-saved": "Titlu actualizat",
   "add-task": "Adaug\u0103 o sarcin\u0103\u2026",
   "settings.connected": "Conectat",
-  "settings.disconnect": "Deconectare",
-  "settings.disconnect-desc": "Tokenul, proiectele \u0219i etichetele din cache vor fi \u0219terse de pe acest dispozitiv.",
   "settings.disconnect-btn": "Deconecteaz\u0103",
   "settings.server-url": "Adresa serverului",
   "settings.server-url-desc": "Serverul dumneavoastr\u0103 OpenTodo (ex. todo.example.com)",
@@ -3475,13 +3464,10 @@ var strings12 = {
   "badge.pending": "\u30AD\u30E5\u30FC\u5F85\u3061",
   "queue.remove": "\u30AD\u30E5\u30FC\u304B\u3089\u524A\u9664",
   "priority": "\u512A\u5148\u5EA6",
-  "subtask-created": "\u30B5\u30D6\u30BF\u30B9\u30AF\u3092\u4F5C\u6210\u3057\u307E\u3057\u305F",
   "task-deleted": "\u30BF\u30B9\u30AF\u3092\u524A\u9664\u3057\u307E\u3057\u305F",
   "title-saved": "\u30BF\u30A4\u30C8\u30EB\u3092\u66F4\u65B0\u3057\u307E\u3057\u305F",
   "add-task": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0\u2026",
   "settings.connected": "\u63A5\u7D9A\u6E08\u307F",
-  "settings.disconnect": "\u5207\u65AD",
-  "settings.disconnect-desc": "\u30C8\u30FC\u30AF\u30F3\u3001\u30AD\u30E3\u30C3\u30B7\u30E5\u3055\u308C\u305F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3068\u30E9\u30D9\u30EB\u304C\u3053\u306E\u30C7\u30D0\u30A4\u30B9\u304B\u3089\u524A\u9664\u3055\u308C\u307E\u3059\u3002",
   "settings.disconnect-btn": "\u5207\u65AD\u3059\u308B",
   "settings.server-url": "\u30B5\u30FC\u30D0\u30FC\u30A2\u30C9\u30EC\u30B9",
   "settings.server-url-desc": "OpenTodo\u30B5\u30FC\u30D0\u30FC\uFF08\u4F8B\uFF1Atodo.example.com\uFF09",
@@ -3654,13 +3640,10 @@ var strings13 = {
   "badge.pending": "\u4F47\u5217\u4E2D",
   "queue.remove": "\u5F9E\u4F47\u5217\u79FB\u9664",
   "priority": "\u512A\u5148\u9806\u5E8F",
-  "subtask-created": "\u5DF2\u5EFA\u7ACB\u5B50\u4EFB\u52D9",
   "task-deleted": "\u5DF2\u522A\u9664\u4EFB\u52D9",
   "title-saved": "\u5DF2\u66F4\u65B0\u6A19\u984C",
   "add-task": "\u65B0\u589E\u4EFB\u52D9\u2026",
   "settings.connected": "\u5DF2\u9023\u7DDA",
-  "settings.disconnect": "\u4E2D\u65B7\u9023\u7DDA",
-  "settings.disconnect-desc": "\u6B0A\u6756\u3001\u5FEB\u53D6\u7684\u5C08\u6848\u548C\u6A19\u7C64\u5C07\u5F9E\u6B64\u88DD\u7F6E\u4E2D\u79FB\u9664\u3002",
   "settings.disconnect-btn": "\u4E2D\u65B7\u9023\u7DDA",
   "settings.server-url": "\u4F3A\u670D\u5668\u4F4D\u5740",
   "settings.server-url-desc": "\u60A8\u7684 OpenTodo \u4F3A\u670D\u5668\uFF08\u4F8B\u5982 todo.example.com\uFF09",
@@ -3854,88 +3837,47 @@ function tp(key) {
 }
 
 // src/filter/parser.ts
-var KEYWORDS = /* @__PURE__ */ new Set([
-  // English
-  "overdue",
-  "today",
-  "tomorrow",
-  "no date",
-  "no time",
-  "no deadline",
-  "no start",
-  "no project",
-  "no labels",
-  "no estimate",
-  "no subtasks",
-  "someday",
-  "deferred",
-  "evening",
-  "morning",
-  "afternoon",
-  "blocked",
-  "unblocked",
-  "available",
-  "habit",
-  "recurring",
-  "subtask",
-  "has subtasks",
-  "completed",
-  "open",
-  // French
-  "en retard",
-  "aujourd'hui",
-  "demain",
-  "sans date",
-  "sans heure",
-  "sans \xE9ch\xE9ance",
-  "un jour",
-  "sans projet",
-  "sans \xE9tiquette",
-  "sans estimation",
-  "sans sous-t\xE2che",
-  "avec sous-t\xE2che",
-  "un de ces jours",
-  "report\xE9",
-  "soir",
-  "matin",
-  "apr\xE8s-midi",
-  "bloqu\xE9",
-  "d\xE9bloqu\xE9",
-  "disponible",
-  "habitude",
-  "r\xE9current",
-  "sous-t\xE2che",
-  "termin\xE9",
-  "ouvert"
-]);
-var KEYWORD_ALIASES = {
-  "en retard": "overdue",
-  "aujourd'hui": "today",
-  "demain": "tomorrow",
-  "sans date": "date",
-  // noField below
-  "sans heure": "time",
-  "sans \xE9ch\xE9ance": "deadline",
-  "un jour": "someday",
-  "sans projet": "project",
-  "sans \xE9tiquette": "labels",
-  "sans estimation": "estimate",
-  "sans sous-t\xE2che": "subtasks",
-  "avec sous-t\xE2che": "has subtasks",
-  "un de ces jours": "someday",
-  "report\xE9": "deferred",
-  "soir": "evening",
-  "matin": "morning",
-  "apr\xE8s-midi": "afternoon",
-  "bloqu\xE9": "blocked",
-  "d\xE9bloqu\xE9": "unblocked",
-  "disponible": "available",
-  "habitude": "habit",
-  "r\xE9current": "recurring",
-  "sous-t\xE2che": "subtask",
-  "termin\xE9": "completed",
-  "ouvert": "open"
+var KEYWORD_SPELLINGS = {
+  overdue: ["overdue", "en retard"],
+  today: ["today", "aujourd'hui"],
+  tomorrow: ["tomorrow", "demain"],
+  someday: ["someday", "un jour", "un de ces jours"],
+  deferred: ["deferred", "report\xE9"],
+  evening: ["evening", "soir"],
+  morning: ["morning", "matin"],
+  afternoon: ["afternoon", "apr\xE8s-midi"],
+  blocked: ["blocked", "bloqu\xE9"],
+  unblocked: ["unblocked", "d\xE9bloqu\xE9"],
+  available: ["available", "disponible"],
+  habit: ["habit", "habitude"],
+  recurring: ["recurring", "r\xE9current"],
+  subtask: ["subtask", "sous-t\xE2che"],
+  "has subtasks": ["has subtasks", "avec sous-t\xE2che"],
+  completed: ["completed", "termin\xE9"],
+  open: ["open", "ouvert"]
 };
+var NO_FIELD_SPELLINGS = {
+  date: ["no date", "sans date"],
+  time: ["no time", "sans heure"],
+  deadline: ["no deadline", "sans \xE9ch\xE9ance"],
+  start: ["no start"],
+  project: ["no project", "sans projet"],
+  labels: ["no labels", "sans \xE9tiquette"],
+  estimate: ["no estimate", "sans estimation"],
+  subtasks: ["no subtasks", "sans sous-t\xE2che"]
+};
+var KEYWORD_ENTRIES = [
+  ...Object.keys(KEYWORD_SPELLINGS).flatMap(
+    (name) => KEYWORD_SPELLINGS[name].map((spelling) => ({ spelling, node: { type: "keyword", name } }))
+  ),
+  ...Object.keys(NO_FIELD_SPELLINGS).flatMap(
+    (field) => NO_FIELD_SPELLINGS[field].map((spelling) => ({ spelling, node: { type: "noField", field } }))
+  )
+];
+var MULTI_WORD_KEYWORDS = KEYWORD_ENTRIES.filter((e) => e.spelling.includes(" ")).sort(
+  (a, b) => b.spelling.length - a.spelling.length
+);
+var SINGLE_WORD_KEYWORDS = KEYWORD_ENTRIES.filter((e) => !e.spelling.includes(" "));
 var COMPARE_FIELDS = /* @__PURE__ */ new Set(["due", "created", "deadline", "start", "completed"]);
 var NO_FIELD_VALUES = {
   due: { "no date": "date", "no time": "time", "sans date": "date", "sans heure": "time" },
@@ -3943,37 +3885,6 @@ var NO_FIELD_VALUES = {
   start: { "no start": "start" }
 };
 var SOMEDAY_VALUES = ["un de ces jours", "someday", "un jour"];
-var WEEKDAYS = /* @__PURE__ */ new Set([
-  // English
-  "monday",
-  "tuesday",
-  "wednesday",
-  "thursday",
-  "friday",
-  "saturday",
-  "sunday",
-  // French
-  "lundi",
-  "mardi",
-  "mercredi",
-  "jeudi",
-  "vendredi",
-  "samedi",
-  "dimanche"
-]);
-var DATE_WORD_ALIASES = {
-  "aujourd'hui": "today",
-  "demain": "tomorrow",
-  "hier": "yesterday",
-  "apr\xE8s-demain": "day after tomorrow",
-  "lundi": "monday",
-  "mardi": "tuesday",
-  "mercredi": "wednesday",
-  "jeudi": "thursday",
-  "vendredi": "friday",
-  "samedi": "saturday",
-  "dimanche": "sunday"
-};
 var ParseError = class extends Error {
   constructor(message, position) {
     super(message);
@@ -4141,16 +4052,8 @@ function parseUnary(s) {
 }
 function parseAtom(s) {
   s.skipWhitespace();
-  const multiWordKeywords = [...KEYWORDS].filter((kw) => kw.includes(" ")).sort((a, b) => b.length - a.length);
-  for (const kw of multiWordKeywords) {
-    if (s.matchWord(kw)) {
-      const english = KEYWORD_ALIASES[kw] ?? kw;
-      if (kw.startsWith("no ") || kw.startsWith("sans ")) {
-        const field = kw.startsWith("no ") ? kw.substring(3) : english;
-        return { type: "noField", field };
-      }
-      return { type: "keyword", name: english };
-    }
+  for (const { spelling, node } of MULTI_WORD_KEYWORDS) {
+    if (s.matchWord(spelling)) return { ...node };
   }
   for (const field of COMPARE_FIELDS) {
     const savedPos = s.pos;
@@ -4183,11 +4086,8 @@ function parseAtom(s) {
       s.pos = savedPos;
     }
   }
-  const singleWordKeywords = [...KEYWORDS].filter((kw) => !kw.includes(" "));
-  for (const kw of singleWordKeywords) {
-    if (s.matchWord(kw)) {
-      return { type: "keyword", name: KEYWORD_ALIASES[kw] ?? kw };
-    }
+  for (const { spelling, node } of SINGLE_WORD_KEYWORDS) {
+    if (s.matchWord(spelling)) return { ...node };
   }
   if (s.match("search:")) {
     const text = s.readMultiWordName();
@@ -4314,23 +4214,9 @@ function readPriorityValue(s) {
 }
 function readDateValue(s) {
   s.skipWhitespace();
-  const simpleKeywords = [
-    "today",
-    "tomorrow",
-    "yesterday",
-    "day after tomorrow",
-    "aujourd'hui",
-    "demain",
-    "hier",
-    "apr\xE8s-demain"
-  ].sort((a, b) => b.length - a.length);
-  for (const kw of simpleKeywords) {
-    if (s.matchWord(kw)) {
-      const english = DATE_WORD_ALIASES[kw] ?? kw;
-      if (english === "day after tomorrow") {
-        return { kind: "offset", days: 2, direction: "future" };
-      }
-      return { kind: "relative", name: english };
+  for (const spelling of DAY_WORD_SPELLINGS) {
+    if (s.matchWord(spelling)) {
+      return { kind: "relative", name: DAY_WORDS[spelling].name };
     }
   }
   const savedPos = s.pos;
@@ -4354,7 +4240,7 @@ function readDateValue(s) {
   const period = matchPeriodWords(s.remaining());
   if (period) {
     s.pos += period.length;
-    return { kind: "period", name: `${period.prefix} ${period.unit}` };
+    return { kind: "period", prefix: period.prefix, unit: period.unit };
   }
   const dmy = s.remaining().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
   if (dmy) {
@@ -4371,20 +4257,20 @@ function readDateValue(s) {
     s.pos += dateMatch[1].length;
     return { kind: "absolute", date: dateMatch[1] };
   }
-  for (const day of WEEKDAYS) {
-    if (s.matchWord(day)) {
-      return { kind: "relative", name: DATE_WORD_ALIASES[day] ?? day };
+  for (const spelling of Object.keys(WEEKDAY_WORDS)) {
+    if (s.matchWord(spelling)) {
+      return { kind: "relative", name: weekdayName(WEEKDAY_WORDS[spelling]) };
     }
   }
-  const weekMatch = s.remaining().match(/^(\d{4}-W\d{2})/i);
+  const weekMatch = s.remaining().match(/^(\d{4})-W(\d{2})/i);
   if (weekMatch) {
-    s.pos += weekMatch[1].length;
-    return { kind: "period", name: weekMatch[1] };
+    s.pos += weekMatch[0].length;
+    return { kind: "week", year: Number(weekMatch[1]), week: Number(weekMatch[2]) };
   }
-  const monthMatch = s.remaining().match(/^(\d{4}-\d{2})(?!\d)/);
+  const monthMatch = s.remaining().match(/^(\d{4})-(\d{2})(?!\d)/);
   if (monthMatch) {
-    s.pos += monthMatch[1].length;
-    return { kind: "period", name: monthMatch[1] };
+    s.pos += monthMatch[0].length;
+    return { kind: "month", year: Number(monthMatch[1]), month: Number(monthMatch[2]) };
   }
   throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
 }
@@ -4411,14 +4297,10 @@ function readNumber(s) {
 function resolveDateValue(value) {
   switch (value.kind) {
     case "relative": {
-      const today = todayStr();
-      if (value.name === "today") return { type: "single", date: today };
-      if (value.name === "tomorrow") return { type: "single", date: addDays(today, 1) };
-      if (value.name === "yesterday") return { type: "single", date: addDays(today, -1) };
+      const offset = dayWordOffset(value.name);
+      if (offset !== null) return { type: "single", date: addDays(todayStr(), offset) };
       const dayIndex = weekdayIndex(value.name);
-      if (dayIndex >= 0) {
-        return { type: "single", date: nextWeekdayDate(dayIndex, true) };
-      }
+      if (dayIndex >= 0) return { type: "single", date: nextWeekdayDate(dayIndex, true) };
       return null;
     }
     case "absolute":
@@ -4429,58 +4311,51 @@ function resolveDateValue(value) {
       return { type: "single", date: addDays(today, days) };
     }
     case "period":
-      return resolvePeriod(value.name);
+      return resolvePeriod(value.prefix, value.unit);
+    case "month":
+      return resolveMonth(value.year, value.month);
+    case "week":
+      return resolveWeek(value.year, value.week);
   }
 }
-function resolvePeriod(name) {
+function resolvePeriod(prefix, unit) {
   const now = /* @__PURE__ */ new Date();
-  const lower = name.toLowerCase();
-  if (lower.startsWith("this ") || lower.startsWith("last ") || lower.startsWith("next ")) {
-    const [prefix, unit] = lower.split(" ");
-    const offset = prefix === "last" ? -1 : prefix === "next" ? 1 : 0;
-    if (unit === "week") {
-      const day = now.getDay();
-      const monday = new Date(now);
-      monday.setDate(now.getDate() - (day + 6) % 7 + offset * 7);
-      const sunday = new Date(monday);
-      sunday.setDate(monday.getDate() + 6);
-      return { type: "range", start: msToDate(monday.getTime()), end: msToDate(sunday.getTime()) };
-    }
-    if (unit === "month") {
-      const year = now.getFullYear();
-      const month2 = now.getMonth() + offset;
-      const start = new Date(year, month2, 1);
-      const end = new Date(year, month2 + 1, 0);
-      return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-    }
-    if (unit === "quarter") {
-      const currentQuarter = Math.floor(now.getMonth() / 3);
-      const targetQuarter = currentQuarter + offset;
-      const year = now.getFullYear();
-      const startMonth = targetQuarter * 3;
-      const start = new Date(year, startMonth, 1);
-      const end = new Date(year, startMonth + 3, 0);
-      return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-    }
+  const offset = prefix === "last" ? -1 : prefix === "next" ? 1 : 0;
+  if (unit === "week") {
+    const day = now.getDay();
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - (day + 6) % 7 + offset * 7);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    return { type: "range", start: msToDate(monday.getTime()), end: msToDate(sunday.getTime()) };
   }
-  const month = lower.match(/^(\d{4})-(\d{2})$/);
-  if (month) {
-    const year = Number(month[1]);
-    const m = Number(month[2]);
-    if (m < 1 || m > 12) return null;
-    const start = new Date(year, m - 1, 1);
-    const end = new Date(year, m, 0);
-    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  if (unit === "month") {
+    const year2 = now.getFullYear();
+    const month = now.getMonth() + offset;
+    const start2 = new Date(year2, month, 1);
+    const end2 = new Date(year2, month + 1, 0);
+    return { type: "range", start: msToDate(start2.getTime()), end: msToDate(end2.getTime()) };
   }
-  const week = lower.match(/^(\d{4})-w(\d{2})$/);
-  if (week) {
-    const start = isoWeekStart(Number(week[1]), Number(week[2]));
-    if (!start) return null;
-    const end = new Date(start);
-    end.setDate(start.getDate() + 6);
-    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-  }
-  return null;
+  const currentQuarter = Math.floor(now.getMonth() / 3);
+  const targetQuarter = currentQuarter + offset;
+  const year = now.getFullYear();
+  const startMonth = targetQuarter * 3;
+  const start = new Date(year, startMonth, 1);
+  const end = new Date(year, startMonth + 3, 0);
+  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+}
+function resolveMonth(year, month) {
+  if (month < 1 || month > 12) return null;
+  const start = new Date(year, month - 1, 1);
+  const end = new Date(year, month, 0);
+  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+}
+function resolveWeek(year, week) {
+  const start = isoWeekStart(year, week);
+  if (!start) return null;
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
 }
 function isoWeekStart(year, week) {
   if (week < 1 || week > 53) return null;
@@ -4793,8 +4668,11 @@ function evalKeyword(name, task, parentIds) {
       return !!task.completed_at;
     case "open":
       return !task.completed_at;
+    default: {
+      const unhandled = name;
+      return unhandled;
+    }
   }
-  return false;
 }
 function evalNoField(field, task, parentIds) {
   switch (field) {
@@ -4814,8 +4692,11 @@ function evalNoField(field, task, parentIds) {
       return task.estimate_minutes === null || task.estimate_minutes === void 0;
     case "subtasks":
       return !parentIds.has(task.id);
+    default: {
+      const unhandled = field;
+      return unhandled;
+    }
   }
-  return false;
 }
 function evalSearch(field, text, task) {
   const lower = text.toLowerCase();
@@ -5114,8 +4995,8 @@ function parseQuickAdd(input, engine) {
       continue;
     }
     const lower = token.toLowerCase();
-    if (Object.hasOwn(SIMPLE_DATE_KEYWORDS, lower)) {
-      if (!result.due) result.due = { date: SIMPLE_DATE_KEYWORDS[lower]() };
+    if (Object.hasOwn(DAY_WORDS, lower)) {
+      if (!result.due) result.due = { date: addDays(todayStr(), DAY_WORDS[lower].days) };
       else parts.push(token);
       continue;
     }

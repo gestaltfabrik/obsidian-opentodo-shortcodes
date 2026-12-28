@@ -1,13 +1,13 @@
 import type { DueDate, Task } from "./types";
 import type { SyncStore } from "./sync";
 import { todayStr, addDays, dueEquals, isValidDateStr } from "./dates";
-import { WEEKDAY_WORDS, SIMPLE_DATE_KEYWORDS, matchDatePhrase, nextWeekdayDate } from "./localized-dates";
+import { DAY_WORDS, WEEKDAY_WORDS, matchDatePhrase, nextWeekdayDate } from "./localized-dates";
 
 // Date keywords are resolved via the shared localized-dates module:
-// weekday words from WEEKDAY_WORDS, simple keywords from
-// SIMPLE_DATE_KEYWORDS, and multi-word phrases ("dans 3 jours", "ce
-// soir"…) via matchDatePhrase over the raw input, since they span
-// several space-separated words.
+// day words from DAY_WORDS, weekday words from WEEKDAY_WORDS, and multi-word
+// phrases ("dans 3 jours", "ce soir", "day after tomorrow"…) via
+// matchDatePhrase over the raw input, since they span several space-separated
+// words.
 
 export interface QuickAddResult {
   title: string;
@@ -157,12 +157,13 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
 
     const lower = token.toLowerCase();
 
-    // Simple date keywords (aujourd'hui, demain, hier, today, weekdays FR/EN).
-    // hasOwn, not `in`: those tables are plain objects, so a title holding
-    // "constructor" or "__proto__" read a prototype member (a `{}.date`, or an
-    // exception out of parseQuickAdd) instead of an unknown word.
-    if (Object.hasOwn(SIMPLE_DATE_KEYWORDS, lower)) {
-      if (!result.due) result.due = { date: SIMPLE_DATE_KEYWORDS[lower]() };
+    // Day words (aujourd'hui, demain, hier, today…) and weekday words, both
+    // from the shared localized-dates tables. hasOwn, not `in`: those tables
+    // are plain objects, so a title holding "constructor" or "__proto__" read
+    // a prototype member (a `{}.date`, or an exception out of parseQuickAdd)
+    // instead of an unknown word.
+    if (Object.hasOwn(DAY_WORDS, lower)) {
+      if (!result.due) result.due = { date: addDays(todayStr(), DAY_WORDS[lower].days) };
       else parts.push(token);
       continue;
     }

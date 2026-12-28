@@ -1,4 +1,4 @@
-import type { FilterNode, CompareOp, DateValue } from "./parser";
+import type { FilterNode, CompareOp, DateValue, KeywordName, NoFieldName } from "./parser";
 import type { Task } from "../types";
 import type { SyncStore } from "../sync";
 import { todayStr, addDays, msToDate } from "../dates";
@@ -238,7 +238,7 @@ function compareDates(a: string, b: string): number {
   return 0;
 }
 
-function evalKeyword(name: string, task: Task, parentIds: Set<string>): boolean {
+function evalKeyword(name: KeywordName, task: Task, parentIds: Set<string>): boolean {
   const today = todayStr();
 
   switch (name) {
@@ -278,11 +278,17 @@ function evalKeyword(name: string, task: Task, parentIds: Set<string>): boolean 
       return !!task.completed_at;
     case "open":
       return !task.completed_at;
+    default: {
+      // Exhaustiveness guard: the keyword table in parser.ts is the source of
+      // KeywordName, so adding a keyword there without a case here fails the
+      // build at this assignment instead of matching nothing in silence.
+      const unhandled: never = name;
+      return unhandled;
+    }
   }
-  return false;
 }
 
-function evalNoField(field: string, task: Task, parentIds: Set<string>): boolean {
+function evalNoField(field: NoFieldName, task: Task, parentIds: Set<string>): boolean {
   switch (field) {
     case "date":
       return !task.due;
@@ -300,8 +306,13 @@ function evalNoField(field: string, task: Task, parentIds: Set<string>): boolean
       return task.estimate_minutes === null || task.estimate_minutes === undefined;
     case "subtasks":
       return !parentIds.has(task.id);
+    default: {
+      // Same guard as evalKeyword: the noField table is the source of
+      // NoFieldName, so this assignment fails the build if a case is missing.
+      const unhandled: never = field;
+      return unhandled;
+    }
   }
-  return false;
 }
 
 function evalSearch(field: "title" | "notes" | "both", text: string, task: Task): boolean {

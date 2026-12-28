@@ -1,4 +1,6 @@
 import { matchDatePhrase, matchPeriodWords } from "../localized-dates";
+import type { PeriodPrefix, PeriodUnit } from "../localized-dates";
+import { DAY_WORDS, DAY_WORD_SPELLINGS, WEEKDAY_WORDS, weekdayName } from "../localized-dates";
 import { tp } from "../i18n";
 import { isValidDateStr } from "../dates";
 
@@ -11,13 +13,13 @@ export type FilterNode =
   | { type: "label"; name: string }
   | { type: "priority"; value: number }
   | { type: "comparison"; field: string; op: CompareOp; value: DateValue }
-  | { type: "keyword"; name: string }
+  | { type: "keyword"; name: KeywordName }
   | { type: "search"; field: "title" | "notes" | "both"; text: string }
   | { type: "section"; name: string }
   | { type: "energy"; value: "deep" | "medium" | "low" }
   | { type: "assignee"; value: string }
   | { type: "estimate"; op: CompareOp; minutes: number }
-  | { type: "noField"; field: string };
+  | { type: "noField"; field: NoFieldName };
 
 export type CompareOp = "<" | "<=" | "=" | ">=" | ">" | "before" | "after";
 
@@ -25,52 +27,77 @@ export type DateValue =
   | { kind: "relative"; name: string } // today, demain, yesterday, weekday…
   | { kind: "absolute"; date: string } // YYYY-MM-DD
   | { kind: "offset"; days: number; direction: "future" | "past" } // N days, dans N jours…
-  | { kind: "period"; name: string }; // this week, cette semaine, etc.
+  | { kind: "period"; prefix: PeriodPrefix; unit: PeriodUnit } // this week, cette semaine…
+  | { kind: "month"; year: number; month: number } // 2026-12
+  | { kind: "week"; year: number; week: number }; // 2026-W49
 
-const KEYWORDS = new Set([
-  // English
-  "overdue", "today", "tomorrow", "no date", "no time", "no deadline",
-  "no start", "no project", "no labels", "no estimate", "no subtasks",
-  "someday", "deferred", "evening",
-  "morning", "afternoon", "blocked", "unblocked", "available", "habit",
-  "recurring", "subtask", "has subtasks", "completed", "open",
-  // French
-  "en retard", "aujourd'hui", "demain", "sans date", "sans heure",
-  "sans échéance", "un jour", "sans projet", "sans étiquette",
-  "sans estimation", "sans sous-tâche", "avec sous-tâche",
-  "un de ces jours", "reporté", "soir", "matin", "après-midi",
-  "bloqué", "débloqué", "disponible", "habitude", "récurrent",
-  "sous-tâche", "terminé", "ouvert",
-]);
+/**
+ * Keyword spellings the parser accepts, by the English semantic name the
+ * evaluator switches on: the English spelling(s) first, the French ones
+ * after. `KeywordName` is derived from these keys, so a keyword added here
+ * without a case in the evaluator fails the build instead of matching nothing
+ * in silence.
+ */
+const KEYWORD_SPELLINGS = {
+  overdue: ["overdue", "en retard"],
+  today: ["today", "aujourd'hui"],
+  tomorrow: ["tomorrow", "demain"],
+  someday: ["someday", "un jour", "un de ces jours"],
+  deferred: ["deferred", "reporté"],
+  evening: ["evening", "soir"],
+  morning: ["morning", "matin"],
+  afternoon: ["afternoon", "après-midi"],
+  blocked: ["blocked", "bloqué"],
+  unblocked: ["unblocked", "débloqué"],
+  available: ["available", "disponible"],
+  habit: ["habit", "habitude"],
+  recurring: ["recurring", "récurrent"],
+  subtask: ["subtask", "sous-tâche"],
+  "has subtasks": ["has subtasks", "avec sous-tâche"],
+  completed: ["completed", "terminé"],
+  open: ["open", "ouvert"],
+} as const satisfies Record<string, readonly string[]>;
 
-/** French keyword → English semantic keyword used by the evaluator. */
-const KEYWORD_ALIASES: Record<string, string> = {
-  "en retard": "overdue",
-  "aujourd'hui": "today",
-  "demain": "tomorrow",
-  "sans date": "date", // noField below
-  "sans heure": "time",
-  "sans échéance": "deadline",
-  "un jour": "someday",
-  "sans projet": "project",
-  "sans étiquette": "labels",
-  "sans estimation": "estimate",
-  "sans sous-tâche": "subtasks",
-  "avec sous-tâche": "has subtasks",
-  "un de ces jours": "someday",
-  "reporté": "deferred",
-  "soir": "evening",
-  "matin": "morning",
-  "après-midi": "afternoon",
-  "bloqué": "blocked",
-  "débloqué": "unblocked",
-  "disponible": "available",
-  "habitude": "habit",
-  "récurrent": "recurring",
-  "sous-tâche": "subtask",
-  "terminé": "completed",
-  "ouvert": "open",
-};
+export type KeywordName = keyof typeof KEYWORD_SPELLINGS;
+
+/**
+ * The `no …` / `sans …` keywords, by the `noField` name they produce, with
+ * their English and French spellings. `NoFieldName` is derived from these
+ * keys, same contract as `KeywordName`.
+ */
+const NO_FIELD_SPELLINGS = {
+  date: ["no date", "sans date"],
+  time: ["no time", "sans heure"],
+  deadline: ["no deadline", "sans échéance"],
+  start: ["no start"],
+  project: ["no project", "sans projet"],
+  labels: ["no labels", "sans étiquette"],
+  estimate: ["no estimate", "sans estimation"],
+  subtasks: ["no subtasks", "sans sous-tâche"],
+} as const satisfies Record<string, readonly string[]>;
+
+export type NoFieldName = keyof typeof NO_FIELD_SPELLINGS;
+
+type KeywordNode =
+  | { type: "keyword"; name: KeywordName }
+  | { type: "noField"; field: NoFieldName };
+
+/** Every keyword spelling with the node it produces, English and French. */
+const KEYWORD_ENTRIES: { spelling: string; node: KeywordNode }[] = [
+  ...(Object.keys(KEYWORD_SPELLINGS) as KeywordName[]).flatMap((name) =>
+    KEYWORD_SPELLINGS[name].map((spelling) => ({ spelling, node: { type: "keyword" as const, name } })),
+  ),
+  ...(Object.keys(NO_FIELD_SPELLINGS) as NoFieldName[]).flatMap((field) =>
+    NO_FIELD_SPELLINGS[field].map((spelling) => ({ spelling, node: { type: "noField" as const, field } })),
+  ),
+];
+
+/** Multi-word spellings, longest first so "no deadline" wins over "no date". */
+const MULTI_WORD_KEYWORDS = KEYWORD_ENTRIES.filter((e) => e.spelling.includes(" ")).sort(
+  (a, b) => b.spelling.length - a.spelling.length,
+);
+
+const SINGLE_WORD_KEYWORDS = KEYWORD_ENTRIES.filter((e) => !e.spelling.includes(" "));
 
 const COMPARE_FIELDS = new Set(["due", "created", "deadline", "start", "completed"]);
 
@@ -80,7 +107,7 @@ const COMPARE_FIELDS = new Set(["due", "created", "deadline", "start", "complete
  * to the `noField` the bare keyword produces. `created` and `completed` have
  * no absence to name (a task always has both once it exists).
  */
-const NO_FIELD_VALUES: Record<string, Record<string, string>> = {
+const NO_FIELD_VALUES: Record<string, Record<string, NoFieldName>> = {
   due: { "no date": "date", "no time": "time", "sans date": "date", "sans heure": "time" },
   deadline: { "no deadline": "deadline", "sans échéance": "deadline" },
   start: { "no start": "start" },
@@ -92,24 +119,6 @@ const NO_FIELD_VALUES: Record<string, Record<string, string>> = {
  * the other absence, goes through `noField` above.
  */
 const SOMEDAY_VALUES = ["un de ces jours", "someday", "un jour"];
-
-const WEEKDAYS = new Set([
-  // English
-  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-  // French
-  "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
-]);
-
-/** French date keyword → English semantic used by the evaluator. */
-const DATE_WORD_ALIASES: Record<string, string> = {
-  "aujourd'hui": "today",
-  "demain": "tomorrow",
-  "hier": "yesterday",
-  "après-demain": "day after tomorrow",
-  "lundi": "monday", "mardi": "tuesday", "mercredi": "wednesday",
-  "jeudi": "thursday", "vendredi": "friday", "samedi": "saturday",
-  "dimanche": "sunday",
-};
 
 class ParseError extends Error {
   constructor(
@@ -308,19 +317,8 @@ function parseAtom(s: TokenStream): FilterNode {
 
   // Two-word keywords: "no date", "sans projet", etc. Longest first so
   // "un de ces jours" wins over "un jour".
-  const multiWordKeywords = [...KEYWORDS]
-    .filter((kw) => kw.includes(" "))
-    .sort((a, b) => b.length - a.length);
-  for (const kw of multiWordKeywords) {
-    if (s.matchWord(kw)) {
-      const english = KEYWORD_ALIASES[kw] ?? kw;
-      if (kw.startsWith("no ") || kw.startsWith("sans ")) {
-        // Strip the prefix: "no date" → "date", "sans étiquette" → "labels"
-        const field = kw.startsWith("no ") ? kw.substring(3) : english;
-        return { type: "noField", field };
-      }
-      return { type: "keyword", name: english };
-    }
+  for (const { spelling, node } of MULTI_WORD_KEYWORDS) {
+    if (s.matchWord(spelling)) return { ...node };
   }
 
   // Date field comparisons (due, created, deadline, start, completed).
@@ -367,12 +365,9 @@ function parseAtom(s: TokenStream): FilterNode {
     }
   }
 
-  // Single-word keywords (French mapped to English semantics)
-  const singleWordKeywords = [...KEYWORDS].filter((kw) => !kw.includes(" "));
-  for (const kw of singleWordKeywords) {
-    if (s.matchWord(kw)) {
-      return { type: "keyword", name: KEYWORD_ALIASES[kw] ?? kw };
-    }
+  // Single-word keywords (French mapped to English semantics by the table)
+  for (const { spelling, node } of SINGLE_WORD_KEYWORDS) {
+    if (s.matchWord(spelling)) return { ...node };
   }
 
   // search: / notes: — match() not matchWord(): the text follows the
@@ -499,7 +494,7 @@ function tryReadOp(s: TokenStream): CompareOp | null {
  * consuming anything: `due = no date` must read like the bare keyword while
  * `due = today` keeps its own path.
  */
-function readNoFieldValue(s: TokenStream, field: string): string | null {
+function readNoFieldValue(s: TokenStream, field: string): NoFieldName | null {
   const spellings = NO_FIELD_VALUES[field];
   if (!spellings) return null;
   const longestFirst = Object.keys(spellings).sort((a, b) => b.length - a.length);
@@ -540,19 +535,12 @@ function readPriorityValue(s: TokenStream): number | null {
 function readDateValue(s: TokenStream): DateValue {
   s.skipWhitespace();
 
-  // Simple keywords (English and French, longest first: "après-demain"
-  // before "demain", "un de ces jours" before "un jour")
-  const simpleKeywords = [
-    "today", "tomorrow", "yesterday", "day after tomorrow",
-    "aujourd'hui", "demain", "hier", "après-demain",
-  ].sort((a, b) => b.length - a.length);
-  for (const kw of simpleKeywords) {
-    if (s.matchWord(kw)) {
-      const english = DATE_WORD_ALIASES[kw] ?? kw;
-      if (english === "day after tomorrow") {
-        return { kind: "offset", days: 2, direction: "future" };
-      }
-      return { kind: "relative", name: english };
+  // Day words (English and French, longest first: "après-demain" before
+  // "demain", "day after tomorrow" before "tomorrow"), read from the shared
+  // DAY_WORDS table
+  for (const spelling of DAY_WORD_SPELLINGS) {
+    if (s.matchWord(spelling)) {
+      return { kind: "relative", name: DAY_WORDS[spelling].name };
     }
   }
 
@@ -582,11 +570,13 @@ function readDateValue(s: TokenStream): DateValue {
     return { kind: "absolute", date: phrase.date };
   }
 
-  // Periods: this/last/next week/month/quarter (+ French equivalents)
+  // Periods: this/last/next week/month/quarter (+ French equivalents). The
+  // pair is kept as { prefix, unit }: it used to be joined into a string
+  // ("this week") that the date resolver then had to split back.
   const period = matchPeriodWords(s.remaining());
   if (period) {
     s.pos += period.length;
-    return { kind: "period", name: `${period.prefix} ${period.unit}` };
+    return { kind: "period", prefix: period.prefix, unit: period.unit };
   }
 
   // DD/MM/YYYY
@@ -612,25 +602,26 @@ function readDateValue(s: TokenStream): DateValue {
     return { kind: "absolute", date: dateMatch[1] };
   }
 
-  // Weekday names (English and French)
-  for (const day of WEEKDAYS) {
-    if (s.matchWord(day)) {
-      return { kind: "relative", name: DATE_WORD_ALIASES[day] ?? day };
+  // Weekday names (English and French), read from the shared WEEKDAY_WORDS
+  // table: the filter keeps the English name, the day index resolves later.
+  for (const spelling of Object.keys(WEEKDAY_WORDS)) {
+    if (s.matchWord(spelling)) {
+      return { kind: "relative", name: weekdayName(WEEKDAY_WORDS[spelling]) };
     }
   }
 
   // YYYY-Www (week)
-  const weekMatch = s.remaining().match(/^(\d{4}-W\d{2})/i);
+  const weekMatch = s.remaining().match(/^(\d{4})-W(\d{2})/i);
   if (weekMatch) {
-    s.pos += weekMatch[1].length;
-    return { kind: "period", name: weekMatch[1] };
+    s.pos += weekMatch[0].length;
+    return { kind: "week", year: Number(weekMatch[1]), week: Number(weekMatch[2]) };
   }
 
   // YYYY-MM (month)
-  const monthMatch = s.remaining().match(/^(\d{4}-\d{2})(?!\d)/);
+  const monthMatch = s.remaining().match(/^(\d{4})-(\d{2})(?!\d)/);
   if (monthMatch) {
-    s.pos += monthMatch[1].length;
-    return { kind: "period", name: monthMatch[1] };
+    s.pos += monthMatch[0].length;
+    return { kind: "month", year: Number(monthMatch[1]), month: Number(monthMatch[2]) };
   }
 
   throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);

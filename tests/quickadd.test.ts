@@ -199,9 +199,9 @@ describe("parseQuickAdd", () => {
   });
 
   it("a prototype name in a title is a word, not a date", () => {
-    // `lower in SIMPLE_DATE_KEYWORDS` was true for "constructor" and
-    // "__proto__": an empty object as the due date, or an exception out of
-    // parseQuickAdd.
+    // `lower in DAY_WORDS` (then `SIMPLE_DATE_KEYWORDS`) was true for
+    // "constructor" and "__proto__": an empty object as the due date, or an
+    // exception out of parseQuickAdd.
     const ctor = parseQuickAdd("Task constructor", engine);
     expect(ctor.due).toBeNull();
     expect(ctor.title).toBe("Task constructor");
