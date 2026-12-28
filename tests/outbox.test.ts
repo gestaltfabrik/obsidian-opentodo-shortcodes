@@ -6,6 +6,7 @@ import {
   pendingTaskFromOp,
   pendingTaskId,
   isPendingTaskId,
+  OutboxQueue,
   PENDING_ID_PREFIX,
 } from "../src/outbox";
 import type { OutboxOp, Task } from "../src/types";
@@ -160,6 +161,105 @@ describe("outbox helpers", () => {
     expect(ops.map((op) => op.id)).toEqual(["u1", "d1"]);
     expect(ops[0]).toMatchObject({ kind: "update", taskId: "srv-1", payload: { completed_at: 12 } });
     expect(ops[1]).toMatchObject({ kind: "delete", taskId: "srv-2" });
+  });
+});
+
+describe("OutboxQueue", () => {
+  it("notifies with a copy after every mutation, and only when something changed", () => {
+    const seen: OutboxOp[][] = [];
+    const queue = new OutboxQueue();
+    queue.onChange((ops) => seen.push(ops));
+
+    const op = queue.enqueueCreate({ title: "Milk" }, "k1");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toHaveLength(1);
+    // A copy: the listener keeps the content it was given when the queue moves on.
+    expect(seen[0]).not.toBe(queue.content);
+
+    // Calls that change nothing do not notify.
+    expect(queue.remove({ id: "x", kind: "create", payload: { title: "x" }, createdAt: 1 })).toBe(false);
+    expect(queue.dropUpdates("srv-1")).toBe(false);
+    expect(queue.cancelCreate("pending:nope")).toBeNull();
+    expect(seen).toHaveLength(1);
+
+    expect(queue.remove(op)).toBe(true);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual([]);
+    expect(queue.length).toBe(0);
+  });
+
+  it("reads back only the entries a replay can use", () => {
+    const queue = new OutboxQueue([
+      { id: "ok", kind: "create", payload: { title: "Keep" }, createdAt: 1 },
+      { id: "no-title", kind: "create", payload: {}, createdAt: 2 },
+      { id: "no-task", kind: "delete", payload: {}, createdAt: 3 },
+    ]);
+    expect(queue.content.map((op) => op.id)).toEqual(["ok"]);
+  });
+
+  it("folds every update of one task into a single op (last value wins)", () => {
+    const queue = new OutboxQueue();
+    queue.enqueueUpdate("t1", { priority: 1 });
+    queue.enqueueUpdate("t1", { completed_at: 5 });
+    queue.enqueueUpdate("t1", { priority: 2 });
+    expect(queue.length).toBe(1);
+    expect(queue.hasUpdate("t1")).toBe(true);
+    expect(queue.hasUpdate("t2")).toBe(false);
+    expect(queue.peek()!.payload).toEqual({ priority: 2, completed_at: 5 });
+  });
+
+  it("drops the queued updates of a task when its deletion is queued", () => {
+    const queue = new OutboxQueue();
+    queue.enqueueUpdate("t1", { priority: 1 });
+    queue.enqueueUpdate("t2", { priority: 1 });
+    queue.enqueueDelete("t1");
+    expect(queue.content.map((op) => `${op.kind}:${op.taskId}`)).toEqual([
+      "update:t2",
+      "delete:t1",
+    ]);
+  });
+
+  it("cancelling a creation takes its queued subtree and the ops pointing at it", () => {
+    const queue = new OutboxQueue();
+    queue.enqueueCreate({ title: "Parent" }, "p");
+    queue.enqueueCreate({ title: "Child", parent_id: "pending:p" }, "c");
+    queue.enqueueUpdate("pending:c", { priority: 1 });
+    queue.enqueueCreate({ title: "Other" }, "o");
+    queue.enqueueUpdate("pending:o", { priority: 1 });
+
+    const doomed = queue.cancelCreate("pending:p");
+
+    expect(doomed?.sort()).toEqual(["pending:c", "pending:p"]);
+    // The unrelated creation and its queued edit stay.
+    expect(
+      queue.content.map((op) => `${op.kind}:${op.kind === "create" ? op.id : op.taskId}`),
+    ).toEqual(["create:o", "update:pending:o"]);
+    // Invariant: nothing left references a pending id that is gone.
+    for (const op of queue.content) {
+      const target = op.kind === "create" ? op.payload.parent_id : op.taskId;
+      expect(["pending:p", "pending:c"]).not.toContain(target);
+    }
+  });
+
+  it("resolveTempId renames every reference to the server id, and notifies once", () => {
+    let calls = 0;
+    const queue = new OutboxQueue();
+    queue.onChange(() => calls++);
+    queue.enqueueCreate({ title: "Parent" }, "p");
+    queue.enqueueCreate({ title: "Child", parent_id: "pending:p" }, "c");
+    queue.enqueueUpdate("pending:p", { priority: 1 });
+
+    calls = 0;
+    queue.resolveTempId("pending:p", "srv-1");
+    expect(calls).toBe(1);
+    expect(queue.content[0].payload.parent_id).toBeUndefined();
+    expect(queue.content[1].payload.parent_id).toBe("srv-1");
+    expect(queue.content[2].taskId).toBe("srv-1");
+
+    // Nothing points at the old pending id any more: a second call is silent.
+    queue.resolveTempId("pending:p", "srv-2");
+    expect(calls).toBe(1);
+    expect(queue.content[2].taskId).toBe("srv-1");
   });
 });
 

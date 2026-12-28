@@ -1,12 +1,9 @@
 import { Plugin, PluginSettingTab, Notice, App, normalizePath } from "obsidian";
 import type { SettingDefinitionItem } from "obsidian";
-import type { PluginSettings, PluginState, Task, DueDate } from "./types";
+import type { PluginSettings, PluginState, Task, DueDate, SyncCache } from "./types";
 import { DEFAULT_SETTINGS, DEFAULT_STATE } from "./types";
-import {
-  splitPluginData,
-  dataJsonPayload,
-  mergeCacheSnapshot,
-} from "./pluginstate";
+import { splitPluginData } from "./pluginstate";
+import { PluginPersistence } from "./persistence";
 import { OpenTodoAPI } from "./api";
 import { SyncEngine } from "./sync";
 import { ShortcodeRenderer } from "./renderer";
@@ -30,12 +27,14 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
   state: PluginState = { ...DEFAULT_STATE, outbox: [] };
   api!: OpenTodoAPI;
   sync!: SyncEngine;
+  private persistence!: PluginPersistence;
   private started = false;
   private renderers = new Set<ShortcodeRenderer>();
   /** The settings tab, to refresh the queue row while it is on screen. */
   private settingsTab: OpenTodoSettingsTab | null = null;
 
   async onload() {
+    this.persistence = this.createPersistence();
     await this.loadSettings();
     setLocale();
 
@@ -167,7 +166,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     // Flush what is still waiting in the debounced writes: a creation queued
     // in the outbox or a cache snapshot made just before quitting must not be
     // lost with the timer.
-    void this.saveState();
+    void this.persistence.saveState();
     void this.saveSettings();
   }
 
@@ -259,7 +258,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         // back an outbox captured before the credentials were cleared.
         if (!this.api.configured) return;
         this.state.outbox = items;
-        this.saveStateDebounced();
+        this.persistence.scheduleState();
         // The settings tab shows the queue length: redraw it while it is on
         // screen (a queued creation or a replay changes the number).
         if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
@@ -279,24 +278,64 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         this.state.syncCursor = state.cursor;
         this.state.syncGeneration = state.generation;
         this.state.deviceId = engine.persistentDeviceId;
-        this.saveStateDebounced();
+        this.persistence.scheduleState();
       },
       onCacheChange: () => {
         // Same guard as the outbox: a cache snapshot arriving after the
         // disconnection must not be written into the state on disk.
         if (!this.api.configured) return;
         // Snapshot the current data into the state. Persisted debounced:
-        // bursts of ops (initial load) coalesce into one write.
-        if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
-          this.cacheSaveTimer = null;
-          // Guarded: never overwrite a non-empty cache with an empty snapshot,
-          // unless the store completed its load (an emptied account is real).
-          this.state.cache = mergeCacheSnapshot(this.state.cache, engine.snapshot(), engine.loaded);
-          this.saveStateDebounced();
-        }, 2000);
+        // bursts of ops (initial load) coalesce into one write (see
+        // PluginPersistence.scheduleCacheSnapshot).
+        this.persistence.scheduleCacheSnapshot();
       },
     });
     return engine;
+  }
+
+  /**
+   * The two files (data.json and state.json), handed to PluginPersistence with
+   * the current settings, state and cache snapshot.
+   */
+  private createPersistence(): PluginPersistence {
+    return new PluginPersistence(
+      {
+        // state.json lives next to data.json, in the plugin's own folder:
+        // Obsidian's saveData()/loadData() only ever handle data.json.
+        statePath: () => {
+          const dir = this.manifest.dir;
+          return dir ? normalizePath(`${dir}/state.json`) : null;
+        },
+        writeData: (payload) => this.saveData(payload),
+        readText: async (path) => {
+          const adapter = this.app.vault.adapter;
+          return (await adapter.exists(path)) ? adapter.read(path) : null;
+        },
+        writeText: (path, text) => this.app.vault.adapter.write(path, text),
+        rename: (from, to) => this.app.vault.adapter.rename(from, to),
+      },
+      {
+        settings: () => this.settings,
+        state: () => this.state,
+        snapshot: () => this.cacheSnapshot(),
+      },
+    );
+  }
+
+  /**
+   * Snapshot of the synced data to fold into the cache, or null when the
+   * credentials are cleared: nothing must be written back to an account we
+   * just left. Only called while a cache snapshot is pending, i.e. after the
+   * engine was created.
+   */
+  private cacheSnapshot(): { cache: SyncCache; authoritative: boolean } | null {
+    // Both members are only assigned once onload() is past loadSettings(), and
+    // this is only reached while a cache snapshot is pending (an engine has
+    // published one), but the guards keep it safe if that ever changes.
+    if (!this.api?.configured) return null;
+    const sync: SyncEngine | undefined = this.sync;
+    if (!sync) return null;
+    return { cache: sync.snapshot(), authoritative: sync.loaded };
   }
 
   /**
@@ -324,14 +363,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     // Credentials first: the pending cache snapshot must not be written back
     // (saveState() skips it once the API is no longer configured).
     this.api.updateCredentials("", "");
-    if (this.cacheSaveTimer) {
-      window.clearTimeout(this.cacheSaveTimer);
-      this.cacheSaveTimer = null;
-    }
-    if (this.stateSaveTimer) {
-      window.clearTimeout(this.stateSaveTimer);
-      this.stateSaveTimer = null;
-    }
+    this.persistence.cancelPending();
     this.settings.serverUrl = "";
     this.settings.apiToken = "";
     this.settings.connectedUser = null;
@@ -342,7 +374,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     // disconnected.
     this.sync = this.createSyncEngine();
     this.rebindRenderers();
-    await this.saveState();
+    await this.persistence.saveState();
     await this.saveSettings();
   }
 
@@ -404,7 +436,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     // cache must not break startup: the shapes are checked by hand inside.
     const { settings, state, needsStateWrite } = splitPluginData(
       saved,
-      await this.loadStateFile(),
+      await this.persistence.readState(),
     );
     this.settings = settings;
     this.state = state;
@@ -412,141 +444,25 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     // keeps carrying the state (see dataJsonPayload), so nothing is lost if
     // this write fails.
     if (needsStateWrite) {
-      await this.saveState();
+      await this.persistence.saveState();
     } else {
-      // The file on disk holds this state already: a save with no change must
-      // not rewrite it (see lastStateJson).
-      this.lastStateJson = JSON.stringify(this.state);
+      // The file on disk holds this state already: data.json drops its copy
+      // and a save with no change does not rewrite state.json.
+      this.persistence.markStateRead(this.state);
     }
   }
 
   /**
-   * Debounced save for text inputs: onChange fires on every keystroke, and
-   * writing data.json to disk per character is wasteful. Coalesces bursts
-   * of edits into a single write. The timer is flushed by saveSettings()
-   * (used by all non-debounced paths: connect, disconnect...).
+   * Debounced data.json write, for the settings tab controls: their onChange
+   * fires on every keystroke (see PluginPersistence.scheduleSettings).
    */
-  private settingsSaveTimer: number | null = null;
-
-  /** Debounced cache-snapshot timer (see createSyncEngine's onCacheChange). */
-  private cacheSaveTimer: number | null = null;
-
-  /** Debounced state.json write (cursor, outbox, cache snapshot). */
-  private stateSaveTimer: number | null = null;
-
   saveSettingsDebounced(): void {
-    if (this.settingsSaveTimer) window.clearTimeout(this.settingsSaveTimer);
-    this.settingsSaveTimer = window.setTimeout(() => {
-      this.settingsSaveTimer = null;
-      void this.saveSettings();
-    }, 400);
+    this.persistence.scheduleSettings();
   }
 
-  saveStateDebounced(): void {
-    if (this.stateSaveTimer) window.clearTimeout(this.stateSaveTimer);
-    this.stateSaveTimer = window.setTimeout(() => {
-      this.stateSaveTimer = null;
-      void this.saveState();
-    }, 400);
-  }
-
-  /**
-   * Last content written to data.json / state.json. A write with the same
-   * content is skipped: every write inside `.obsidian/` makes Obsidian fire a
-   * vault "raw" event, which Obsidian Sync turns into a sync request
-   * (Vault.reconcileInternalFile -> trigger("raw") -> sync onRaw).
-   *
-   * `lastStateJson` non-null also means "state.json holds the state" (it is
-   * set once the file was read at startup, or written since): data.json stops
-   * carrying a copy then, see dataJsonPayload. One flag for both facts, so the
-   * two cannot disagree - a second boolean was left false when state.json
-   * existed already, and data.json swallowed the whole cache again on the
-   * first setting changed.
-   */
-  private lastDataJson: string | null = null;
-  private lastStateJson: string | null = null;
-
-  /** data.json: the settings only. */
-  async saveSettings() {
-    // A debounced write still waiting is this write: drop it, so a plugin
-    // unloaded during the 400 ms window does not have a dead timer write
-    // data.json afterwards.
-    if (this.settingsSaveTimer) {
-      window.clearTimeout(this.settingsSaveTimer);
-      this.settingsSaveTimer = null;
-    }
-    const payload = dataJsonPayload(this.settings, this.state, this.lastStateJson !== null);
-    const json = JSON.stringify(payload);
-    if (json === this.lastDataJson) return;
-    try {
-      await this.saveData(payload);
-      // Marked after the write, like state.json: a disk that refuses the
-      // write must not leave the content recorded as saved (the same content
-      // would then be skipped for good), and a rejection used to escape
-      // unhandled from every `void this.saveSettings()` caller.
-      this.lastDataJson = json;
-    } catch (e) {
-      console.error("OpenTodo Shortcodes: could not write data.json", e);
-    }
-  }
-
-  /** state.json: sync cursor, disk cache and offline outbox. */
-  async saveState() {
-    if (this.stateSaveTimer) {
-      window.clearTimeout(this.stateSaveTimer);
-      this.stateSaveTimer = null;
-    }
-    if (this.cacheSaveTimer) {
-      window.clearTimeout(this.cacheSaveTimer);
-      this.cacheSaveTimer = null;
-      // Flush a pending cache snapshot now so disconnect()/unload don't lose
-      // the latest state.
-      const snap = this.sync?.snapshot?.();
-      if (snap && this.api.configured) {
-        this.state.cache = mergeCacheSnapshot(this.state.cache, snap, this.sync?.loaded === true);
-      }
-    }
-    const path = this.statePath();
-    if (!path) return;
-    const json = JSON.stringify(this.state);
-    // Nothing changed since the last write: skip it (see lastStateJson).
-    if (json === this.lastStateJson) return;
-    try {
-      await this.app.vault.adapter.write(path, json);
-      this.lastStateJson = json;
-    } catch (e) {
-      console.error("OpenTodo Shortcodes: could not write state.json", e);
-    }
-  }
-
-  /**
-   * state.json lives next to data.json, in the plugin's own folder: Obsidian's
-   * saveData()/loadData() only ever handle data.json.
-   */
-  private statePath(): string | null {
-    const dir = this.manifest.dir;
-    return dir ? normalizePath(`${dir}/state.json`) : null;
-  }
-
-  private async loadStateFile(): Promise<Partial<PluginState> | null> {
-    const path = this.statePath();
-    if (!path) return null;
-    const adapter = this.app.vault.adapter;
-    try {
-      if (!(await adapter.exists(path))) return null;
-      return JSON.parse(await adapter.read(path)) as Partial<PluginState>;
-    } catch (e) {
-      // Unreadable state file: keep it aside for a look, and start from what
-      // data.json still carries (defaults on a fresh install) rather than
-      // overwrite the only copy on the next write.
-      console.error("OpenTodo Shortcodes: could not read state.json", e);
-      try {
-        await adapter.rename(path, path.replace(/\.json$/, ".corrupt.json"));
-      } catch (renameError) {
-        console.error("OpenTodo Shortcodes: could not set state.json aside", renameError);
-      }
-      return null;
-    }
+  /** data.json: the settings only (plus the state while state.json is missing). */
+  saveSettings(): Promise<void> {
+    return this.persistence.saveSettings();
   }
 }
 

@@ -1,18 +1,11 @@
 import { requestUrl, RequestUrlParam } from "obsidian";
 import type { Task, Project, Label, Section, SyncRequest, SyncResponse } from "./types";
 import { normalizeServerUrl } from "./serverurl";
-import { INVALID_RESPONSE } from "./neterror";
+import { ApiError, INVALID_RESPONSE } from "./neterror";
 
-/** A server answer with an HTTP error status (message kept for the notices). */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
+// Declared in neterror.ts (a pure module): every caller that imported it from
+// here keeps working.
+export { ApiError };
 
 export class OpenTodoAPI {
   constructor(

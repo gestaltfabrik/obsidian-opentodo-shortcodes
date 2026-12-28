@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { errorMessage, isNetworkError, isOfflineFailure, INVALID_RESPONSE } from "../src/neterror";
+import {
+  errorMessage,
+  isNetworkError,
+  isOfflineFailure,
+  classifyError,
+  ApiError,
+  INVALID_RESPONSE,
+} from "../src/neterror";
+import { ApiError as ApiErrorFromApi } from "../src/api";
 
 describe("errorMessage", () => {
   it("takes the message of an Error", () => {
@@ -51,5 +59,48 @@ describe("isOfflineFailure", () => {
     expect(isOfflineFailure("OpenTodo API 400: name must not be blank")).toBe(false);
     expect(isOfflineFailure("OpenTodo API 502: <html>bad gateway</html>")).toBe(false);
     expect(isOfflineFailure(INVALID_RESPONSE.replace("body is not JSON", "HTML"))).toBe(false);
+  });
+});
+
+describe("classifyError", () => {
+  it("says retry for a network failure or a captive portal", () => {
+    expect(classifyError(new Error("net::ERR_INTERNET_DISCONNECTED"))).toBe("retry");
+    expect(classifyError(new Error("Failed to fetch"))).toBe("retry");
+    expect(classifyError(new Error(`OpenTodo API 200: ${INVALID_RESPONSE}`))).toBe("retry");
+    // A bare string is classified from its message too.
+    expect(classifyError("getaddrinfo ENOTFOUND to2.example")).toBe("retry");
+  });
+
+  it("says retry for a server having a bad moment (5xx, 429, 408)", () => {
+    for (const status of [500, 502, 503, 429, 408]) {
+      expect(classifyError(new ApiError(status, `OpenTodo API ${status}: not now`)), String(status))
+        .toBe("retry");
+    }
+  });
+
+  it("says credentials for a refused token", () => {
+    expect(classifyError(new ApiError(401, "OpenTodo API 401: invalid token"))).toBe("credentials");
+    expect(classifyError(new ApiError(403, "OpenTodo API 403: forbidden"))).toBe("credentials");
+  });
+
+  it("says gone for a 404", () => {
+    expect(classifyError(new ApiError(404, "OpenTodo API 404: not found"))).toBe("gone");
+  });
+
+  it("says refused for any other answer, and for an unknown failure", () => {
+    for (const status of [400, 409, 422]) {
+      expect(classifyError(new ApiError(status, `OpenTodo API ${status}: nope`)), String(status))
+        .toBe("refused");
+    }
+    // A message from another platform (not in the network regex) is read as a
+    // refusal: the write is not queued (the documented limit of the regex).
+    expect(classifyError(new Error("boom"))).toBe("refused");
+    expect(classifyError({ status: 502 })).toBe("refused");
+  });
+
+  it("api.ts re-exports the very same ApiError class", () => {
+    // classifyError tests `instanceof ApiError`: a second class would let an
+    // error thrown by the API fall through to "refused".
+    expect(ApiErrorFromApi).toBe(ApiError);
   });
 });

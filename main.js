@@ -139,6 +139,171 @@ function normalizeOutbox(raw) {
   }
   return ops;
 }
+var OutboxQueue = class {
+  ops;
+  listener = null;
+  constructor(initial = []) {
+    this.ops = normalizeOutbox(initial);
+  }
+  /** Register (or clear, with null) the single listener. */
+  onChange(listener) {
+    this.listener = listener;
+  }
+  /** The queue in replay order. Read-only: every change goes through a method. */
+  get content() {
+    return this.ops;
+  }
+  get length() {
+    return this.ops.length;
+  }
+  /** Head of the queue: the op the next replay sends. */
+  peek() {
+    return this.ops[0];
+  }
+  /** True when this task already has an update waiting in the queue. */
+  hasUpdate(taskId) {
+    return this.ops.some((op) => op.kind === "update" && op.taskId === taskId);
+  }
+  /** Queue a creation under the idempotency key the POST will carry. */
+  enqueueCreate(payload, key) {
+    const op = { id: key, kind: "create", payload, createdAt: Date.now() };
+    this.ops.push(op);
+    this.notify();
+    return op;
+  }
+  /**
+   * Queue an update. The fields are folded into the pending patch of the same
+   * task when it already has one: a PATCH sets the fields it names, so the
+   * last value wins without sending twice.
+   */
+  enqueueUpdate(taskId, patch) {
+    const pending = this.ops.find((op2) => op2.kind === "update" && op2.taskId === taskId);
+    if (pending) {
+      patchEntity(pending.payload, patch);
+      this.notify();
+      return pending;
+    }
+    const op = {
+      id: crypto.randomUUID(),
+      kind: "update",
+      payload: patch,
+      taskId,
+      createdAt: Date.now()
+    };
+    this.ops.push(op);
+    this.notify();
+    return op;
+  }
+  /** Queue a deletion; the queued edits of that task died with it. */
+  enqueueDelete(taskId) {
+    this.removeUpdates(taskId);
+    const op = {
+      id: crypto.randomUUID(),
+      kind: "delete",
+      payload: {},
+      taskId,
+      createdAt: Date.now()
+    };
+    this.ops.push(op);
+    this.notify();
+    return op;
+  }
+  /**
+   * Take one op out of the queue. By identity, not by position: the user can
+   * remove an item while a replay is running, and a `shift()` would then drop
+   * the *next* item instead of the one that was sent.
+   */
+  remove(op) {
+    const i = this.ops.indexOf(op);
+    if (i < 0) return false;
+    this.ops.splice(i, 1);
+    this.notify();
+    return true;
+  }
+  /**
+   * Remove the queued updates of a task (its deletion makes them moot).
+   * Returns true when something was removed.
+   */
+  dropUpdates(taskId) {
+    if (!this.removeUpdates(taskId)) return false;
+    this.notify();
+    return true;
+  }
+  /**
+   * Drop a queued creation for good, with everything queued behind it. Takes
+   * the id of the pending row the blocks show (`pending:<key>`). Returns the
+   * pending ids that went with it, or null when the id names no queued
+   * creation.
+   *
+   * The queued subtree goes with it: a creation queued under this one carries
+   * `parent_id: "pending:<key>"`, an id that will never exist. Its POST would
+   * be refused by the server (400, parent not found) and the subtask lost
+   * behind an "op rejected" notice. Same for the ops queued against the
+   * cancelled row. Deleting a real task already walks its subtree
+   * (SyncEngine.descendantIds): this is the queued counterpart.
+   */
+  cancelCreate(pendingId) {
+    const queued = this.ops.some(
+      (op) => op.kind === "create" && pendingTaskId(op) === pendingId
+    );
+    if (!queued) return null;
+    const doomed = /* @__PURE__ */ new Set([pendingId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const op of this.ops) {
+        if (op.kind !== "create" || !op.payload.parent_id) continue;
+        if (!doomed.has(op.payload.parent_id)) continue;
+        const childId = pendingTaskId(op);
+        if (!doomed.has(childId)) {
+          doomed.add(childId);
+          grew = true;
+        }
+      }
+    }
+    for (let j = this.ops.length - 1; j >= 0; j--) {
+      const op = this.ops[j];
+      const dead = op.kind === "create" ? doomed.has(pendingTaskId(op)) : op.taskId !== void 0 && doomed.has(op.taskId);
+      if (dead) this.ops.splice(j, 1);
+    }
+    this.notify();
+    return [...doomed];
+  }
+  /**
+   * A queued creation got its server id: point the ops queued behind it (and
+   * the subtasks waiting for it as their parent) at that id.
+   */
+  resolveTempId(pendingId, serverId) {
+    let changed = false;
+    for (const op of this.ops) {
+      if (op.taskId === pendingId) {
+        op.taskId = serverId;
+        changed = true;
+      }
+      if (op.kind === "create" && op.payload.parent_id === pendingId) {
+        op.payload = { ...op.payload, parent_id: serverId };
+        changed = true;
+      }
+    }
+    if (changed) this.notify();
+  }
+  /** The only place the listener is called: a copy, once per mutation. */
+  notify() {
+    this.listener?.(this.ops.slice());
+  }
+  /** Drop the queued updates of a task without notifying (caller does). */
+  removeUpdates(taskId) {
+    let dropped = false;
+    for (let i = this.ops.length - 1; i >= 0; i--) {
+      const op = this.ops[i];
+      if (op.kind === "update" && op.taskId === taskId) {
+        this.ops.splice(i, 1);
+        dropped = true;
+      }
+    }
+    return dropped;
+  }
+};
 
 // src/pluginstate.ts
 var LEGACY_STATE_KEYS = [
@@ -208,6 +373,191 @@ function mergeCacheSnapshot(previous, snapshot, authoritative = false) {
   return snapshot;
 }
 
+// src/persistence.ts
+var SETTINGS_DEBOUNCE_MS = 400;
+var STATE_DEBOUNCE_MS = 400;
+var CACHE_SNAPSHOT_MS = 2e3;
+var PluginPersistence = class {
+  constructor(files, view) {
+    this.files = files;
+    this.view = view;
+  }
+  settingsTimer = null;
+  stateTimer = null;
+  cacheTimer = null;
+  /** Last content written to data.json / state.json (see the header). */
+  lastDataJson = null;
+  lastStateJson = null;
+  /** Written files asked for and not written yet (see the write loop). */
+  settingsDirty = false;
+  stateDirty = false;
+  /** The running write loop, or null when nothing is in flight. */
+  loop = null;
+  /**
+   * Read state.json back. A missing file answers null; an unreadable one is
+   * set aside as `.corrupt.json` for a look and answers null, so startup
+   * falls back on what data.json still carries instead of overwriting the
+   * only copy on the next write.
+   */
+  async readState() {
+    const path = this.files.statePath();
+    if (!path) return null;
+    try {
+      const text = await this.files.readText(path);
+      if (text === null) return null;
+      return JSON.parse(text);
+    } catch (e) {
+      console.error("OpenTodo Shortcodes: could not read state.json", e);
+      try {
+        await this.files.rename(path, path.replace(/\.json$/, ".corrupt.json"));
+      } catch (renameError) {
+        console.error("OpenTodo Shortcodes: could not set state.json aside", renameError);
+      }
+      return null;
+    }
+  }
+  /**
+   * The state.json just read holds this state: arm `lastStateJson`, so that
+   * data.json stops carrying a copy of the state and a save with no change
+   * does not rewrite the file.
+   */
+  markStateRead(state) {
+    this.lastStateJson = JSON.stringify(state);
+  }
+  /**
+   * Debounced data.json write for text inputs: onChange fires on every
+   * keystroke, and writing per character is wasteful.
+   */
+  scheduleSettings() {
+    if (this.settingsTimer !== null) window.clearTimeout(this.settingsTimer);
+    this.settingsTimer = window.setTimeout(() => {
+      this.settingsTimer = null;
+      void this.saveSettings();
+    }, SETTINGS_DEBOUNCE_MS);
+  }
+  /** Debounced state.json write (cursor, outbox). */
+  scheduleState() {
+    if (this.stateTimer !== null) window.clearTimeout(this.stateTimer);
+    this.stateTimer = window.setTimeout(() => {
+      this.stateTimer = null;
+      void this.saveState();
+    }, STATE_DEBOUNCE_MS);
+  }
+  /**
+   * A fresh snapshot of the synced data arrived: fold it into the state once
+   * the burst of ops settles, then save. One timer is enough - the snapshot
+   * is read when the timer fires, so a burst coalesces into its last value.
+   */
+  scheduleCacheSnapshot() {
+    if (this.cacheTimer !== null) return;
+    this.cacheTimer = window.setTimeout(() => {
+      this.cacheTimer = null;
+      this.mergeSnapshot();
+      void this.saveState();
+    }, CACHE_SNAPSHOT_MS);
+  }
+  /**
+   * Drop every pending timer without writing. Used when the credentials are
+   * cleared: what the timers would write belongs to an account we just left.
+   */
+  cancelPending() {
+    if (this.settingsTimer !== null) window.clearTimeout(this.settingsTimer);
+    if (this.stateTimer !== null) window.clearTimeout(this.stateTimer);
+    if (this.cacheTimer !== null) window.clearTimeout(this.cacheTimer);
+    this.settingsTimer = null;
+    this.stateTimer = null;
+    this.cacheTimer = null;
+  }
+  /**
+   * Write data.json now. The promise settles when the write is over: written,
+   * skipped (same content), or failed (logged).
+   */
+  saveSettings() {
+    if (this.settingsTimer !== null) {
+      window.clearTimeout(this.settingsTimer);
+      this.settingsTimer = null;
+    }
+    this.settingsDirty = true;
+    return this.run();
+  }
+  /**
+   * Write state.json now. A pending cache snapshot is merged first, so the
+   * latest data reaches the disk even when this save comes from a quit.
+   */
+  saveState() {
+    if (this.stateTimer !== null) {
+      window.clearTimeout(this.stateTimer);
+      this.stateTimer = null;
+    }
+    if (this.cacheTimer !== null) {
+      window.clearTimeout(this.cacheTimer);
+      this.cacheTimer = null;
+      this.mergeSnapshot();
+    }
+    this.stateDirty = true;
+    return this.run();
+  }
+  /**
+   * The write loop: one write in flight at a time, the dirty flags saying
+   * what is left to write. The content is read here, not when the write was
+   * asked for, so a burst of changes ends with the last value on disk.
+   */
+  run() {
+    if (this.loop) return this.loop;
+    this.loop = (async () => {
+      try {
+        while (this.settingsDirty || this.stateDirty) {
+          if (this.settingsDirty) {
+            this.settingsDirty = false;
+            await this.writeSettings();
+          }
+          if (this.stateDirty) {
+            this.stateDirty = false;
+            await this.writeState();
+          }
+        }
+      } finally {
+        this.loop = null;
+      }
+    })();
+    return this.loop;
+  }
+  async writeSettings() {
+    const payload = dataJsonPayload(
+      this.view.settings(),
+      this.view.state(),
+      this.lastStateJson !== null
+    );
+    const json = JSON.stringify(payload);
+    if (json === this.lastDataJson) return;
+    try {
+      await this.files.writeData(payload);
+      this.lastDataJson = json;
+    } catch (e) {
+      console.error("OpenTodo Shortcodes: could not write data.json", e);
+    }
+  }
+  async writeState() {
+    const path = this.files.statePath();
+    if (!path) return;
+    const json = JSON.stringify(this.view.state());
+    if (json === this.lastStateJson) return;
+    try {
+      await this.files.writeText(path, json);
+      this.lastStateJson = json;
+    } catch (e) {
+      console.error("OpenTodo Shortcodes: could not write state.json", e);
+    }
+  }
+  /** Fold the pending cache snapshot into the state (guarded, see mergeCacheSnapshot). */
+  mergeSnapshot() {
+    const snap = this.view.snapshot();
+    if (!snap) return;
+    const state = this.view.state();
+    state.cache = mergeCacheSnapshot(state.cache, snap.cache, snap.authoritative);
+  }
+};
+
 // src/api.ts
 var import_obsidian = require("obsidian");
 
@@ -224,6 +574,13 @@ function normalizeServerUrl(raw) {
 function errorMessage(e) {
   return e instanceof Error ? e.message : String(e);
 }
+var ApiError = class extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+    this.name = "ApiError";
+  }
+};
 var NETWORK_ERROR = new RegExp(
   [
     "ERR_INTERNET_DISCONNECTED",
@@ -249,15 +606,17 @@ var INVALID_RESPONSE = "invalid response: body is not JSON";
 function isOfflineFailure(msg) {
   return isNetworkError(msg) || msg.includes(INVALID_RESPONSE);
 }
+function classifyError(e) {
+  if (isOfflineFailure(errorMessage(e))) return "retry";
+  if (e instanceof ApiError) {
+    if (e.status >= 500 || e.status === 429 || e.status === 408) return "retry";
+    if (e.status === 401 || e.status === 403) return "credentials";
+    if (e.status === 404) return "gone";
+  }
+  return "refused";
+}
 
 // src/api.ts
-var ApiError = class extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-    this.name = "ApiError";
-  }
-};
 var OpenTodoAPI = class {
   constructor(serverUrl, token) {
     this.serverUrl = serverUrl;
@@ -394,12 +753,6 @@ var OpenTodoAPI = class {
 };
 
 // src/sync.ts
-function isTransientServerError(e) {
-  return e instanceof ApiError && (e.status >= 500 || e.status === 429 || e.status === 408);
-}
-function isRetryableError(e, msg) {
-  return isOfflineFailure(msg) || isTransientServerError(e);
-}
 var SyncEngine = class {
   cursor = 0;
   generation = null;
@@ -424,10 +777,9 @@ var SyncEngine = class {
   syncInFlight = null;
   onSyncStateChange = null;
   onCacheChange = null;
-  /** Writes waiting for the connection, in replay order (persisted in data.json). */
-  outbox = [];
+  /** Writes waiting for the connection, in replay order (persisted in state.json). */
+  outbox;
   flushInFlight = null;
-  onOutboxChange = null;
   onOutboxError = null;
   onOutboxSent = null;
   /** Non-null when the initial load failed (server unreachable). */
@@ -453,8 +805,8 @@ var SyncEngine = class {
     this.onSyncStateChange = opts.onSyncStateChange ?? null;
     this.onCacheChange = opts.onCacheChange ?? null;
     this.pollIntervalMs = Math.max(1e3, opts.pollInterval);
-    this.outbox = normalizeOutbox(opts.initialOutbox ?? []);
-    this.onOutboxChange = opts.onOutboxChange ?? null;
+    this.outbox = new OutboxQueue(opts.initialOutbox ?? []);
+    this.outbox.onChange((ops) => opts.onOutboxChange?.(ops));
     this.onOutboxError = opts.onOutboxError ?? null;
     this.onOutboxSent = opts.onOutboxSent ?? null;
     if (opts.initialCache) this.hydrateCache(opts.initialCache);
@@ -469,14 +821,14 @@ var SyncEngine = class {
    */
   materializeOutbox() {
     for (const task of this.tasks.values()) delete task.queued;
-    for (const op of this.outbox) {
+    for (const op of this.outbox.content) {
       if (op.kind === "create") this.tasks.set(pendingTaskId(op), pendingTaskFromOp(op));
     }
-    for (const op of this.outbox) {
+    for (const op of this.outbox.content) {
       if (op.kind !== "delete" || !op.taskId) continue;
       this.tasks.delete(op.taskId);
     }
-    for (const op of this.outbox) {
+    for (const op of this.outbox.content) {
       if (op.kind !== "update" || !op.taskId) continue;
       const target = this.tasks.get(op.taskId);
       if (!target) continue;
@@ -820,8 +1172,7 @@ var SyncEngine = class {
       this.notifyListeners();
       return created;
     } catch (e) {
-      const msg = errorMessage(e);
-      if (!isRetryableError(e, msg)) throw e;
+      if (classifyError(e) !== "retry") throw e;
       return this.queueCreate(payload, key);
     }
   }
@@ -831,13 +1182,11 @@ var SyncEngine = class {
   }
   /**
    * Take an op out of the queue, and its placeholder row when it was a
-   * creation. By identity, not by position: the user can remove an item while
-   * a replay is running, and a `shift()` would then drop the *next* item
-   * instead of the one that was sent.
+   * creation. The queue removes it by identity, so an item the user drops
+   * while a replay is running cannot take its neighbour's place.
    */
   removeOutboxItem(op) {
-    const i = this.outbox.indexOf(op);
-    if (i >= 0) this.outbox.splice(i, 1);
+    this.outbox.remove(op);
     if (op.kind === "create") this.tasks.delete(pendingTaskId(op));
   }
   /**
@@ -850,74 +1199,37 @@ var SyncEngine = class {
    */
   dropOutboxItem(pendingId) {
     if (!this.cancelQueuedCreate(pendingId)) return;
-    this.onOutboxChange?.([...this.outbox]);
     this.notifyListeners();
   }
   /**
    * Take a queued creation out of the queue with the ops waiting behind it
-   * (edits made to that task while offline). The placeholder row goes too.
-   * Returns false when the id names no queued creation.
+   * (edits made to that task while offline) and its placeholder row. Returns
+   * false when the id names no queued creation.
    */
   cancelQueuedCreate(pendingId) {
-    const i = this.outbox.findIndex(
-      (op) => op.kind === "create" && pendingTaskId(op) === pendingId
-    );
-    if (i < 0) return false;
-    const doomed = /* @__PURE__ */ new Set([pendingId]);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const op of this.outbox) {
-        if (op.kind !== "create" || !op.payload.parent_id) continue;
-        if (!doomed.has(op.payload.parent_id)) continue;
-        const childId = pendingTaskId(op);
-        if (!doomed.has(childId)) {
-          doomed.add(childId);
-          grew = true;
-        }
-      }
-    }
-    for (let j = this.outbox.length - 1; j >= 0; j--) {
-      const op = this.outbox[j];
-      const dead = op.kind === "create" ? doomed.has(pendingTaskId(op)) : op.taskId !== void 0 && doomed.has(op.taskId);
-      if (dead) this.outbox.splice(j, 1);
-    }
+    const doomed = this.outbox.cancelCreate(pendingId);
+    if (!doomed) return false;
     for (const id of doomed) this.tasks.delete(id);
     return true;
   }
-  /**
-   * Remove the queued updates of a task (its deletion makes them moot).
-   * Returns true when something was removed.
-   */
-  dropQueuedUpdates(taskId) {
-    let dropped = false;
-    for (let i = this.outbox.length - 1; i >= 0; i--) {
-      const op = this.outbox[i];
-      if (op.kind === "update" && op.taskId === taskId) {
-        this.outbox.splice(i, 1);
-        dropped = true;
-      }
-    }
-    return dropped;
-  }
   /** Keep a failed creation in the outbox and show a placeholder right away. */
   queueCreate(payload, key) {
-    const op = { id: key, kind: "create", payload, createdAt: Date.now() };
-    this.outbox.push(op);
+    const op = this.outbox.enqueueCreate(payload, key);
     const pending = pendingTaskFromOp(op);
     this.tasks.set(pending.id, pending);
-    this.onOutboxChange?.([...this.outbox]);
     this.notifyListeners();
     return pending;
   }
   /**
    * Replay the queue in order now that the server answers again: a task
    * created offline is created first, then the ops queued for it run against
-   * the id the POST returned. Stops at the first network error or 5xx
-   * (transient: the queue is kept for the next poll) and at a 401/403 (the
-   * credentials are in cause, not the op); any other 4xx is a permanent
-   * refusal of that op - a 404 means the task is gone on the server (deleted
-   * elsewhere) - so the op is dropped and reported, and the queue goes on.
+   * the id the POST returned. Stops at the first transient failure (see
+   * classifyError: offline, 5xx, 429, 408 - the queue is kept for the next
+   * poll) and at a 401/403 (the credentials are in cause, not the op); any
+   * other refusal is permanent for that op - a 404 means the task is gone on
+   * the server (deleted elsewhere) - so the op is dropped and reported, and
+   * the queue goes on. The queue tells its listener at every removal; what is
+   * left is replayed on the local tasks here.
    */
   async flushOutbox() {
     if (this.outbox.length === 0) return;
@@ -926,25 +1238,24 @@ var SyncEngine = class {
       let sent = 0;
       let dropped = false;
       while (this.outbox.length > 0) {
-        const op = this.outbox[0];
+        const op = this.outbox.peek();
+        if (!op) break;
         try {
           await this.replayOp(op);
           sent++;
         } catch (e) {
-          const msg = errorMessage(e);
-          if (isOfflineFailure(msg) || isTransientServerError(e)) break;
-          if (e instanceof ApiError && (e.status === 401 || e.status === 403)) break;
+          const kind = classifyError(e);
+          if (kind === "retry" || kind === "credentials") break;
           this.removeOutboxItem(op);
           dropped = true;
           if (op.kind !== "create" && op.taskId && !isPendingTaskId(op.taskId)) {
             await this.refreshTaskFromServer(op.taskId);
           }
-          this.onOutboxError?.(op, msg, this.opTitle(op));
+          this.onOutboxError?.(op, errorMessage(e), this.opTitle(op));
         }
       }
       if (sent === 0 && !dropped) return;
       this.materializeOutbox();
-      this.onOutboxChange?.([...this.outbox]);
       this.notifyCacheChange();
       this.notifyListeners();
       if (sent > 0) this.onOutboxSent?.(sent);
@@ -970,7 +1281,7 @@ var SyncEngine = class {
       const fresh = normalizeTask(await this.api.getTask(taskId));
       this.tasks.set(fresh.id, fresh);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) {
+      if (classifyError(e) === "gone") {
         this.tasks.delete(taskId);
         return;
       }
@@ -987,7 +1298,7 @@ var SyncEngine = class {
       const pendingId = pendingTaskId(op);
       this.removeOutboxItem(op);
       this.tasks.delete(pendingId);
-      this.resolveTempId(pendingId, created.id);
+      this.outbox.resolveTempId(pendingId, created.id);
       this.tasks.set(created.id, created);
       return;
     }
@@ -1004,18 +1315,6 @@ var SyncEngine = class {
     await this.api.deleteTask(target);
     this.removeOutboxItem(op);
     this.tasks.delete(target);
-  }
-  /**
-   * A queued creation got its server id: point the ops queued behind it (and
-   * the subtasks waiting for it as their parent) at that id.
-   */
-  resolveTempId(pendingId, serverId) {
-    for (const op of this.outbox) {
-      if (op.taskId === pendingId) op.taskId = serverId;
-      if (op.kind === "create" && op.payload.parent_id === pendingId) {
-        op.payload = { ...op.payload, parent_id: serverId };
-      }
-    }
   }
   /** Task title shown in the notices about a queued op. */
   opTitle(op) {
@@ -1102,9 +1401,7 @@ var SyncEngine = class {
    */
   async patchOrQueue(id, patch) {
     if (isPendingTaskId(id)) return this.queueUpdate(id, patch);
-    if (this.outbox.some((op) => op.kind === "update" && op.taskId === id)) {
-      return this.queueUpdate(id, patch);
-    }
+    if (this.outbox.hasUpdate(id)) return this.queueUpdate(id, patch);
     try {
       const updated = normalizeTask(await this.api.updateTask(id, patch));
       this.tasks.set(updated.id, updated);
@@ -1112,45 +1409,22 @@ var SyncEngine = class {
       this.notifyListeners();
       return "sent";
     } catch (e) {
-      const msg = errorMessage(e);
-      if (!isRetryableError(e, msg)) throw e;
+      if (classifyError(e) !== "retry") throw e;
       return this.queueUpdate(id, patch);
     }
   }
-  /**
-   * Keep a change in the outbox and apply it locally. The fields are folded
-   * into the pending patch of the same task when it already has one: a PATCH
-   * sets the fields it names, so the last value wins without sending twice.
-   */
+  /** Keep a change in the outbox (folded into the pending patch) and apply it locally. */
   queueUpdate(taskId, patch) {
-    const pending = this.outbox.find((op) => op.kind === "update" && op.taskId === taskId);
-    if (pending) {
-      patchEntity(pending.payload, patch);
-    } else {
-      this.outbox.push({
-        id: crypto.randomUUID(),
-        kind: "update",
-        payload: patch,
-        taskId,
-        createdAt: Date.now()
-      });
-    }
+    this.outbox.enqueueUpdate(taskId, patch);
     const task = this.tasks.get(taskId);
     if (task) {
       patchEntity(task, patch);
       task.queued = true;
     }
-    this.onOutboxChange?.([...this.outbox]);
     this.notifyCacheChange();
     this.notifyListeners();
     return "queued";
   }
-  /**
-   * DELETE a task, or queue the deletion when the server cannot be reached.
-   * A task created offline and never sent has nothing to delete on the
-   * server: its queued creation, and the edits waiting behind it, are simply
-   * dropped (the row is gone either way).
-   */
   /**
    * Drop a queued creation that never left the device: deleting it *is* the
    * deletion, there is nothing on the server yet. Its queued edits go too.
@@ -1158,10 +1432,14 @@ var SyncEngine = class {
   cancelPendingCreate(id) {
     if (!this.cancelQueuedCreate(id)) {
       this.tasks.delete(id);
-      return;
     }
-    this.onOutboxChange?.([...this.outbox]);
   }
+  /**
+   * DELETE a task, or queue the deletion when the server cannot be reached.
+   * A task created offline and never sent has nothing to delete on the
+   * server: its queued creation, and the edits waiting behind it, are simply
+   * dropped (the row is gone either way).
+   */
   async pushDeleteTask(id) {
     if (isPendingTaskId(id)) {
       this.cancelPendingCreate(id);
@@ -1186,31 +1464,23 @@ var SyncEngine = class {
     try {
       await this.api.deleteTask(id);
       this.tasks.delete(id);
-      if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
+      this.outbox.dropUpdates(id);
       return "sent";
     } catch (e) {
-      const msg = errorMessage(e);
-      if (e instanceof ApiError && e.status === 404) {
+      const kind = classifyError(e);
+      if (kind === "gone") {
         this.tasks.delete(id);
-        if (this.dropQueuedUpdates(id)) this.onOutboxChange?.([...this.outbox]);
+        this.outbox.dropUpdates(id);
         return "sent";
       }
-      if (!isRetryableError(e, msg)) throw e;
+      if (kind !== "retry") throw e;
       return this.queueDelete(id);
     }
   }
   /** Keep a deletion in the outbox; the row disappears right away. */
   queueDelete(taskId) {
-    this.dropQueuedUpdates(taskId);
-    this.outbox.push({
-      id: crypto.randomUUID(),
-      kind: "delete",
-      payload: {},
-      taskId,
-      createdAt: Date.now()
-    });
+    this.outbox.enqueueDelete(taskId);
     this.tasks.delete(taskId);
-    this.onOutboxChange?.([...this.outbox]);
     this.notifyCacheChange();
     this.notifyListeners();
     return "queued";
@@ -7103,11 +7373,13 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
   state = { ...DEFAULT_STATE, outbox: [] };
   api;
   sync;
+  persistence;
   started = false;
   renderers = /* @__PURE__ */ new Set();
   /** The settings tab, to refresh the queue row while it is on screen. */
   settingsTab = null;
   async onload() {
+    this.persistence = this.createPersistence();
     await this.loadSettings();
     setLocale();
     this.api = new OpenTodoAPI(this.settings.serverUrl, this.resolveToken());
@@ -7209,7 +7481,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
   onunload() {
     this.sync.stop();
     this.started = false;
-    void this.saveState();
+    void this.persistence.saveState();
     void this.saveSettings();
   }
   async startSync() {
@@ -7285,7 +7557,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
       onOutboxChange: (items) => {
         if (!this.api.configured) return;
         this.state.outbox = items;
-        this.saveStateDebounced();
+        this.persistence.scheduleState();
         if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
       onOutboxError: (op, msg, title) => {
@@ -7299,18 +7571,54 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
         this.state.syncCursor = state.cursor;
         this.state.syncGeneration = state.generation;
         this.state.deviceId = engine.persistentDeviceId;
-        this.saveStateDebounced();
+        this.persistence.scheduleState();
       },
       onCacheChange: () => {
         if (!this.api.configured) return;
-        if (!this.cacheSaveTimer) this.cacheSaveTimer = window.setTimeout(() => {
-          this.cacheSaveTimer = null;
-          this.state.cache = mergeCacheSnapshot(this.state.cache, engine.snapshot(), engine.loaded);
-          this.saveStateDebounced();
-        }, 2e3);
+        this.persistence.scheduleCacheSnapshot();
       }
     });
     return engine;
+  }
+  /**
+   * The two files (data.json and state.json), handed to PluginPersistence with
+   * the current settings, state and cache snapshot.
+   */
+  createPersistence() {
+    return new PluginPersistence(
+      {
+        // state.json lives next to data.json, in the plugin's own folder:
+        // Obsidian's saveData()/loadData() only ever handle data.json.
+        statePath: () => {
+          const dir = this.manifest.dir;
+          return dir ? (0, import_obsidian14.normalizePath)(`${dir}/state.json`) : null;
+        },
+        writeData: (payload) => this.saveData(payload),
+        readText: async (path) => {
+          const adapter = this.app.vault.adapter;
+          return await adapter.exists(path) ? adapter.read(path) : null;
+        },
+        writeText: (path, text) => this.app.vault.adapter.write(path, text),
+        rename: (from, to) => this.app.vault.adapter.rename(from, to)
+      },
+      {
+        settings: () => this.settings,
+        state: () => this.state,
+        snapshot: () => this.cacheSnapshot()
+      }
+    );
+  }
+  /**
+   * Snapshot of the synced data to fold into the cache, or null when the
+   * credentials are cleared: nothing must be written back to an account we
+   * just left. Only called while a cache snapshot is pending, i.e. after the
+   * engine was created.
+   */
+  cacheSnapshot() {
+    if (!this.api?.configured) return null;
+    const sync = this.sync;
+    if (!sync) return null;
+    return { cache: sync.snapshot(), authoritative: sync.loaded };
   }
   /**
    * Blocks rendered before an engine was rebuilt are still subscribed to the
@@ -7333,14 +7641,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
     this.sync.stop();
     this.started = false;
     this.api.updateCredentials("", "");
-    if (this.cacheSaveTimer) {
-      window.clearTimeout(this.cacheSaveTimer);
-      this.cacheSaveTimer = null;
-    }
-    if (this.stateSaveTimer) {
-      window.clearTimeout(this.stateSaveTimer);
-      this.stateSaveTimer = null;
-    }
+    this.persistence.cancelPending();
     this.settings.serverUrl = "";
     this.settings.apiToken = "";
     this.settings.connectedUser = null;
@@ -7348,7 +7649,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
     this.state = { ...DEFAULT_STATE, outbox: [] };
     this.sync = this.createSyncEngine();
     this.rebindRenderers();
-    await this.saveState();
+    await this.persistence.saveState();
     await this.saveSettings();
   }
   /**
@@ -7393,121 +7694,26 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
     }
     const { settings, state, needsStateWrite } = splitPluginData(
       saved,
-      await this.loadStateFile()
+      await this.persistence.readState()
     );
     this.settings = settings;
     this.state = state;
     if (needsStateWrite) {
-      await this.saveState();
+      await this.persistence.saveState();
     } else {
-      this.lastStateJson = JSON.stringify(this.state);
+      this.persistence.markStateRead(this.state);
     }
   }
   /**
-   * Debounced save for text inputs: onChange fires on every keystroke, and
-   * writing data.json to disk per character is wasteful. Coalesces bursts
-   * of edits into a single write. The timer is flushed by saveSettings()
-   * (used by all non-debounced paths: connect, disconnect...).
+   * Debounced data.json write, for the settings tab controls: their onChange
+   * fires on every keystroke (see PluginPersistence.scheduleSettings).
    */
-  settingsSaveTimer = null;
-  /** Debounced cache-snapshot timer (see createSyncEngine's onCacheChange). */
-  cacheSaveTimer = null;
-  /** Debounced state.json write (cursor, outbox, cache snapshot). */
-  stateSaveTimer = null;
   saveSettingsDebounced() {
-    if (this.settingsSaveTimer) window.clearTimeout(this.settingsSaveTimer);
-    this.settingsSaveTimer = window.setTimeout(() => {
-      this.settingsSaveTimer = null;
-      void this.saveSettings();
-    }, 400);
+    this.persistence.scheduleSettings();
   }
-  saveStateDebounced() {
-    if (this.stateSaveTimer) window.clearTimeout(this.stateSaveTimer);
-    this.stateSaveTimer = window.setTimeout(() => {
-      this.stateSaveTimer = null;
-      void this.saveState();
-    }, 400);
-  }
-  /**
-   * Last content written to data.json / state.json. A write with the same
-   * content is skipped: every write inside `.obsidian/` makes Obsidian fire a
-   * vault "raw" event, which Obsidian Sync turns into a sync request
-   * (Vault.reconcileInternalFile -> trigger("raw") -> sync onRaw).
-   *
-   * `lastStateJson` non-null also means "state.json holds the state" (it is
-   * set once the file was read at startup, or written since): data.json stops
-   * carrying a copy then, see dataJsonPayload. One flag for both facts, so the
-   * two cannot disagree - a second boolean was left false when state.json
-   * existed already, and data.json swallowed the whole cache again on the
-   * first setting changed.
-   */
-  lastDataJson = null;
-  lastStateJson = null;
-  /** data.json: the settings only. */
-  async saveSettings() {
-    if (this.settingsSaveTimer) {
-      window.clearTimeout(this.settingsSaveTimer);
-      this.settingsSaveTimer = null;
-    }
-    const payload = dataJsonPayload(this.settings, this.state, this.lastStateJson !== null);
-    const json = JSON.stringify(payload);
-    if (json === this.lastDataJson) return;
-    try {
-      await this.saveData(payload);
-      this.lastDataJson = json;
-    } catch (e) {
-      console.error("OpenTodo Shortcodes: could not write data.json", e);
-    }
-  }
-  /** state.json: sync cursor, disk cache and offline outbox. */
-  async saveState() {
-    if (this.stateSaveTimer) {
-      window.clearTimeout(this.stateSaveTimer);
-      this.stateSaveTimer = null;
-    }
-    if (this.cacheSaveTimer) {
-      window.clearTimeout(this.cacheSaveTimer);
-      this.cacheSaveTimer = null;
-      const snap = this.sync?.snapshot?.();
-      if (snap && this.api.configured) {
-        this.state.cache = mergeCacheSnapshot(this.state.cache, snap, this.sync?.loaded === true);
-      }
-    }
-    const path = this.statePath();
-    if (!path) return;
-    const json = JSON.stringify(this.state);
-    if (json === this.lastStateJson) return;
-    try {
-      await this.app.vault.adapter.write(path, json);
-      this.lastStateJson = json;
-    } catch (e) {
-      console.error("OpenTodo Shortcodes: could not write state.json", e);
-    }
-  }
-  /**
-   * state.json lives next to data.json, in the plugin's own folder: Obsidian's
-   * saveData()/loadData() only ever handle data.json.
-   */
-  statePath() {
-    const dir = this.manifest.dir;
-    return dir ? (0, import_obsidian14.normalizePath)(`${dir}/state.json`) : null;
-  }
-  async loadStateFile() {
-    const path = this.statePath();
-    if (!path) return null;
-    const adapter = this.app.vault.adapter;
-    try {
-      if (!await adapter.exists(path)) return null;
-      return JSON.parse(await adapter.read(path));
-    } catch (e) {
-      console.error("OpenTodo Shortcodes: could not read state.json", e);
-      try {
-        await adapter.rename(path, path.replace(/\.json$/, ".corrupt.json"));
-      } catch (renameError) {
-        console.error("OpenTodo Shortcodes: could not set state.json aside", renameError);
-      }
-      return null;
-    }
+  /** data.json: the settings only (plus the state while state.json is missing). */
+  saveSettings() {
+    return this.persistence.saveSettings();
   }
 };
 var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
