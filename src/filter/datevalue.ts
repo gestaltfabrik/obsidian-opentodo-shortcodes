@@ -80,6 +80,70 @@ function resolvePeriod(prefix: PeriodPrefix, unit: PeriodUnit): ResolvedDate {
   return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
 }
 
+/**
+ * Date range a stored time sector covers: "2026-W44" (ISO week), "2026-11"
+ * (month) or "2026-Q4" (quarter), or null when the string names none.
+ */
+export function resolveSector(period: string): ResolvedDate | null {
+  const upper = period.trim().toUpperCase();
+  let m = upper.match(/^(\d{4})-W(\d{2})$/);
+  if (m) return resolveWeek(Number(m[1]), Number(m[2]));
+  m = upper.match(/^(\d{4})-(\d{2})$/);
+  if (m) return resolveMonth(Number(m[1]), Number(m[2]));
+  m = upper.match(/^(\d{4})-Q([1-4])$/);
+  if (m) {
+    const year = Number(m[1]);
+    const quarter = Number(m[2]);
+    const start = new Date(year, (quarter - 1) * 3, 1);
+    const end = new Date(year, (quarter - 1) * 3 + 3, 0);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
+  return null;
+}
+
+/** The kind of period a stored sector names, or null. */
+function sectorUnit(period: string): PeriodUnit | null {
+  const upper = period.trim().toUpperCase();
+  if (/^\d{4}-W\d{2}$/.test(upper)) return "week";
+  if (/^\d{4}-\d{2}$/.test(upper)) return "month";
+  if (/^\d{4}-Q[1-4]$/.test(upper)) return "quarter";
+  return null;
+}
+
+/**
+ * The stored form the sectors use for a relative period: this/next week is
+ * its ISO week ("2026-W44"), a month "2026-11", a quarter "2026-Q4". The
+ * app resolves those on each device from today's date, so `sector: this week`
+ * follows the weeks without editing the filter.
+ */
+export function sectorPeriodFor(prefix: PeriodPrefix, unit: PeriodUnit): string | null {
+  const range = resolvePeriod(prefix, unit);
+  if (range.type !== "range") return null;
+  const start = new Date(`${range.start}T00:00:00`);
+  if (unit === "week") {
+    const info = isoWeekInfo(start);
+    return `${info.year}-W${String(info.week).padStart(2, "0")}`;
+  }
+  if (unit === "month") {
+    return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
+  }
+  return `${start.getFullYear()}-Q${Math.floor(start.getMonth() / 3) + 1}`;
+}
+
+/**
+ * True when the sector's period ended before today's period of the same kind
+ * (the "carried over" tasks of the app): last week's tasks on this week.
+ */
+export function sectorIsCarried(period: string): boolean {
+  const range = resolveSector(period);
+  if (!range || range.type !== "range") return false;
+  const unit = sectorUnit(period);
+  if (!unit) return false;
+  const current = resolvePeriod("this", unit);
+  if (current.type !== "range") return false;
+  return range.end < current.start;
+}
+
 /** An explicit month YYYY-MM, or null when the month does not exist. */
 function resolveMonth(year: number, month: number): ResolvedDate | null {
   if (month < 1 || month > 12) return null;

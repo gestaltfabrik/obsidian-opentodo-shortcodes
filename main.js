@@ -68,6 +68,12 @@ function blankLabel(id) {
 function blankSection(id) {
   return { id, name: "", project_id: "", deleted_at: null };
 }
+function blankField(id) {
+  return { id, name: "", type: "", deleted_at: null };
+}
+function blankTimeEntry(id) {
+  return { id, started_at: 0, ended_at: null, deleted_at: null };
+}
 function patchEntity(target, patch) {
   for (const key of Object.keys(patch)) {
     const value = patch[key];
@@ -86,6 +92,12 @@ function normalizeLabel(raw) {
 }
 function normalizeSection(raw) {
   return patchEntity(blankSection(raw.id), raw);
+}
+function normalizeField(raw) {
+  return patchEntity(blankField(raw.id), raw);
+}
+function normalizeTimeEntry(raw) {
+  return patchEntity(blankTimeEntry(raw.id), raw);
 }
 
 // src/outbox.ts
@@ -717,6 +729,25 @@ var OpenTodoAPI = class {
     const resp = await this.request("/api/v1/sections");
     return resp.sections;
   }
+  /** GET /api/v1/fields - the custom field definitions of the account. */
+  async getFields() {
+    const resp = await this.request("/api/v1/fields");
+    return resp.fields ?? [];
+  }
+  /**
+   * GET /api/v1/time-entries - the tracked time the account can read, newest
+   * first, page by page (`nextCursor`). The entries come in the REST shape
+   * (camelCase, `minutes` computed by the server); the engine keeps the two
+   * dates it needs.
+   */
+  async getTimeEntries(params) {
+    const parts = [];
+    if (params?.cursor) parts.push(`cursor=${encodeURIComponent(params.cursor)}`);
+    if (params?.limit) parts.push(`limit=${params.limit}`);
+    const qs = parts.length ? "?" + parts.join("&") : "";
+    const resp = await this.request(`/api/v1/time-entries${qs}`);
+    return { entries: resp.entries ?? [], nextCursor: resp.nextCursor };
+  }
   /**
    * `idempotencyKey` is sent as Idempotency-Key: the server derives the new
    * task id from it, so retrying the same creation (offline outbox replay,
@@ -785,6 +816,10 @@ var SyncEngine = class {
   projects = /* @__PURE__ */ new Map();
   labels = /* @__PURE__ */ new Map();
   sections = /* @__PURE__ */ new Map();
+  fields = /* @__PURE__ */ new Map();
+  timeEntries = /* @__PURE__ */ new Map();
+  /** The account's workspaces, replaced by every exchange (see noteWorkspaces). */
+  workspaces = [];
   /** The signed-in account, read from /api/v1/me (see noteMe). */
   myUserId = null;
   /**
@@ -882,6 +917,8 @@ var SyncEngine = class {
     fill(this.projects, (cache.projects ?? []).map(normalizeProject));
     fill(this.labels, (cache.labels ?? []).map(normalizeLabel));
     fill(this.sections, (cache.sections ?? []).map(normalizeSection));
+    fill(this.fields, (cache.fields ?? []).map(normalizeField));
+    fill(this.timeEntries, (cache.timeEntries ?? []).map(normalizeTimeEntry));
   }
   /** Build a snapshot of the current maps for persistence. */
   snapshot() {
@@ -897,7 +934,9 @@ var SyncEngine = class {
       }),
       projects: [...this.projects.values()],
       labels: [...this.labels.values()],
-      sections: [...this.sections.values()]
+      sections: [...this.sections.values()],
+      fields: [...this.fields.values()],
+      timeEntries: [...this.timeEntries.values()]
     };
   }
   notifyCacheChange() {
@@ -949,11 +988,15 @@ var SyncEngine = class {
   }
   async initialLoad() {
     const mePromise = Promise.resolve().then(() => this.api.me()).catch(() => null);
-    const [tasks, projects, labels, sections, me] = await Promise.all([
+    const fieldsPromise = Promise.resolve().then(() => this.api.getFields()).catch(() => null);
+    const entriesPromise = this.fetchTimeEntries().catch(() => null);
+    const [tasks, projects, labels, sections, fields, entries, me] = await Promise.all([
       this.api.getTasks(),
       this.api.getProjects(),
       this.api.getLabels(),
       this.api.getSections(),
+      fieldsPromise,
+      entriesPromise,
       mePromise
     ]);
     this.noteMe(me);
@@ -965,6 +1008,14 @@ var SyncEngine = class {
     for (const l of labels) this.labels.set(l.id, normalizeLabel(l));
     this.sections.clear();
     for (const s of sections) this.sections.set(s.id, normalizeSection(s));
+    if (fields) {
+      this.fields.clear();
+      for (const f of fields) this.fields.set(f.id, normalizeField(f));
+    }
+    if (entries) {
+      this.timeEntries.clear();
+      for (const e of entries) this.timeEntries.set(e.id, e);
+    }
     this.materializeOutbox();
     this.notifyCacheChange();
     try {
@@ -1001,6 +1052,12 @@ var SyncEngine = class {
   get persistentDeviceId() {
     return this.deviceId;
   }
+  /** The tracked time of a task the server purged: it goes with the task. */
+  dropTimeEntries(taskId) {
+    for (const [id, entry] of [...this.timeEntries]) {
+      if (entry.task_id === taskId) this.timeEntries.delete(id);
+    }
+  }
   /** Apply a batch of ops; returns how many were applied. */
   applyOps(ops) {
     for (const op of ops) {
@@ -1025,6 +1082,7 @@ var SyncEngine = class {
         case "task":
           if (this.tasks.delete(entityId)) removed++;
           this.outbox.dropTask(entityId);
+          this.dropTimeEntries(entityId);
           break;
         case "project":
           if (this.projects.delete(entityId)) removed++;
@@ -1032,10 +1090,14 @@ var SyncEngine = class {
             if (task.project_id !== entityId) continue;
             this.tasks.delete(task.id);
             this.outbox.dropTask(task.id);
+            this.dropTimeEntries(task.id);
             removed++;
           }
           for (const section of [...this.sections.values()]) {
             if (section.project_id === entityId) this.sections.delete(section.id);
+          }
+          for (const field of [...this.fields.values()]) {
+            if (field.project_id === entityId) this.fields.delete(field.id);
           }
           break;
         case "label":
@@ -1043,6 +1105,9 @@ var SyncEngine = class {
           break;
         case "section":
           if (this.sections.delete(entityId)) removed++;
+          break;
+        case "time_entry":
+          if (this.timeEntries.delete(entityId)) removed++;
           break;
         default:
           break;
@@ -1097,6 +1162,49 @@ var SyncEngine = class {
       }
     }
   }
+  /**
+   * The account's workspaces: sent with every exchange and replaced each time
+   * (a directory, not a sync scope). What `workspace: <name>` resolves
+   * against, and which one is the default for a task without one.
+   */
+  noteWorkspaces(resp) {
+    if (!resp.workspaces) return;
+    this.workspaces = resp.workspaces.filter((w) => typeof w?.id === "string" && w.id.length > 0);
+  }
+  workspaceIdsByName(name) {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return [];
+    return this.workspaces.filter((w) => (w.name ?? "").toLowerCase() === wanted).map((w) => w.id);
+  }
+  get defaultWorkspaceId() {
+    return this.workspaces.find((w) => w.default === true)?.id ?? null;
+  }
+  /**
+   * The account's tracked time, page by page (`nextCursor`). Only the two
+   * dates matter here: `tracked` sums (ended_at - started_at) per task, and
+   * a running entry (ended_at null) counts up to now.
+   */
+  async fetchTimeEntries() {
+    const entries = [];
+    let cursor;
+    for (let page = 0; page < 20; page++) {
+      const resp = await this.api.getTimeEntries({ cursor, limit: 500 });
+      for (const raw of resp.entries ?? []) {
+        if (!raw?.id) continue;
+        entries.push(
+          normalizeTimeEntry({
+            id: raw.id,
+            task_id: raw.taskId,
+            started_at: raw.startedAt,
+            ended_at: raw.endedAt ?? null
+          })
+        );
+      }
+      if (!resp.nextCursor) break;
+      cursor = resp.nextCursor;
+    }
+    return entries;
+  }
   memberIdsByName(name) {
     const wanted = name.trim().toLowerCase();
     if (!wanted) return [];
@@ -1150,6 +1258,7 @@ var SyncEngine = class {
     if (resp.generation) this.generation = resp.generation;
     this.noteRejected(resp);
     this.noteMemberships(resp);
+    this.noteWorkspaces(resp);
     let applied = this.applyOps(resp.ops) + this.applyPurged(resp);
     this.cursor = resp.cursor;
     while (resp.hasMore) {
@@ -1157,6 +1266,7 @@ var SyncEngine = class {
       resp = await this.requestOps();
       this.noteRejected(resp);
       this.noteMemberships(resp);
+      this.noteWorkspaces(resp);
       applied += this.applyOps(resp.ops) + this.applyPurged(resp);
       this.cursor = resp.cursor;
       if (this.cursor === cursorBefore) {
@@ -1182,6 +1292,12 @@ var SyncEngine = class {
         break;
       case "section":
         this.applyEntityOp(this.sections, op, blankSection);
+        break;
+      case "field":
+        this.applyEntityOp(this.fields, op, blankField);
+        break;
+      case "time_entry":
+        this.applyEntityOp(this.timeEntries, op, blankTimeEntry);
         break;
     }
   }
@@ -2033,6 +2149,8 @@ var templates = {
     "unexpected-text": (pos) => `Texte inattendu \xE0 la position ${pos}`,
     "expected-closing-paren": "Parenth\xE8se fermante attendue",
     "invalid-energy": (val) => `Niveau d'\xE9nergie invalide : ${val} (deep, medium ou low)`,
+    "invalid-request-status": (val) => `Statut de demande invalide : ${val} (new, open, waiting, resolved ou closed)`,
+    "invalid-sector": (val) => `Secteur invalide : ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `Terme inconnu \xE0 la position ${pos}`,
     "expected-date": (pos) => `Valeur de date attendue \xE0 la position ${pos}`,
     "invalid-comparison": (field) => `Comparaison invalide sur ${field} : seul = est accept\xE9`
@@ -2212,6 +2330,8 @@ var templates2 = {
     "unexpected-text": (pos) => `Unexpected text at position ${pos}`,
     "expected-closing-paren": "Expected closing parenthesis",
     "invalid-energy": (val) => `Invalid energy value: ${val} (deep, medium or low)`,
+    "invalid-request-status": (val) => `Invalid request status: ${val} (new, open, waiting, resolved or closed)`,
+    "invalid-sector": (val) => `Invalid sector: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `Unknown term at position ${pos}`,
     "expected-date": (pos) => `Expected a date value at position ${pos}`,
     "invalid-comparison": (field) => `Invalid comparison on ${field}: only = is accepted`
@@ -2390,6 +2510,8 @@ var templates3 = {
     "unexpected-text": (pos) => `Unerwarteter Text an Position ${pos}`,
     "expected-closing-paren": "Schlie\xDFende Klammer erwartet",
     "invalid-energy": (val) => `Ung\xFCltiger Energielevel: ${val} (deep, medium oder low)`,
+    "invalid-request-status": (val) => `Ung\xFCltiger Anfragestatus: ${val} (new, open, waiting, resolved oder closed)`,
+    "invalid-sector": (val) => `Ung\xFCltiger Zeitraum: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `Unbekannter Begriff an Position ${pos}`,
     "expected-date": (pos) => `Datumswert an Position ${pos} erwartet`,
     "invalid-comparison": (field) => `Ung\xFCltiger Vergleich f\xFCr ${field}: nur = ist erlaubt`
@@ -2568,6 +2690,8 @@ var templates4 = {
     "unexpected-text": (pos) => `Texto inesperado en la posici\xF3n ${pos}`,
     "expected-closing-paren": "Se esperaba un par\xE9ntesis de cierre",
     "invalid-energy": (val) => `Nivel de energ\xEDa inv\xE1lido: ${val} (deep, medium o low)`,
+    "invalid-request-status": (val) => `Estado de solicitud inv\xE1lido: ${val} (new, open, waiting, resolved o closed)`,
+    "invalid-sector": (val) => `Sector inv\xE1lido: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `T\xE9rmino desconocido en la posici\xF3n ${pos}`,
     "expected-date": (pos) => `Se esperaba una fecha en la posici\xF3n ${pos}`,
     "invalid-comparison": (field) => `Comparaci\xF3n no v\xE1lida en ${field}: solo se acepta =`
@@ -2746,6 +2870,8 @@ var templates5 = {
     "unexpected-text": (pos) => `Testo imprevisto alla posizione ${pos}`,
     "expected-closing-paren": "Parentesi di chiusura prevista",
     "invalid-energy": (val) => `Livello di energia non valido: ${val} (deep, medium o low)`,
+    "invalid-request-status": (val) => `Stato della richiesta non valido: ${val} (new, open, waiting, resolved o closed)`,
+    "invalid-sector": (val) => `Settore non valido: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `Termine sconosciuto alla posizione ${pos}`,
     "expected-date": (pos) => `Valore di data previsto alla posizione ${pos}`,
     "invalid-comparison": (field) => `Confronto non valido su ${field}: \xE8 accettato solo =`
@@ -2924,6 +3050,8 @@ var templates6 = {
     "unexpected-text": (pos) => `Onverwachte tekst op positie ${pos}`,
     "expected-closing-paren": "Sluitend haakje verwacht",
     "invalid-energy": (val) => `Ongeldig energieniveau: ${val} (deep, medium of low)`,
+    "invalid-request-status": (val) => `Ongeldige aanvraagstatus: ${val} (new, open, waiting, resolved of closed)`,
+    "invalid-sector": (val) => `Ongeldige sector: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `Onbekende term op positie ${pos}`,
     "expected-date": (pos) => `Datumwaarde verwacht op positie ${pos}`,
     "invalid-comparison": (field) => `Ongeldige vergelijking op ${field}: alleen = is toegestaan`
@@ -3102,6 +3230,8 @@ var templates7 = {
     "unexpected-text": (pos) => `Nieoczekiwany tekst na pozycji ${pos}`,
     "expected-closing-paren": "Oczekiwano zamykaj\u0105cego nawiasu",
     "invalid-energy": (val) => `Nieprawid\u0142owy poziom energii: ${val} (deep, medium lub low)`,
+    "invalid-request-status": (val) => `Nieprawid\u0142owy status zg\u0142oszenia: ${val} (new, open, waiting, resolved lub closed)`,
+    "invalid-sector": (val) => `Nieprawid\u0142owy sektor: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `Nieznany termin na pozycji ${pos}`,
     "expected-date": (pos) => `Oczekiwano warto\u015Bci daty na pozycji ${pos}`,
     "invalid-comparison": (field) => `Nieprawid\u0142owe por\xF3wnanie pola ${field}: dozwolone jest tylko =`
@@ -3280,6 +3410,8 @@ var templates8 = {
     "unexpected-text": (pos) => `Texto inesperado na posi\xE7\xE3o ${pos}`,
     "expected-closing-paren": "Par\xEAntese de fecho esperado",
     "invalid-energy": (val) => `N\xEDvel de energia inv\xE1lido: ${val} (deep, medium ou low)`,
+    "invalid-request-status": (val) => `Status do pedido inv\xE1lido: ${val} (new, open, waiting, resolved ou closed)`,
+    "invalid-sector": (val) => `Setor inv\xE1lido: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `Termo desconhecido na posi\xE7\xE3o ${pos}`,
     "expected-date": (pos) => `Valor de data esperado na posi\xE7\xE3o ${pos}`,
     "invalid-comparison": (field) => `Compara\xE7\xE3o inv\xE1lida em ${field}: apenas = \xE9 aceite`
@@ -3458,6 +3590,8 @@ var templates9 = {
     "unexpected-text": (pos) => `${pos} konumunda beklenmeyen metin`,
     "expected-closing-paren": "Kapanan parantez bekleniyor",
     "invalid-energy": (val) => `Ge\xE7ersiz enerji d\xFCzeyi: ${val} (deep, medium veya low)`,
+    "invalid-request-status": (val) => `Ge\xE7ersiz talep durumu: ${val} (new, open, waiting, resolved veya closed)`,
+    "invalid-sector": (val) => `Ge\xE7ersiz d\xF6nem: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `${pos} konumunda bilinmeyen terim`,
     "expected-date": (pos) => `${pos} konumunda tarih de\u011Feri bekleniyor`,
     "invalid-comparison": (field) => `${field} i\xE7in ge\xE7ersiz kar\u015F\u0131la\u015Ft\u0131rma: yaln\u0131zca = kabul edilir`
@@ -3636,6 +3770,8 @@ var templates10 = {
     "unexpected-text": (pos) => `\u041D\u0435\u043E\u0436\u0438\u0434\u0430\u043D\u043D\u044B\u0439 \u0442\u0435\u043A\u0441\u0442 \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`,
     "expected-closing-paren": "\u041E\u0436\u0438\u0434\u0430\u043B\u0430\u0441\u044C \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u044E\u0449\u0430\u044F \u0441\u043A\u043E\u0431\u043A\u0430",
     "invalid-energy": (val) => `\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u0443\u0440\u043E\u0432\u0435\u043D\u044C \u044D\u043D\u0435\u0440\u0433\u0438\u0438: ${val} (deep, medium \u0438\u043B\u0438 low)`,
+    "invalid-request-status": (val) => `\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u0441\u0442\u0430\u0442\u0443\u0441 \u043E\u0431\u0440\u0430\u0449\u0435\u043D\u0438\u044F: ${val} (new, open, waiting, resolved \u0438\u043B\u0438 closed)`,
+    "invalid-sector": (val) => `\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u0441\u0435\u043A\u0442\u043E\u0440: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0442\u0435\u0440\u043C\u0438\u043D \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`,
     "expected-date": (pos) => `\u041E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435 \u0434\u0430\u0442\u044B \u043D\u0430 \u043F\u043E\u0437\u0438\u0446\u0438\u0438 ${pos}`,
     "invalid-comparison": (field) => `\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0441\u0440\u0430\u0432\u043D\u0435\u043D\u0438\u0435 \u043F\u043E\u043B\u044F ${field}: \u0434\u043E\u043F\u0443\u0441\u043A\u0430\u0435\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E =`
@@ -3823,6 +3959,8 @@ var templates11 = {
     "unexpected-text": (pos) => `Text nea\u0219teptat la pozi\u021Bia ${pos}`,
     "expected-closing-paren": "Parantez\u0103 de \xEEnchidere a\u0219teptat\u0103",
     "invalid-energy": (val) => `Nivel de energie invalid: ${val} (deep, medium sau low)`,
+    "invalid-request-status": (val) => `Stare de cerere invalid\u0103: ${val} (new, open, waiting, resolved sau closed)`,
+    "invalid-sector": (val) => `Sector invalid: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos) => `Termen necunoscut la pozi\u021Bia ${pos}`,
     "expected-date": (pos) => `Valoare de dat\u0103 a\u0219teptat\u0103 la pozi\u021Bia ${pos}`,
     "invalid-comparison": (field) => `Compara\u021Bie invalid\u0103 pe ${field}: se accept\u0103 doar =`
@@ -4007,6 +4145,8 @@ var templates12 = {
     "unexpected-text": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u4E88\u671F\u3057\u306A\u3044\u30C6\u30AD\u30B9\u30C8`,
     "expected-closing-paren": "\u9589\u3058\u62EC\u5F27\u304C\u5FC5\u8981\u3067\u3059",
     "invalid-energy": (val) => `\u7121\u52B9\u306A\u30A8\u30CD\u30EB\u30AE\u30FC\u30EC\u30D9\u30EB: ${val}\uFF08deep\u3001medium\u3001low\uFF09`,
+    "invalid-request-status": (val) => `\u7121\u52B9\u306A\u30EA\u30AF\u30A8\u30B9\u30C8\u306E\u72B6\u614B: ${val}\uFF08new\u3001open\u3001waiting\u3001resolved\u3001closed\uFF09`,
+    "invalid-sector": (val) => `\u7121\u52B9\u306A\u30BB\u30AF\u30BF\u30FC: ${val}\uFF08this week\u3001next month\u30012026-W44\u30012026-11\u30012026-Q4\uFF09`,
     "unknown-term": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u4E0D\u660E\u306A\u7528\u8A9E`,
     "expected-date": (pos) => `${pos} \u6587\u5B57\u76EE\u306B\u65E5\u4ED8\u304C\u5FC5\u8981\u3067\u3059`,
     "invalid-comparison": (field) => `${field} \u306E\u6BD4\u8F03\u306F\u7121\u52B9\u3067\u3059: = \u306E\u307F\u4F7F\u7528\u3067\u304D\u307E\u3059`
@@ -4185,6 +4325,8 @@ var templates13 = {
     "unexpected-text": (pos) => `\u4F4D\u7F6E ${pos} \u6709\u975E\u9810\u671F\u7684\u6587\u5B57`,
     "expected-closing-paren": "\u9810\u671F\u53F3\u62EC\u865F",
     "invalid-energy": (val) => `\u7121\u6548\u7684\u7CBE\u529B\u7B49\u7D1A\uFF1A${val}\uFF08deep\u3001medium\u3001low\uFF09`,
+    "invalid-request-status": (val) => `\u7121\u6548\u7684\u8ACB\u6C42\u72C0\u614B\uFF1A${val}\uFF08new\u3001open\u3001waiting\u3001resolved\u3001closed\uFF09`,
+    "invalid-sector": (val) => `\u7121\u6548\u7684\u6642\u6BB5\uFF1A${val}\uFF08this week\u3001next month\u30012026-W44\u30012026-11\u30012026-Q4\uFF09`,
     "unknown-term": (pos) => `\u4F4D\u7F6E ${pos} \u6709\u672A\u77E5\u8A5E\u5F59`,
     "expected-date": (pos) => `\u4F4D\u7F6E ${pos} \u9810\u671F\u65E5\u671F\u503C`,
     "invalid-comparison": (field) => `${field} \u7684\u6BD4\u8F03\u7121\u6548\uFF1A\u53EA\u63A5\u53D7 =`
@@ -4287,7 +4429,21 @@ var KEYWORD_SPELLINGS = {
   subtask: ["subtask", "sous-t\xE2che"],
   "has subtasks": ["has subtasks", "avec sous-t\xE2che"],
   completed: ["completed", "termin\xE9"],
-  open: ["open", "ouvert"]
+  open: ["open", "ouvert"],
+  origin: ["origin", "origine"],
+  notes: ["notes", "note"],
+  energy: ["energy", "\xE9nergie"],
+  sector: ["sector", "secteur"],
+  // No French word: "reporté" is already `deferred` (a start date after today).
+  carried: ["carried"],
+  billable: ["billable", "facturable"],
+  request: ["request", "demande"],
+  area: ["area", "domaine"],
+  // `tracked` and `tracked occurrence` are read by their own branch in
+  // parseAtom (they take an optional duration): the names live here so
+  // KeywordName carries them and evalKeyword stays exhaustive.
+  tracked: ["tracked", "suivi"],
+  "tracked occurrence": ["tracked occurrence"]
 };
 var NO_FIELD_SPELLINGS = {
   date: ["no date", "sans date"],
@@ -4297,7 +4453,12 @@ var NO_FIELD_SPELLINGS = {
   project: ["no project", "sans projet"],
   labels: ["no labels", "sans \xE9tiquette"],
   estimate: ["no estimate", "sans estimation"],
-  subtasks: ["no subtasks", "sans sous-t\xE2che"]
+  subtasks: ["no subtasks", "sans sous-t\xE2che"],
+  origin: ["no origin", "sans origine"],
+  notes: ["no notes", "sans note"],
+  energy: ["no energy", "sans \xE9nergie"],
+  sector: ["no sector", "sans secteur"],
+  section: ["no section", "sans section"]
 };
 var KEYWORD_ENTRIES = [
   ...Object.keys(KEYWORD_SPELLINGS).flatMap(
@@ -4485,6 +4646,24 @@ function parseUnary(s) {
 }
 function parseAtom(s) {
   s.skipWhitespace();
+  {
+    const savedPos = s.pos;
+    const word = s.matchWord("tracked") ? "tracked" : s.matchWord("suivi") ? "suivi" : null;
+    if (word) {
+      let occurrence = false;
+      if (s.matchWord("occurrence")) occurrence = true;
+      const afterKeyword = s.pos;
+      s.skipWhitespace();
+      const op = tryReadOp(s);
+      if (op) {
+        const minutes = readDurationMinutes(s);
+        if (minutes !== null) return { type: "tracked", occurrence, op, minutes };
+      }
+      s.pos = afterKeyword;
+      return { type: "keyword", name: occurrence ? "tracked occurrence" : "tracked" };
+    }
+    s.pos = savedPos;
+  }
   for (const { spelling, node } of MULTI_WORD_KEYWORDS) {
     if (s.matchWord(spelling)) return { ...node };
   }
@@ -4494,8 +4673,8 @@ function parseAtom(s) {
       s.skipWhitespace();
       const op = tryReadOp(s);
       if (op) {
-        const noField = op === "=" ? readNoFieldValue(s, field) : null;
-        if (noField) return { type: "noField", field: noField };
+        const noField2 = op === "=" ? readNoFieldValue(s, field) : null;
+        if (noField2) return { type: "noField", field: noField2 };
         if (op === "=" && field === "start" && matchSomedayValue(s)) {
           return { type: "keyword", name: "someday" };
         }
@@ -4538,12 +4717,28 @@ function parseAtom(s) {
     const text = s.readMultiWordName();
     return { type: "search", field: "notes", text };
   }
-  if (s.match("energy:")) {
+  if (s.match("energy:") || s.match("\xE9nergie:")) {
     const val = s.readName().toLowerCase();
     if (val === "deep" || val === "medium" || val === "low") {
       return { type: "energy", value: val };
     }
     throw new ParseError(tp("invalid-energy")(val), s.pos + 1);
+  }
+  if (s.match("origin:") || s.match("origine:")) {
+    return { type: "origin", value: s.readName().toLowerCase() };
+  }
+  if (s.match("request:") || s.match("demande:")) {
+    const val = s.readName().toLowerCase();
+    if (!REQUEST_STATUSES.includes(val)) {
+      throw new ParseError(tp("invalid-request-status")(val), s.pos + 1);
+    }
+    return { type: "request", value: val };
+  }
+  if (s.match("sector:") || s.match("secteur:")) {
+    return sectorNode(s);
+  }
+  if (s.match("workspace:") || s.match("espace:")) {
+    return { type: "workspace", name: s.readMultiWordName() };
   }
   if (s.match("section:")) {
     const name = s.readMultiWordName();
@@ -4590,7 +4785,141 @@ function parseAtom(s) {
       return { type: "priority", value: i };
     }
   }
+  const noField = tryReadNoCustomField(s);
+  if (noField) return noField;
+  const custom = tryReadCustomField(s);
+  if (custom) return custom;
   throw new ParseError(tp("unknown-term")(s.pos + 1), s.pos + 1);
+}
+var REQUEST_STATUSES = ["new", "open", "waiting", "resolved", "closed"];
+function sectorNode(s) {
+  s.skipWhitespace();
+  const period = matchPeriodWords(s.remaining());
+  if (period) {
+    if (period.prefix === "last") {
+      throw new ParseError(tp("invalid-sector")(s.remaining().slice(0, period.length)), s.pos + 1);
+    }
+    s.pos += period.length;
+    return { type: "sector", value: { kind: "period", prefix: period.prefix, unit: period.unit } };
+  }
+  const raw = s.remaining().match(/^(\d{4}-(?:W\d{2}|\d{2}|Q[1-4]))(?!\d)/i);
+  if (raw) {
+    s.pos += raw[0].length;
+    return { type: "sector", value: { kind: "raw", period: raw[1].toUpperCase() } };
+  }
+  const word = s.remaining().split(/[\s&|!()=<>]/)[0] ?? "";
+  throw new ParseError(tp("invalid-sector")(word), s.pos + 1);
+}
+function tryReadNoCustomField(s) {
+  const savedPos = s.pos;
+  if (!s.matchWord("no") && !s.matchWord("sans")) return null;
+  s.skipWhitespace();
+  let field;
+  try {
+    field = readCustomFieldName(s);
+  } catch {
+    s.pos = savedPos;
+    return null;
+  }
+  if (!field.quoted && isReservedName(field.name)) {
+    s.pos = savedPos;
+    return null;
+  }
+  return { type: "noCustomField", name: field.name };
+}
+function tryReadCustomField(s) {
+  const savedPos = s.pos;
+  s.skipWhitespace();
+  let field;
+  try {
+    field = readCustomFieldName(s);
+  } catch {
+    s.pos = savedPos;
+    return null;
+  }
+  if (!field.quoted && isReservedName(field.name)) {
+    s.pos = savedPos;
+    return null;
+  }
+  s.skipWhitespace();
+  const op = tryReadOp(s);
+  if (!op) {
+    s.pos = savedPos;
+    return null;
+  }
+  const value = readCustomValue(s);
+  if (!value) {
+    s.pos = savedPos;
+    return null;
+  }
+  return { type: "customField", name: field.name, op, value };
+}
+function readCustomFieldName(s) {
+  s.skipWhitespace();
+  const quoted = s.peek() === '"';
+  return { name: s.readName(), quoted };
+}
+function isReservedName(name) {
+  return RESERVED_WORDS.has(name.toLowerCase());
+}
+var RESERVED_WORDS = /* @__PURE__ */ new Set([
+  "due",
+  "created",
+  "deadline",
+  "start",
+  "completed",
+  "no",
+  "sans",
+  "priority",
+  "estimate",
+  "estimation",
+  "assignee",
+  "assign\xE9",
+  "p1",
+  "p2",
+  "p3",
+  "p4",
+  "this",
+  "last",
+  "next",
+  "before",
+  "after",
+  "true",
+  "false",
+  ...KEYWORD_ENTRIES.map((e) => e.spelling.toLowerCase()),
+  ...Object.keys(NO_FIELD_SPELLINGS).flatMap((k) => NO_FIELD_SPELLINGS[k])
+]);
+function readCustomValue(s) {
+  const savedPos = s.pos;
+  s.skipWhitespace();
+  if (s.peek() === '"') {
+    try {
+      return { kind: "text", value: s.readName() };
+    } catch {
+      s.pos = savedPos;
+      return null;
+    }
+  }
+  const word = s.remaining().match(/^[^\s"&|!()=<>]+/)?.[0] ?? "";
+  const lower = word.toLowerCase();
+  if (lower === "true" || lower === "false") {
+    s.pos += word.length;
+    return { kind: "bool", value: lower === "true" };
+  }
+  if (/^-?\d+(\.\d+)?$/.test(word)) {
+    s.pos += word.length;
+    return { kind: "number", value: Number(word) };
+  }
+  try {
+    const date = readDateValue(s);
+    return { kind: "date", value: date };
+  } catch {
+    s.pos = savedPos;
+  }
+  const text = s.remaining().match(/^[^\s"&|!()=<>]+/)?.[0] ?? "";
+  if (!text) return null;
+  s.pos += text.length;
+  return { kind: "text", value: text };
 }
 function assigneeNode(value) {
   if (value === "none" || value === "aucun" || value === "personne") {
@@ -4784,6 +5113,51 @@ function resolvePeriod(prefix, unit) {
   const end = new Date(year, startMonth + 3, 0);
   return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
 }
+function resolveSector(period) {
+  const upper = period.trim().toUpperCase();
+  let m = upper.match(/^(\d{4})-W(\d{2})$/);
+  if (m) return resolveWeek(Number(m[1]), Number(m[2]));
+  m = upper.match(/^(\d{4})-(\d{2})$/);
+  if (m) return resolveMonth(Number(m[1]), Number(m[2]));
+  m = upper.match(/^(\d{4})-Q([1-4])$/);
+  if (m) {
+    const year = Number(m[1]);
+    const quarter = Number(m[2]);
+    const start = new Date(year, (quarter - 1) * 3, 1);
+    const end = new Date(year, (quarter - 1) * 3 + 3, 0);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
+  return null;
+}
+function sectorUnit(period) {
+  const upper = period.trim().toUpperCase();
+  if (/^\d{4}-W\d{2}$/.test(upper)) return "week";
+  if (/^\d{4}-\d{2}$/.test(upper)) return "month";
+  if (/^\d{4}-Q[1-4]$/.test(upper)) return "quarter";
+  return null;
+}
+function sectorPeriodFor(prefix, unit) {
+  const range = resolvePeriod(prefix, unit);
+  if (range.type !== "range") return null;
+  const start = /* @__PURE__ */ new Date(`${range.start}T00:00:00`);
+  if (unit === "week") {
+    const info = isoWeekInfo(start);
+    return `${info.year}-W${String(info.week).padStart(2, "0")}`;
+  }
+  if (unit === "month") {
+    return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
+  }
+  return `${start.getFullYear()}-Q${Math.floor(start.getMonth() / 3) + 1}`;
+}
+function sectorIsCarried(period) {
+  const range = resolveSector(period);
+  if (!range || range.type !== "range") return false;
+  const unit = sectorUnit(period);
+  if (!unit) return false;
+  const current = resolvePeriod("this", unit);
+  if (current.type !== "range") return false;
+  return range.end < current.start;
+}
 function resolveMonth(year, month) {
   if (month < 1 || month > 12) return null;
   const start = new Date(year, month - 1, 1);
@@ -4858,10 +5232,19 @@ function walk(node, out, engine) {
 // src/filter/evaluator.ts
 function evaluateFilter(filter, tasks, engine, opts) {
   const includeCompleted = opts?.includeCompleted === true || filterMentionsCompleted(filter);
+  const byId = /* @__PURE__ */ new Map();
+  for (const task of tasks) if (task.id) byId.set(task.id, task);
   const parentIds = /* @__PURE__ */ new Set();
   for (const task of tasks) {
     if (task.parent_id && !task.deleted_at) parentIds.add(task.parent_id);
   }
+  const ctx = {
+    engine,
+    byId,
+    parentIds,
+    blocked: computeBlocked(tasks, byId),
+    waiting: computeWaiting(tasks, engine, byId)
+  };
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
     if (task.skipped) return false;
@@ -4875,7 +5258,7 @@ function evaluateFilter(filter, tasks, engine, opts) {
       const sec = engine.sections.get(task.section_id);
       if (sec?.archived_at) return false;
     }
-    return evalNode(filter, task, engine, parentIds);
+    return evalNode(filter, task, ctx);
   });
 }
 function filterMentionsCompleted(node) {
@@ -4893,16 +5276,135 @@ function filterMentionsCompleted(node) {
       return false;
   }
 }
-function evalNode(node, task, engine, parentIds) {
+function isOpenTask(task) {
+  return !task.deleted_at && !task.completed_at && !task.skipped;
+}
+function holdsSequence(task) {
+  return !task.recurrence && !task.habit && task.start !== "someday";
+}
+function computeBlocked(tasks, byId) {
+  const blocked = /* @__PURE__ */ new Set();
+  for (const task of tasks) {
+    if (!task.blocked_by || task.blocked_by.length === 0) continue;
+    const waits = task.blocked_by.some((id) => {
+      const blocker = byId.get(id);
+      return blocker !== void 0 && isOpenTask(blocker);
+    });
+    if (waits) blocked.add(task.id);
+  }
+  return blocked;
+}
+function computeWaiting(tasks, engine, byId) {
+  const waiting = /* @__PURE__ */ new Set();
+  const ordered = [...tasks].sort(
+    (a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)
+  );
+  const unsectioned = /* @__PURE__ */ new Map();
+  const bySection = /* @__PURE__ */ new Map();
+  const push = (map, key, task) => {
+    const list = map.get(key) ?? [];
+    list.push(task);
+    map.set(key, list);
+  };
+  for (const task of ordered) {
+    if (task.parent_id || !isOpenTask(task) || !holdsSequence(task)) continue;
+    const projectId = task.project_id ?? "";
+    const section = sectionOf(task, engine);
+    if (section) push(bySection, section.id, task);
+    else push(unsectioned, projectId, task);
+  }
+  const putStep = (step) => {
+    if (step.task) {
+      waiting.add(step.task.id);
+      return;
+    }
+    for (const task of bySection.get(step.sectionId ?? "") ?? []) waiting.add(task.id);
+  };
+  for (const project of engine.projects.values()) {
+    if (project.deleted_at || project.archived) continue;
+    if (project.flow_mode !== "sequential") continue;
+    const steps = [
+      ...(unsectioned.get(project.id) ?? []).map((task) => ({ task }))
+    ];
+    for (const section of sectionsOf(project.id, engine)) {
+      if ((bySection.get(section.id) ?? []).length === 0) continue;
+      steps.push({ sectionId: section.id });
+    }
+    for (let i = 1; i < steps.length; i++) putStep(steps[i]);
+    const current = steps[0];
+    if (current?.sectionId) {
+      const section = engine.sections.get(current.sectionId);
+      if (section?.flow_mode !== "parallel") {
+        const list = bySection.get(current.sectionId) ?? [];
+        for (let i = 1; i < list.length; i++) waiting.add(list[i].id);
+      }
+    }
+  }
+  for (const section of engine.sections.values()) {
+    if (section.deleted_at || section.flow_mode !== "sequential") continue;
+    const project = engine.projects.get(section.project_id);
+    if (project?.flow_mode === "sequential") continue;
+    const list = bySection.get(section.id) ?? [];
+    for (let i = 1; i < list.length; i++) waiting.add(list[i].id);
+  }
+  const childrenByParent = /* @__PURE__ */ new Map();
+  for (const task of ordered) {
+    if (!task.parent_id || !isOpenTask(task) || !holdsSequence(task)) continue;
+    push(childrenByParent, task.parent_id, task);
+  }
+  for (const [parentId, children] of childrenByParent) {
+    const parent = byId.get(parentId);
+    if (parent?.flow_mode !== "sequential") continue;
+    for (let i = 1; i < children.length; i++) waiting.add(children[i].id);
+  }
+  const descendants = /* @__PURE__ */ new Map();
+  for (const task of ordered) {
+    if (task.parent_id) push(descendants, task.parent_id, task);
+  }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [parentId, children] of descendants) {
+      if (!waiting.has(parentId)) continue;
+      for (const child of children) {
+        if (waiting.has(child.id)) continue;
+        waiting.add(child.id);
+        grew = true;
+      }
+    }
+  }
+  return waiting;
+}
+function sectionOf(task, engine) {
+  if (!task.section_id) return void 0;
+  const section = engine.sections.get(task.section_id);
+  if (!section || section.deleted_at) return void 0;
+  if (section.project_id !== (task.project_id ?? "")) return void 0;
+  return section;
+}
+function sectionsOf(projectId, engine) {
+  return [...engine.sections.values()].filter((s) => !s.deleted_at && s.project_id === projectId).sort(
+    (a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)
+  );
+}
+function isAvailable(task, ctx, today) {
+  if (ctx.blocked.has(task.id)) return false;
+  if (ctx.waiting.has(task.id)) return false;
+  if (task.start === "someday") return false;
+  if (typeof task.start === "string" && task.start > today) return false;
+  return true;
+}
+function evalNode(node, task, ctx) {
+  const { engine } = ctx;
   switch (node.type) {
     case "all":
       return true;
     case "and":
-      return evalNode(node.left, task, engine, parentIds) && evalNode(node.right, task, engine, parentIds);
+      return evalNode(node.left, task, ctx) && evalNode(node.right, task, ctx);
     case "or":
-      return evalNode(node.left, task, engine, parentIds) || evalNode(node.right, task, engine, parentIds);
+      return evalNode(node.left, task, ctx) || evalNode(node.right, task, ctx);
     case "not":
-      return !evalNode(node.child, task, engine, parentIds);
+      return !evalNode(node.child, task, ctx);
     case "project": {
       if (!task.project_id) return false;
       if (node.recursive) {
@@ -4926,9 +5428,9 @@ function evalNode(node, task, engine, parentIds) {
     case "comparison":
       return evalComparison(node.field, node.op, node.value, task);
     case "keyword":
-      return evalKeyword(node.name, task, parentIds);
+      return evalKeyword(node.name, task, ctx);
     case "noField":
-      return evalNoField(node.field, task, parentIds);
+      return evalNoField(node.field, task, ctx);
     case "assignee": {
       const id = task.assignee_id ?? null;
       if (node.value === "none") return !id;
@@ -4941,21 +5443,7 @@ function evalNode(node, task, engine, parentIds) {
     case "estimate": {
       const minutes = task.estimate_minutes;
       if (minutes === null || minutes === void 0) return false;
-      switch (node.op) {
-        case "<":
-        case "before":
-          return minutes < node.minutes;
-        case "<=":
-          return minutes <= node.minutes;
-        case "=":
-          return minutes === node.minutes;
-        case ">=":
-          return minutes >= node.minutes;
-        case ">":
-        case "after":
-          return minutes > node.minutes;
-      }
-      return false;
+      return compareNumber(minutes, node.op, node.minutes);
     }
     case "search":
       return evalSearch(node.field, node.text, task);
@@ -4966,6 +5454,35 @@ function evalNode(node, task, engine, parentIds) {
     }
     case "energy":
       return task.energy === node.value;
+    case "origin": {
+      const origin = task.origin;
+      if (!origin || typeof origin === "string") return false;
+      const key = (origin.provider ?? origin.kind ?? "").toLowerCase();
+      return key === node.value;
+    }
+    case "request":
+      return !!task.requester && requestStatus(task) === node.value;
+    case "sector": {
+      const sector = (task.sector ?? "").trim();
+      if (!sector) return false;
+      const wanted = node.value.kind === "period" ? sectorPeriodFor(node.value.prefix, node.value.unit) : node.value.period;
+      if (!wanted) return false;
+      return sector.toUpperCase() === wanted.toUpperCase();
+    }
+    case "workspace": {
+      const ids = engine.workspaceIdsByName(node.name);
+      if (ids.length === 0) return false;
+      const taskWorkspace = taskWorkspaceId(task, engine);
+      return taskWorkspace !== null && ids.includes(taskWorkspace);
+    }
+    case "tracked": {
+      const minutes = trackedMinutes(task, node.occurrence, ctx);
+      return compareNumber(minutes, node.op, node.minutes);
+    }
+    case "customField":
+      return evalCustomField(node.name, node.op, node.value, task, engine);
+    case "noCustomField":
+      return evalNoCustomField(node.name, task, engine);
     default:
       return false;
   }
@@ -4986,6 +5503,23 @@ function matchWildcard(pattern, value) {
 }
 function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function compareNumber(actual, op, expected) {
+  switch (op) {
+    case "<":
+    case "before":
+      return actual < expected;
+    case "<=":
+      return actual <= expected;
+    case "=":
+      return actual === expected;
+    case ">=":
+      return actual >= expected;
+    case ">":
+    case "after":
+      return actual > expected;
+  }
+  return false;
 }
 function evalComparison(field, op, value, task) {
   const taskDate = getTaskDateStr(field, task);
@@ -5047,8 +5581,101 @@ function compareDates(a, b) {
   if (a > b) return 1;
   return 0;
 }
-function evalKeyword(name, task, parentIds) {
+function requestStatus(task) {
+  const raw = (task.request_status ?? "").toLowerCase();
+  if (raw === "new" || raw === "waiting" || raw === "resolved" || raw === "closed") return raw;
+  return "open";
+}
+function taskWorkspaceId(task, engine) {
+  const project = task.project_id ? engine.projects.get(task.project_id) : void 0;
+  return project?.workspace_id ?? task.workspace_id ?? engine.defaultWorkspaceId ?? null;
+}
+function trackedMinutes(task, occurrence, ctx) {
+  const since = occurrence ? occurrenceStart(task, ctx) : -Infinity;
+  const now = Date.now();
+  let ms = 0;
+  for (const entry of ctx.engine.timeEntries.values()) {
+    if (entry.task_id !== task.id || entry.deleted_at) continue;
+    const start = entry.started_at ?? 0;
+    if (start < since) continue;
+    const end = entry.ended_at ?? now;
+    if (end > start) ms += end - start;
+  }
+  return ms / 6e4;
+}
+function occurrenceStart(task, ctx) {
+  if (!task.recurrence && !task.series_id) return -Infinity;
+  let since = task.completed_at ?? -Infinity;
+  for (const other of ctx.byId.values()) {
+    if (other.series_id !== task.id) continue;
+    if (!other.completed_at && !other.skipped) continue;
+    const at = other.completed_at ?? 0;
+    if (at > since) since = at;
+  }
+  return since;
+}
+function fieldApplies(field, task) {
+  if (field.deleted_at) return false;
+  return !!task.project_id && field.project_id === task.project_id;
+}
+function evalCustomField(name, op, value, task, engine) {
+  const wanted = name.toLowerCase();
+  for (const field of engine.fields.values()) {
+    if ((field.name ?? "").toLowerCase() !== wanted) continue;
+    if (!fieldApplies(field, task)) continue;
+    const raw = task.fields?.[field.id];
+    if (field.type !== "checkbox" && (raw === void 0 || raw === null || raw === "")) continue;
+    if (compareCustomValue(field, op, value, raw)) return true;
+  }
+  return false;
+}
+function compareCustomValue(field, op, value, raw) {
+  switch (field.type) {
+    case "number": {
+      const actual = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(actual)) return false;
+      if (value.kind !== "number") return false;
+      return compareNumber(actual, op, value.value);
+    }
+    case "checkbox": {
+      if (op !== "=" || value.kind !== "bool") return false;
+      return raw === true === value.value;
+    }
+    case "date": {
+      if (value.kind !== "date") return false;
+      const actual = typeof raw === "string" ? raw.slice(0, 10) : "";
+      if (!actual) return false;
+      const resolved = resolveDateValue(value.value);
+      if (!resolved) return false;
+      if (resolved.type === "range") return evalRangeComparison(op, actual, resolved.start, resolved.end);
+      const cmp = compareDates(actual, resolved.date);
+      return compareNumber(cmp, op, 0);
+    }
+    case "choices": {
+      if (value.kind !== "text") return false;
+      if (op !== "=") return false;
+      const wanted = value.value.toLowerCase();
+      return String(raw).split("\n").some((line) => line.trim().toLowerCase() === wanted);
+    }
+    default: {
+      if (op !== "=" || value.kind !== "text") return false;
+      return String(raw).toLowerCase() === value.value.toLowerCase();
+    }
+  }
+}
+function evalNoCustomField(name, task, engine) {
+  const wanted = name.toLowerCase();
+  for (const field of engine.fields.values()) {
+    if ((field.name ?? "").toLowerCase() !== wanted) continue;
+    if (!fieldApplies(field, task)) continue;
+    const raw = task.fields?.[field.id];
+    if (raw === void 0 || raw === null || raw === "") return true;
+  }
+  return false;
+}
+function evalKeyword(name, task, ctx) {
   const today = todayStr();
+  const { engine, parentIds } = ctx;
   switch (name) {
     case "overdue":
       return !!task.due?.date && task.due.date < today && !task.completed_at;
@@ -5067,10 +5694,11 @@ function evalKeyword(name, task, parentIds) {
     case "afternoon":
       return task.day_part === "afternoon";
     case "blocked":
-      return (task.blocked_by?.length ?? 0) > 0;
+      return ctx.blocked.has(task.id);
     case "unblocked":
+      return !ctx.blocked.has(task.id);
     case "available":
-      return (task.blocked_by?.length ?? 0) === 0;
+      return isAvailable(task, ctx, today);
     case "habit":
       return task.habit === true && !task.habit_graduated_at;
     case "assigned":
@@ -5090,13 +5718,43 @@ function evalKeyword(name, task, parentIds) {
       return !!task.completed_at && !task.skipped;
     case "open":
       return !task.completed_at && !task.skipped;
+    case "origin":
+      return task.origin !== null && task.origin !== void 0;
+    case "notes":
+      return (task.description ?? "").trim().length > 0;
+    case "energy":
+      return !!task.energy;
+    case "sector":
+      return !!(task.sector ?? "").trim();
+    case "carried":
+      return sectorIsCarried(task.sector ?? "");
+    case "billable":
+      return isBillable(task, engine);
+    case "request":
+      return !!task.requester;
+    case "area":
+      return isAreaTask(task, engine);
+    case "tracked":
+      return trackedMinutes(task, false, ctx) >= 1;
+    case "tracked occurrence":
+      return trackedMinutes(task, true, ctx) >= 1;
     default: {
       const unhandled = name;
       return unhandled;
     }
   }
 }
-function evalNoField(field, task, parentIds) {
+function isBillable(task, engine) {
+  if (task.billable === true) return true;
+  if (!task.project_id) return false;
+  return engine.projects.get(task.project_id)?.billable === true;
+}
+function isAreaTask(task, engine) {
+  if (!task.project_id) return false;
+  return engine.projects.get(task.project_id)?.flow_mode === "area";
+}
+function evalNoField(field, task, ctx) {
+  const { engine, parentIds } = ctx;
   switch (field) {
     case "date":
       return !task.due;
@@ -5114,6 +5772,16 @@ function evalNoField(field, task, parentIds) {
       return task.estimate_minutes === null || task.estimate_minutes === void 0;
     case "subtasks":
       return !parentIds.has(task.id);
+    case "origin":
+      return task.origin === null || task.origin === void 0;
+    case "notes":
+      return (task.description ?? "").trim().length === 0;
+    case "energy":
+      return !task.energy;
+    case "sector":
+      return !(task.sector ?? "").trim();
+    case "section":
+      return !sectionOf(task, engine);
     default: {
       const unhandled = field;
       return unhandled;
@@ -7053,7 +7721,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
 // src/blockbuilder.ts
 var import_obsidian12 = require("obsidian");
 var DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
-var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "assigned", "unassigned", "completed", "no date", "no project", "no labels"];
+var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "available", "assigned", "unassigned", "origin", "notes", "sector", "carried", "billable", "area", "tracked", "completed", "no date", "no project", "no labels"];
 var BlockBuilderModal = class extends import_obsidian12.Modal {
   constructor(app, engine, onInsert, activeEditor) {
     super(app);

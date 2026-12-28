@@ -153,3 +153,38 @@ describe("OpenTodoAPI.getTasks timezone", () => {
     expect(seen[0].url).not.toContain("timezone");
   });
 });
+
+describe("OpenTodoAPI custom fields and tracked time", () => {
+  it("reads the custom field definitions", async () => {
+    requestUrlStub.respond = () =>
+      fakeResponse(200, JSON.stringify({ fields: [{ id: "f1", name: "cost", type: "number" }] }));
+    expect(await api().getFields()).toEqual([{ id: "f1", name: "cost", type: "number" }]);
+  });
+
+  it("pages the tracked time with the cursor it was given", async () => {
+    const seen: Array<{ url?: string }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { url?: string });
+      return fakeResponse(
+        200,
+        JSON.stringify({ entries: [{ id: "e1", taskId: "t1", startedAt: 1, endedAt: 2 }], nextCursor: "c2" }),
+      );
+    };
+    const page = await api().getTimeEntries({ cursor: "c1", limit: 500 });
+    expect(seen[0].url).toBe("https://to2.example/api/v1/time-entries?cursor=c1&limit=500");
+    expect(page.entries[0].taskId).toBe("t1");
+    expect(page.nextCursor).toBe("c2");
+  });
+
+  it("sends no query string for the first page", async () => {
+    const seen: Array<{ url?: string }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { url?: string });
+      return fakeResponse(200, JSON.stringify({ entries: [] }));
+    };
+    const page = await api().getTimeEntries();
+    expect(seen[0].url).toBe("https://to2.example/api/v1/time-entries");
+    expect(page.entries).toEqual([]);
+    expect(page.nextCursor).toBeUndefined();
+  });
+});

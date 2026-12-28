@@ -1,4 +1,4 @@
-import type { Task, Project, Label, Section } from "../src/types";
+import type { Task, Project, Label, Section, CustomField, TimeEntry } from "../src/types";
 import type { SyncStore } from "../src/sync";
 
 /**
@@ -11,15 +11,29 @@ export class MockSyncEngine implements SyncStore {
   projects = new Map<string, Project>();
   labels = new Map<string, Label>();
   sections = new Map<string, Section>();
+  fields = new Map<string, CustomField>();
+  timeEntries = new Map<string, TimeEntry>();
   loaded = true;
   loadError: string | null = null;
   /** The account the `assigned: me` filter matches. */
   myUserId: string | null = null;
   /** Members the `assigned: <name or email>` filter resolves against. */
   members: Array<{ id: string; name?: string; email?: string }> = [];
+  /** Workspaces the `workspace: <name>` filter resolves against. */
+  workspaces: Array<{ id: string; name: string; default?: boolean }> = [];
 
   async refresh(): Promise<void> {}
   async retry(): Promise<void> {}
+
+  workspaceIdsByName(name: string): string[] {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return [];
+    return this.workspaces.filter((w) => w.name.toLowerCase() === wanted).map((w) => w.id);
+  }
+
+  get defaultWorkspaceId(): string | null {
+    return this.workspaces.find((w) => w.default === true)?.id ?? null;
+  }
 
   memberIdsByName(name: string): string[] {
     const wanted = name.trim().toLowerCase();

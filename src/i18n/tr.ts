@@ -135,6 +135,8 @@ export const templates: typeof frTemplates = {
     "unexpected-text": (pos: number) => `${pos} konumunda beklenmeyen metin`,
     "expected-closing-paren": "Kapanan parantez bekleniyor",
     "invalid-energy": (val: string) => `Geçersiz enerji düzeyi: ${val} (deep, medium veya low)`,
+    "invalid-request-status": (val: string) => `Geçersiz talep durumu: ${val} (new, open, waiting, resolved veya closed)`,
+    "invalid-sector": (val: string) => `Geçersiz dönem: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos: number) => `${pos} konumunda bilinmeyen terim`,
     "expected-date": (pos: number) => `${pos} konumunda tarih değeri bekleniyor`,
     "invalid-comparison": (field: string) => `${field} için geçersiz karşılaştırma: yalnızca = kabul edilir`,

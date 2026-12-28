@@ -135,6 +135,8 @@ export const templates: typeof frTemplates = {
     "unexpected-text": (pos: number) => `Onverwachte tekst op positie ${pos}`,
     "expected-closing-paren": "Sluitend haakje verwacht",
     "invalid-energy": (val: string) => `Ongeldig energieniveau: ${val} (deep, medium of low)`,
+    "invalid-request-status": (val: string) => `Ongeldige aanvraagstatus: ${val} (new, open, waiting, resolved of closed)`,
+    "invalid-sector": (val: string) => `Ongeldige sector: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos: number) => `Onbekende term op positie ${pos}`,
     "expected-date": (pos: number) => `Datumwaarde verwacht op positie ${pos}`,
     "invalid-comparison": (field: string) => `Ongeldige vergelijking op ${field}: alleen = is toegestaan`,

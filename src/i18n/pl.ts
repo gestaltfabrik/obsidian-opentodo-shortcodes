@@ -135,6 +135,8 @@ export const templates: typeof frTemplates = {
     "unexpected-text": (pos: number) => `Nieoczekiwany tekst na pozycji ${pos}`,
     "expected-closing-paren": "Oczekiwano zamykającego nawiasu",
     "invalid-energy": (val: string) => `Nieprawidłowy poziom energii: ${val} (deep, medium lub low)`,
+    "invalid-request-status": (val: string) => `Nieprawidłowy status zgłoszenia: ${val} (new, open, waiting, resolved lub closed)`,
+    "invalid-sector": (val: string) => `Nieprawidłowy sektor: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos: number) => `Nieznany termin na pozycji ${pos}`,
     "expected-date": (pos: number) => `Oczekiwano wartości daty na pozycji ${pos}`,
     "invalid-comparison": (field: string) => `Nieprawidłowe porównanie pola ${field}: dozwolone jest tylko =`,

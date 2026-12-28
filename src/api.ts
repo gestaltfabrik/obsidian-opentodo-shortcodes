@@ -1,5 +1,13 @@
 import { requestUrl, RequestUrlParam } from "obsidian";
-import type { Task, Project, Label, Section, SyncRequest, SyncResponse } from "./types";
+import type {
+  Task,
+  Project,
+  Label,
+  Section,
+  CustomField,
+  SyncRequest,
+  SyncResponse,
+} from "./types";
 import { normalizeServerUrl } from "./serverurl";
 import { ApiError, INVALID_RESPONSE } from "./neterror";
 
@@ -115,6 +123,43 @@ export class OpenTodoAPI {
   async getSections(): Promise<Section[]> {
     const resp = await this.request<{ sections: Section[] }>("/api/v1/sections");
     return resp.sections;
+  }
+
+  /** GET /api/v1/fields - the custom field definitions of the account. */
+  async getFields(): Promise<CustomField[]> {
+    const resp = await this.request<{ fields: CustomField[] }>("/api/v1/fields");
+    return resp.fields ?? [];
+  }
+
+  /**
+   * GET /api/v1/time-entries - the tracked time the account can read, newest
+   * first, page by page (`nextCursor`). The entries come in the REST shape
+   * (camelCase, `minutes` computed by the server); the engine keeps the two
+   * dates it needs.
+   */
+  async getTimeEntries(params?: { cursor?: string; limit?: number }): Promise<{
+    entries: Array<{
+      id: string;
+      taskId?: string;
+      startedAt?: number;
+      endedAt?: number | null;
+    }>;
+    nextCursor?: string;
+  }> {
+    const parts: string[] = [];
+    if (params?.cursor) parts.push(`cursor=${encodeURIComponent(params.cursor)}`);
+    if (params?.limit) parts.push(`limit=${params.limit}`);
+    const qs = parts.length ? "?" + parts.join("&") : "";
+    const resp = await this.request<{
+      entries?: Array<{
+        id: string;
+        taskId?: string;
+        startedAt?: number;
+        endedAt?: number | null;
+      }>;
+      nextCursor?: string;
+    }>(`/api/v1/time-entries${qs}`);
+    return { entries: resp.entries ?? [], nextCursor: resp.nextCursor };
   }
 
   /**

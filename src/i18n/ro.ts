@@ -135,6 +135,8 @@ export const templates: typeof frTemplates = {
     "unexpected-text": (pos: number) => `Text neașteptat la poziția ${pos}`,
     "expected-closing-paren": "Paranteză de închidere așteptată",
     "invalid-energy": (val: string) => `Nivel de energie invalid: ${val} (deep, medium sau low)`,
+    "invalid-request-status": (val: string) => `Stare de cerere invalidă: ${val} (new, open, waiting, resolved sau closed)`,
+    "invalid-sector": (val: string) => `Sector invalid: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos: number) => `Termen necunoscut la poziția ${pos}`,
     "expected-date": (pos: number) => `Valoare de dată așteptată la poziția ${pos}`,
     "invalid-comparison": (field: string) => `Comparație invalidă pe ${field}: se acceptă doar =`,

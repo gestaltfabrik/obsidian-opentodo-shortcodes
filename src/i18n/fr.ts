@@ -133,6 +133,8 @@ export const templates = {
     "unexpected-text": (pos: number) => `Texte inattendu à la position ${pos}`,
     "expected-closing-paren": "Parenthèse fermante attendue",
     "invalid-energy": (val: string) => `Niveau d'énergie invalide : ${val} (deep, medium ou low)`,
+    "invalid-request-status": (val: string) => `Statut de demande invalide : ${val} (new, open, waiting, resolved ou closed)`,
+    "invalid-sector": (val: string) => `Secteur invalide : ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos: number) => `Terme inconnu à la position ${pos}`,
     "expected-date": (pos: number) => `Valeur de date attendue à la position ${pos}`,
     "invalid-comparison": (field: string) => `Comparaison invalide sur ${field} : seul = est accepté`,

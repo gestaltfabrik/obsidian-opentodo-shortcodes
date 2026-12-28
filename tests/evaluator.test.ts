@@ -193,10 +193,14 @@ describe("evaluateFilter — priorities & keywords", () => {
   });
 
   it("someday / deferred / blocked", () => {
+    // Blocked = waiting for a task that is still open (API 1.32): the id has
+    // to name an open task of the list, a bare id blocks nothing.
+    const blocker = makeTask({ title: "blocker" });
     const tasks = [
       makeTask({ title: "someday", start: "someday" }),
       makeTask({ title: "deferred", start: "2026-12-10" }),
-      makeTask({ title: "blocked", blocked_by: ["x"] }),
+      blocker,
+      makeTask({ title: "blocked", blocked_by: [blocker.id] }),
       makeTask({ title: "plain" }),
     ];
     expect(filterTasks("someday", engine, tasks).map((t) => t.title)).toEqual(["someday"]);
@@ -204,8 +208,17 @@ describe("evaluateFilter — priorities & keywords", () => {
     expect(filterTasks("start = someday", engine, tasks).map((t) => t.title)).toEqual(["someday"]);
     expect(filterTasks("deferred", engine, tasks).map((t) => t.title)).toEqual(["deferred"]);
     expect(filterTasks("blocked", engine, tasks).map((t) => t.title)).toEqual(["blocked"]);
-    expect(filterTasks("unblocked", engine, tasks).map((t) => t.title)).toEqual(["someday", "deferred", "plain"]);
-    expect(filterTasks("available", engine, tasks).map((t) => t.title)).toEqual(["someday", "deferred", "plain"]);
+    expect(filterTasks("unblocked", engine, tasks).map((t) => t.title)).toEqual([
+      "someday",
+      "deferred",
+      "blocker",
+      "plain",
+    ]);
+    // Available: not blocked, not parked, not starting later.
+    expect(filterTasks("available", engine, tasks).map((t) => t.title)).toEqual([
+      "blocker",
+      "plain",
+    ]);
   });
 
   it("habit / recurring / subtask", () => {
@@ -721,5 +734,424 @@ describe("evaluateFilter - visibility rules of the app (API 1.32)", () => {
       "no section",
     ]);
     expect(filterTasks("section:Old", engine, tasks)).toEqual([]);
+  });
+});
+
+// ─── Conformite API 1.32 : blocked / available, et vocabulaire de l'app ───
+
+describe("evaluateFilter - blocked, unblocked, available (API 1.32)", () => {
+  /** An engine with one project of the requested flow mode. */
+  function flowEngine(flow: string): MockSyncEngine {
+    const e = new MockSyncEngine();
+    e.projects.set("p", {
+      id: "p",
+      name: "P",
+      parent_id: null,
+      deleted_at: null,
+      flow_mode: flow,
+    });
+    return e;
+  }
+
+  it("a blocker that is completed, deleted or unknown stops blocking", () => {
+    const e = flowEngine("parallel");
+    const tasks = [
+      makeTask({ id: "b-open", title: "open" }),
+      makeTask({ id: "b-done", title: "done", completed_at: Date.now() }),
+      makeTask({ id: "b-gone", title: "gone", deleted_at: Date.now() }),
+      makeTask({ title: "waits open", blocked_by: ["b-open"] }),
+      makeTask({ title: "waits done", blocked_by: ["b-done"] }),
+      makeTask({ title: "waits deleted", blocked_by: ["b-gone"] }),
+      makeTask({ title: "waits unknown", blocked_by: ["never-seen"] }),
+    ];
+    expect(filterTasks("blocked", e, tasks).map((t) => t.title)).toEqual(["waits open"]);
+    expect(filterTasks("unblocked", e, tasks).map((t) => t.title)).toEqual([
+      "open",
+      "waits done",
+      "waits deleted",
+      "waits unknown",
+    ]);
+  });
+
+  it("a sequential project offers its steps one at a time, in list order", () => {
+    const e = flowEngine("sequential");
+    const tasks = [
+      makeTask({ id: "t1", title: "step 1", project_id: "p", position: 1 }),
+      makeTask({ id: "t2", title: "step 2", project_id: "p", position: 2 }),
+      makeTask({ id: "t3", title: "step 3", project_id: "p", position: 3 }),
+    ];
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["step 1"]);
+    // Waiting behind a step is not "blocked" (blocked stays about blocked_by).
+    expect(filterTasks("blocked", e, tasks)).toEqual([]);
+    // Complete the first step: the next one is available at once.
+    tasks[0].completed_at = Date.now();
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["step 2"]);
+  });
+
+  it("the steps are the tasks without a section, then each section", () => {
+    const e = flowEngine("sequential");
+    e.sections.set("s", { id: "s", name: "S", project_id: "p", deleted_at: null, position: 1 });
+    const tasks = [
+      makeTask({ id: "t1", title: "loose", project_id: "p", position: 1 }),
+      makeTask({ id: "s1", title: "in section 1", project_id: "p", section_id: "s", position: 1 }),
+      makeTask({ id: "s2", title: "in section 2", project_id: "p", section_id: "s", position: 2 }),
+    ];
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["loose"]);
+    tasks[0].completed_at = Date.now();
+    // The section follows the project (sequential): its tasks come one at a time.
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["in section 1"]);
+    tasks[1].completed_at = Date.now();
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["in section 2"]);
+  });
+
+  it("a parallel section offers all its tasks when it is the current step", () => {
+    const e = flowEngine("sequential");
+    e.sections.set("s", {
+      id: "s",
+      name: "S",
+      project_id: "p",
+      deleted_at: null,
+      position: 1,
+      flow_mode: "parallel",
+    });
+    const tasks = [
+      makeTask({ id: "s1", title: "in section 1", project_id: "p", section_id: "s", position: 1 }),
+      makeTask({ id: "s2", title: "in section 2", project_id: "p", section_id: "s", position: 2 }),
+    ];
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual([
+      "in section 1",
+      "in section 2",
+    ]);
+  });
+
+  it("a sequential section in a parallel project offers one task and leaves the rest alone", () => {
+    const e = flowEngine("parallel");
+    e.sections.set("s", {
+      id: "s",
+      name: "S",
+      project_id: "p",
+      deleted_at: null,
+      position: 1,
+      flow_mode: "sequential",
+    });
+    const tasks = [
+      makeTask({ id: "o", title: "other", project_id: "p", position: 1 }),
+      makeTask({ id: "s1", title: "in section 1", project_id: "p", section_id: "s", position: 1 }),
+      makeTask({ id: "s2", title: "in section 2", project_id: "p", section_id: "s", position: 2 }),
+    ];
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual([
+      "other",
+      "in section 1",
+    ]);
+  });
+
+  it("a task set to one at a time offers its subtasks in order", () => {
+    const e = flowEngine("parallel");
+    const tasks = [
+      makeTask({ id: "p1", title: "parent", project_id: "p", flow_mode: "sequential", position: 1 }),
+      makeTask({ id: "c1", title: "child 1", parent_id: "p1", project_id: "p", position: 1 }),
+      makeTask({ id: "c2", title: "child 2", parent_id: "p1", project_id: "p", position: 2 }),
+    ];
+    expect(filterTasks("subtask & available", e, tasks).map((t) => t.title)).toEqual(["child 1"]);
+  });
+
+  it("a subtask of a waiting step waits too", () => {
+    const e = flowEngine("sequential");
+    const tasks = [
+      makeTask({ id: "t1", title: "step 1", project_id: "p", position: 1 }),
+      makeTask({ id: "t2", title: "step 2", project_id: "p", position: 2 }),
+      makeTask({ id: "c", title: "child of step 2", parent_id: "t2", project_id: "p" }),
+    ];
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["step 1"]);
+  });
+
+  it("a parked first step does not hold the sequence", () => {
+    const e = flowEngine("sequential");
+    const tasks = [
+      makeTask({ id: "t1", title: "parked", project_id: "p", position: 1, start: "someday" }),
+      makeTask({ id: "t2", title: "step 2", project_id: "p", position: 2 }),
+      makeTask({ id: "t3", title: "step 3", project_id: "p", position: 3 }),
+    ];
+    // Someday never holds a sequence and never waits: step 2 is the current
+    // step, step 3 still waits behind it.
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["step 2"]);
+  });
+});
+
+describe("evaluateFilter - vocabulaire des filtres de l'app (API 1.32)", () => {
+  function vocabEngine(): MockSyncEngine {
+    const e = new MockSyncEngine();
+    e.projects.set("work", { id: "work", name: "Work", parent_id: null, deleted_at: null });
+    e.projects.set("home", {
+      id: "home",
+      name: "Home",
+      parent_id: null,
+      deleted_at: null,
+      billable: true,
+      workspace_id: "w1",
+    });
+    e.projects.set("zone", {
+      id: "zone",
+      name: "Zone",
+      parent_id: null,
+      deleted_at: null,
+      flow_mode: "area",
+      workspace_id: "w2",
+    });
+    e.projects.set("sub", {
+      id: "sub",
+      name: "Sub",
+      parent_id: "zone",
+      deleted_at: null,
+      flow_mode: "parallel",
+    });
+    e.sections.set("s1", { id: "s1", name: "Live", project_id: "work", deleted_at: null });
+    e.sections.set("s2", { id: "s2", name: "Gone", project_id: "work", deleted_at: Date.now() });
+    e.sections.set("s3", { id: "s3", name: "Other", project_id: "home", deleted_at: null });
+    e.workspaces = [
+      { id: "w1", name: "Home" },
+      { id: "w2", name: "Work", default: true },
+    ];
+    return e;
+  }
+  const engine = vocabEngine();
+
+  it("origin / no origin / origin: value", () => {
+    const tasks = [
+      makeTask({ title: "github", origin: { kind: "issue", provider: "github" } }),
+      makeTask({ title: "note", origin: { kind: "obsidian", id: "a.md", url: "obsidian://x" } }),
+      makeTask({ title: "none" }),
+    ];
+    expect(filterTasks("origin", engine, tasks).map((t) => t.title)).toEqual(["github", "note"]);
+    expect(filterTasks("no origin", engine, tasks).map((t) => t.title)).toEqual(["none"]);
+    expect(filterTasks("origin: github", engine, tasks).map((t) => t.title)).toEqual(["github"]);
+    // No provider: the kind is what origin: names.
+    expect(filterTasks("origin: obsidian", engine, tasks).map((t) => t.title)).toEqual(["note"]);
+    expect(filterTasks("origin: linear", engine, tasks)).toEqual([]);
+  });
+
+  it("notes / no notes", () => {
+    const tasks = [
+      makeTask({ title: "noted", description: "about the invoice" }),
+      makeTask({ title: "blank", description: "   " }),
+      makeTask({ title: "none" }),
+    ];
+    expect(filterTasks("notes", engine, tasks).map((t) => t.title)).toEqual(["noted"]);
+    expect(filterTasks("no notes", engine, tasks).map((t) => t.title)).toEqual(["blank", "none"]);
+  });
+
+  it("energy / no energy", () => {
+    const tasks = [
+      makeTask({ title: "deep", energy: "deep" }),
+      makeTask({ title: "none" }),
+      makeTask({ title: "empty", energy: null }),
+    ];
+    expect(filterTasks("energy", engine, tasks).map((t) => t.title)).toEqual(["deep"]);
+    expect(filterTasks("no energy", engine, tasks).map((t) => t.title)).toEqual(["none", "empty"]);
+  });
+
+  it("sector / no sector / sector: … / carried", () => {
+    // Today is Saturday 2026-12-05: ISO week 2026-W49, December, Q4.
+    const tasks = [
+      makeTask({ title: "this week", sector: "2026-W49" }),
+      makeTask({ title: "last week", sector: "2026-W48" }),
+      makeTask({ title: "november", sector: "2026-11" }),
+      makeTask({ title: "december", sector: "2026-12" }),
+      makeTask({ title: "none", sector: "" }),
+    ];
+    expect(filterTasks("sector", engine, tasks).map((t) => t.title)).toEqual([
+      "this week",
+      "last week",
+      "november",
+      "december",
+    ]);
+    expect(filterTasks("no sector", engine, tasks).map((t) => t.title)).toEqual(["none"]);
+    expect(filterTasks("sector: this week", engine, tasks).map((t) => t.title)).toEqual([
+      "this week",
+    ]);
+    expect(filterTasks("sector: 2026-w48", engine, tasks).map((t) => t.title)).toEqual([
+      "last week",
+    ]);
+    expect(filterTasks("sector: this month", engine, tasks).map((t) => t.title)).toEqual([
+      "december",
+    ]);
+    // Carried over: the period ended before today's period of the same kind.
+    expect(filterTasks("carried", engine, tasks).map((t) => t.title)).toEqual([
+      "last week",
+      "november",
+    ]);
+  });
+
+  it("no section: never in one, or in a deleted or foreign section", () => {
+    const tasks = [
+      makeTask({ title: "live", project_id: "work", section_id: "s1" }),
+      makeTask({ title: "deleted", project_id: "work", section_id: "s2" }),
+      makeTask({ title: "other project", project_id: "work", section_id: "s3" }),
+      makeTask({ title: "unknown", project_id: "work", section_id: "nope" }),
+      makeTask({ title: "none", project_id: "work" }),
+    ];
+    expect(filterTasks("no section", engine, tasks).map((t) => t.title)).toEqual([
+      "deleted",
+      "other project",
+      "unknown",
+      "none",
+    ]);
+  });
+
+  it("billable: the task's own flag or its project's", () => {
+    const tasks = [
+      makeTask({ title: "own", project_id: "work", billable: true }),
+      makeTask({ title: "by project", project_id: "home" }),
+      makeTask({ title: "no", project_id: "work" }),
+    ];
+    expect(filterTasks("billable", engine, tasks).map((t) => t.title)).toEqual([
+      "own",
+      "by project",
+    ]);
+  });
+
+  it("request / request: status (an empty or unknown status reads as open)", () => {
+    const tasks = [
+      makeTask({ title: "new", requester: { name: "Ada" }, request_status: "new" }),
+      makeTask({ title: "empty status", requester: { name: "Ada" }, request_status: "" }),
+      makeTask({ title: "odd status", requester: { name: "Ada" }, request_status: "weird" }),
+      makeTask({ title: "closed", requester: { name: "Ada" }, request_status: "closed" }),
+      makeTask({ title: "plain", request_status: "new" }),
+    ];
+    expect(filterTasks("request", engine, tasks).map((t) => t.title)).toEqual([
+      "new",
+      "empty status",
+      "odd status",
+      "closed",
+    ]);
+    expect(filterTasks("request: new", engine, tasks).map((t) => t.title)).toEqual(["new"]);
+    expect(filterTasks("request: open", engine, tasks).map((t) => t.title)).toEqual([
+      "empty status",
+      "odd status",
+    ]);
+    expect(filterTasks("request: closed", engine, tasks).map((t) => t.title)).toEqual(["closed"]);
+  });
+
+  it("area: the task's own project is an area, not its parent", () => {
+    const tasks = [
+      makeTask({ title: "in area", project_id: "zone" }),
+      makeTask({ title: "in its project", project_id: "sub" }),
+      makeTask({ title: "inbox" }),
+    ];
+    expect(filterTasks("area", engine, tasks).map((t) => t.title)).toEqual(["in area"]);
+  });
+
+  it("workspace: by name, the project's workspace or the task's own", () => {
+    const tasks = [
+      makeTask({ title: "home project", project_id: "home" }),
+      makeTask({ title: "work project", project_id: "zone" }),
+      makeTask({ title: "own", workspace_id: "w1" }),
+      makeTask({ title: "default" }),
+    ];
+    expect(filterTasks("workspace: Home", engine, tasks).map((t) => t.title)).toEqual([
+      "home project",
+      "own",
+    ]);
+    expect(filterTasks("workspace: Work", engine, tasks).map((t) => t.title)).toEqual([
+      "work project",
+      "default",
+    ]);
+    expect(filterTasks("workspace: nowhere", engine, tasks)).toEqual([]);
+  });
+
+  it("tracked and tracked occurrence", () => {
+    const e = vocabEngine();
+    const now = Date.now();
+    const tasks = [
+      makeTask({ id: "t1", title: "tracked" }),
+      makeTask({ id: "t2", title: "untouched" }),
+    ];
+    e.timeEntries.set("e1", {
+      id: "e1",
+      task_id: "t1",
+      started_at: now - 3 * 3600_000,
+      ended_at: now - 2 * 3600_000,
+    });
+    // A running entry counts up to now.
+    e.timeEntries.set("e2", {
+      id: "e2",
+      task_id: "t1",
+      started_at: now - 30 * 60_000,
+      ended_at: null,
+    });
+    expect(filterTasks("tracked", e, tasks).map((t) => t.title)).toEqual(["tracked"]);
+    expect(filterTasks("tracked > 1h", e, tasks).map((t) => t.title)).toEqual(["tracked"]);
+    expect(filterTasks("tracked > 2h", e, tasks)).toEqual([]);
+    expect(filterTasks("tracked = 0", e, tasks).map((t) => t.title)).toEqual(["untouched"]);
+
+    // The current occurrence starts at the last completion of the series.
+    const series = makeTask({ id: "s", title: "series", recurrence: "daily" });
+    const record = makeTask({
+      id: "r",
+      title: "record",
+      series_id: "s",
+      completed_at: now - 45 * 60_000,
+    });
+    const withRecord = [...tasks, series, record];
+    e.timeEntries.set("e3", {
+      id: "e3",
+      task_id: "s",
+      started_at: now - 4 * 3600_000,
+      ended_at: now - 3 * 3600_000,
+    });
+    e.timeEntries.set("e4", {
+      id: "e4",
+      task_id: "s",
+      started_at: now - 20 * 60_000,
+      ended_at: null,
+    });
+    // "tracked" counts every entry of the series (1h + 20 min); "tracked
+    // occurrence" only the current one (the 20 minutes since the completion).
+    // A task that does not repeat counts them all in both ("tracked" = 1h30).
+    expect(filterTasks("tracked > 1h", e, withRecord).map((t) => t.title)).toEqual([
+      "tracked",
+      "series",
+    ]);
+    expect(filterTasks("tracked occurrence > 1h", e, withRecord).map((t) => t.title)).toEqual([
+      "tracked",
+    ]);
+    expect(
+      filterTasks("tracked occurrence > 10m", e, withRecord).map((t) => t.title),
+    ).toEqual(["tracked", "series"]);
+  });
+
+  it("custom fields: number, date, checkbox, text, multiple choice", () => {
+    const e = vocabEngine();
+    e.fields.set("f1", { id: "f1", name: "cost", type: "number", project_id: "work", deleted_at: null });
+    e.fields.set("f2", { id: "f2", name: "Order date", type: "date", project_id: "work", deleted_at: null });
+    e.fields.set("f3", { id: "f3", name: "paid", type: "checkbox", project_id: "work", deleted_at: null });
+    e.fields.set("f4", { id: "f4", name: "client", type: "choice", project_id: "work", deleted_at: null });
+    e.fields.set("f5", { id: "f5", name: "for", type: "choices", project_id: "work", deleted_at: null });
+    const tasks = [
+      makeTask({
+        title: "expensive",
+        project_id: "work",
+        fields: { f1: 150, f2: "2026-12-04", f3: true, f4: "Acme", f5: "Anna\nBob" },
+      }),
+      makeTask({ title: "cheap", project_id: "work", fields: { f1: 50 } }),
+      // Same values in another project: the fields do not apply there.
+      makeTask({ title: "elsewhere", project_id: "home", fields: { f1: 500, f3: true } }),
+    ];
+    expect(filterTasks("cost > 100", e, tasks).map((t) => t.title)).toEqual(["expensive"]);
+    expect(filterTasks("cost <= 100", e, tasks).map((t) => t.title)).toEqual(["cheap"]);
+    expect(filterTasks('"Order date" <= friday', e, tasks).map((t) => t.title)).toEqual([
+      "expensive",
+    ]);
+    expect(filterTasks("paid = true", e, tasks).map((t) => t.title)).toEqual(["expensive"]);
+    // An unset box is unchecked.
+    expect(filterTasks("paid = false", e, tasks).map((t) => t.title)).toEqual(["cheap"]);
+    expect(filterTasks('client = "Acme"', e, tasks).map((t) => t.title)).toEqual(["expensive"]);
+    expect(filterTasks("client = acme", e, tasks).map((t) => t.title)).toEqual(["expensive"]);
+    expect(filterTasks("for = Anna", e, tasks).map((t) => t.title)).toEqual(["expensive"]);
+    expect(filterTasks("for = Zoe", e, tasks)).toEqual([]);
+    expect(filterTasks("no client", e, tasks).map((t) => t.title)).toEqual(["cheap"]);
+    // A name no project defines is not an error: it matches nothing.
+    expect(filterTasks("no budget", e, tasks)).toEqual([]);
+    expect(filterTasks("budget > 10", e, tasks)).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import type { Task, Project, Label, Section } from "./types";
+import type { Task, Project, Label, Section, CustomField, TimeEntry } from "./types";
 
 /**
  * What a Task, Project, Label or Section looks like when a field never
@@ -46,6 +46,14 @@ export function blankSection(id: string): Section {
   return { id, name: "", project_id: "", deleted_at: null };
 }
 
+export function blankField(id: string): CustomField {
+  return { id, name: "", type: "", deleted_at: null };
+}
+
+export function blankTimeEntry(id: string): TimeEntry {
+  return { id, started_at: 0, ended_at: null, deleted_at: null };
+}
+
 /**
  * Fold a partial update into an entity, in place: the store hands out
  * references to its objects, so replacing one would leave readers pointing at
@@ -75,4 +83,12 @@ export function normalizeLabel(raw: Partial<Label> & { id: string }): Label {
 
 export function normalizeSection(raw: Partial<Section> & { id: string }): Section {
   return patchEntity(blankSection(raw.id), raw);
+}
+
+export function normalizeField(raw: Partial<CustomField> & { id: string }): CustomField {
+  return patchEntity(blankField(raw.id), raw);
+}
+
+export function normalizeTimeEntry(raw: Partial<TimeEntry> & { id: string }): TimeEntry {
+  return patchEntity(blankTimeEntry(raw.id), raw);
 }

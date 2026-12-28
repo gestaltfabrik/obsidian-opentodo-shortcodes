@@ -5,9 +5,13 @@ export interface DueDate {
 }
 
 export interface TaskOrigin {
-  kind: "url" | "email" | "issue" | "import" | "obsidian";
+  /** url, email, issue, import, obsidian, note… (a later version may add one). */
+  kind: string;
   id?: string;
   url?: string;
+  /** Provider of an import (github, linear, todoist…), when there is one. */
+  provider?: string;
+  title?: string;
 }
 
 export interface Task {
@@ -41,7 +45,25 @@ export interface Task {
   habit_graduated_at?: number | null;
   assignee_id?: string | null;
   origin?: TaskOrigin | null;
+  /** Custom field values, by field definition id. */
   fields?: Record<string, unknown>;
+  /**
+   * Time sector: an ISO week "2026-W44", a month "2026-11", a quarter
+   * "2026-Q4", or "" / null for none.
+   */
+  sector?: string | null;
+  billable?: boolean;
+  /** A service desk request: who opened it (an object) or null. */
+  requester?: { name?: string; email?: string } | null;
+  /** "", new, open, waiting, resolved or closed (an unknown value reads as open). */
+  request_status?: string | null;
+  /** "sequential" offers this task's open subtasks one at a time. */
+  flow_mode?: string;
+  /** Set on the occurrence record of a recurring series. */
+  series_id?: string | null;
+  occurrence_date?: string | null;
+  /** Workspace of a task without a project (null = the default workspace). */
+  workspace_id?: string | null;
   completed_at: number | null; // unix ms
   deleted_at: number | null; // unix ms
   created_at: number; // unix ms
@@ -67,6 +89,11 @@ export interface Project {
   archived?: boolean;
   deleted_at: number | null;
   position?: number;
+  /** "parallel" (default), "sequential" or "area". */
+  flow_mode?: string;
+  /** Every task of the project is billable. */
+  billable?: boolean;
+  workspace_id?: string | null;
 }
 
 export interface Label {
@@ -88,6 +115,31 @@ export interface Section {
    */
   archived_at?: number | null;
   position?: number;
+  /** "parallel", "sequential", or empty to follow the project's flow. */
+  flow_mode?: string;
+}
+
+/** A custom field definition (the `field` entity of the sync log). */
+export interface CustomField {
+  id: string;
+  name: string;
+  /** text, number, date, choice, choices, link or checkbox. */
+  type: string;
+  project_id?: string | null;
+  /** A choice field's options, one per line. */
+  options?: string;
+  deleted_at?: number | null;
+  position?: number;
+}
+
+/** One stretch of tracked work on a task (the `time_entry` entity). */
+export interface TimeEntry {
+  id: string;
+  task_id?: string;
+  started_at?: number;
+  /** null while the entry is running. */
+  ended_at?: number | null;
+  deleted_at?: number | null;
 }
 
 export interface SyncOp {
@@ -133,6 +185,18 @@ export interface SyncResponse {
    * Additive, listed by the docs as ignorable for older clients.
    */
   purged?: PurgeMarker[];
+  /**
+   * The account's workspaces, sent with every exchange: a directory, not a
+   * sync scope. What `workspace: <name>` resolves against.
+   */
+  workspaces?: Workspace[];
+}
+
+/** One workspace of the account, as the sync response lists it. */
+export interface Workspace {
+  id: string;
+  name?: string;
+  default?: boolean;
 }
 
 /** One project membership of the account, as the sync response lists it. */
@@ -233,6 +297,9 @@ export interface SyncCache {
   projects: Project[];
   labels: Label[];
   sections: Section[];
+  /** Custom field definitions and tracked time: optional (older caches). */
+  fields?: CustomField[];
+  timeEntries?: TimeEntry[];
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {

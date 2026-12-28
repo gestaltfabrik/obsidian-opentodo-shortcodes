@@ -135,6 +135,8 @@ export const templates: typeof frTemplates = {
     "unexpected-text": (pos: number) => `Testo imprevisto alla posizione ${pos}`,
     "expected-closing-paren": "Parentesi di chiusura prevista",
     "invalid-energy": (val: string) => `Livello di energia non valido: ${val} (deep, medium o low)`,
+    "invalid-request-status": (val: string) => `Stato della richiesta non valido: ${val} (new, open, waiting, resolved o closed)`,
+    "invalid-sector": (val: string) => `Settore non valido: ${val} (this week, next month, 2026-W44, 2026-11, 2026-Q4)`,
     "unknown-term": (pos: number) => `Termine sconosciuto alla posizione ${pos}`,
     "expected-date": (pos: number) => `Valore di data previsto alla posizione ${pos}`,
     "invalid-comparison": (field: string) => `Confronto non valido su ${field}: è accettato solo =`,

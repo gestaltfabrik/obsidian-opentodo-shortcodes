@@ -621,3 +621,147 @@ describe("parseFilter", () => {
     expect(() => parseFilter("search:milk due = today")).toThrow();
   });
 });
+
+// ─── Conformite API 1.32 : vocabulaire des filtres de l'app (28/12/2026) ───
+
+describe("parseFilter - vocabulaire de l'app", () => {
+  it("lit les mots-cles de l'app", () => {
+    expect(parseFilter("origin")).toEqual({ type: "keyword", name: "origin" });
+    expect(parseFilter("origine")).toEqual({ type: "keyword", name: "origin" });
+    expect(parseFilter("notes")).toEqual({ type: "keyword", name: "notes" });
+    expect(parseFilter("energy")).toEqual({ type: "keyword", name: "energy" });
+    expect(parseFilter("énergie")).toEqual({ type: "keyword", name: "energy" });
+    expect(parseFilter("sector")).toEqual({ type: "keyword", name: "sector" });
+    expect(parseFilter("carried")).toEqual({ type: "keyword", name: "carried" });
+    expect(parseFilter("billable")).toEqual({ type: "keyword", name: "billable" });
+    expect(parseFilter("facturable")).toEqual({ type: "keyword", name: "billable" });
+    expect(parseFilter("request")).toEqual({ type: "keyword", name: "request" });
+    expect(parseFilter("area")).toEqual({ type: "keyword", name: "area" });
+    expect(parseFilter("tracked")).toEqual({ type: "keyword", name: "tracked" });
+    expect(parseFilter("suivi")).toEqual({ type: "keyword", name: "tracked" });
+    expect(parseFilter("tracked occurrence")).toEqual({
+      type: "keyword",
+      name: "tracked occurrence",
+    });
+  });
+
+  it("lit les 'no ...' ajoutes", () => {
+    expect(parseFilter("no origin")).toEqual({ type: "noField", field: "origin" });
+    expect(parseFilter("sans origine")).toEqual({ type: "noField", field: "origin" });
+    expect(parseFilter("no notes")).toEqual({ type: "noField", field: "notes" });
+    expect(parseFilter("no energy")).toEqual({ type: "noField", field: "energy" });
+    expect(parseFilter("no sector")).toEqual({ type: "noField", field: "sector" });
+    expect(parseFilter("no section")).toEqual({ type: "noField", field: "section" });
+  });
+
+  it("lit origin:, request:, sector: et workspace:", () => {
+    expect(parseFilter("origin: github")).toEqual({ type: "origin", value: "github" });
+    expect(parseFilter("origin:Obsidian")).toEqual({ type: "origin", value: "obsidian" });
+    expect(parseFilter("request: new")).toEqual({ type: "request", value: "new" });
+    expect(parseFilter("request: waiting")).toEqual({ type: "request", value: "waiting" });
+    expect(() => parseFilter("request: bogus")).toThrow(/bogus/);
+    expect(parseFilter("sector: this week")).toEqual({
+      type: "sector",
+      value: { kind: "period", prefix: "this", unit: "week" },
+    });
+    expect(parseFilter("sector: next month")).toEqual({
+      type: "sector",
+      value: { kind: "period", prefix: "next", unit: "month" },
+    });
+    expect(parseFilter("sector: cette semaine")).toEqual({
+      type: "sector",
+      value: { kind: "period", prefix: "this", unit: "week" },
+    });
+    expect(parseFilter("sector: 2026-W44")).toEqual({
+      type: "sector",
+      value: { kind: "raw", period: "2026-W44" },
+    });
+    expect(parseFilter("sector: 2026-11")).toEqual({
+      type: "sector",
+      value: { kind: "raw", period: "2026-11" },
+    });
+    expect(parseFilter("sector: 2026-q4")).toEqual({
+      type: "sector",
+      value: { kind: "raw", period: "2026-Q4" },
+    });
+    expect(() => parseFilter("sector: last week")).toThrow();
+    expect(() => parseFilter("sector: bientot")).toThrow();
+    expect(parseFilter("workspace: Home")).toEqual({ type: "workspace", name: "Home" });
+    expect(parseFilter('workspace: "Side projects"')).toEqual({
+      type: "workspace",
+      name: "Side projects",
+    });
+  });
+
+  it("lit tracked avec une duree", () => {
+    expect(parseFilter("tracked > 1h")).toEqual({
+      type: "tracked",
+      occurrence: false,
+      op: ">",
+      minutes: 60,
+    });
+    expect(parseFilter("tracked occurrence <= 30m")).toEqual({
+      type: "tracked",
+      occurrence: true,
+      op: "<=",
+      minutes: 30,
+    });
+    expect(parseFilter("tracked = 0")).toEqual({
+      type: "tracked",
+      occurrence: false,
+      op: "=",
+      minutes: 0,
+    });
+    // A period after the word is not a duration: the bare keyword then the
+    // rest of the filter, as before.
+    expect(parseFilter("tracked & open")).toEqual({
+      type: "and",
+      left: { type: "keyword", name: "tracked" },
+      right: { type: "keyword", name: "open" },
+    });
+  });
+
+  it("lit les champs personnalises", () => {
+    expect(parseFilter("cost > 100")).toEqual({
+      type: "customField",
+      name: "cost",
+      op: ">",
+      value: { kind: "number", value: 100 },
+    });
+    expect(parseFilter("cost <= 99.5")).toEqual({
+      type: "customField",
+      name: "cost",
+      op: "<=",
+      value: { kind: "number", value: 99.5 },
+    });
+    expect(parseFilter('"Order date" <= friday')).toEqual({
+      type: "customField",
+      name: "Order date",
+      op: "<=",
+      value: { kind: "date", value: { kind: "relative", name: "friday" } },
+    });
+    expect(parseFilter("paid = true")).toEqual({
+      type: "customField",
+      name: "paid",
+      op: "=",
+      value: { kind: "bool", value: true },
+    });
+    expect(parseFilter('client = "Acme"')).toEqual({
+      type: "customField",
+      name: "client",
+      op: "=",
+      value: { kind: "text", value: "Acme" },
+    });
+    expect(parseFilter("no client")).toEqual({ type: "noCustomField", name: "client" });
+    // A grammar word is reached only quoted; bare it keeps its own meaning.
+    expect(parseFilter("no date")).toEqual({ type: "noField", field: "date" });
+    expect(parseFilter('"due" <= tomorrow')).toEqual({
+      type: "customField",
+      name: "due",
+      op: "<=",
+      value: { kind: "date", value: { kind: "relative", name: "tomorrow" } },
+    });
+    expect(() => parseFilter("no due")).toThrow();
+    expect(() => parseFilter("budget")).toThrow();
+  });
+});

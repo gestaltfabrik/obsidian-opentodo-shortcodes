@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { SyncEngine } from "../src/sync";
 import { ApiError } from "../src/api";
 import type { OpenTodoAPI } from "../src/api";
-import type { Membership, PurgeMarker, SyncOp, Task } from "../src/types";
+import type { Membership, PurgeMarker, SyncOp, Task, Workspace } from "../src/types";
 
 function op(field: string, value: unknown, entityId = "t1"): SyncOp {
   return { id: `op-${entityId}-${field}`, entity: "task", entityId, field, value, ts: 1, device: "phone" };
@@ -168,6 +168,8 @@ interface ServerState {
   purged: PurgeMarker[];
   /** Memberships the exchange reports (`memberships`). */
   memberships: Membership[];
+  /** Workspaces the exchange reports (`workspaces`). */
+  workspaces: Workspace[];
   /** What /api/v1/me answers (null: no `.me()` support, like a fake client). */
   me: Record<string, unknown> | null;
   /** Cursors the engine asked for, in order. */
@@ -184,6 +186,7 @@ function server(init: Partial<ServerState> & { ops?: SyncOp[] }): { api: OpenTod
     restTasks: [],
     purged: [],
     memberships: [],
+    workspaces: [],
     me: null,
     syncCalls: [],
     restCalls: 0,
@@ -205,6 +208,7 @@ function server(init: Partial<ServerState> & { ops?: SyncOp[] }): { api: OpenTod
         generation: state.generation ?? undefined,
         purged: state.purged,
         memberships: state.memberships,
+        workspaces: state.workspaces,
       };
     },
     async me() {
@@ -719,5 +723,135 @@ describe("completing a task and its subtasks", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+// ─── Conformite API 1.32 : champs perso, temps passe, workspaces ───
+
+describe("custom fields, time entries and workspaces", () => {
+  it("applies field and time_entry ops from the log", async () => {
+    const { api } = server({
+      ops: [
+        { id: "f1", entity: "field", entityId: "fd1", field: "name", value: "cost", ts: 1, device: "web" },
+        { id: "f2", entity: "field", entityId: "fd1", field: "type", value: "number", ts: 1, device: "web" },
+        { id: "f3", entity: "field", entityId: "fd1", field: "project_id", value: "p1", ts: 1, device: "web" },
+        { id: "e1", entity: "time_entry", entityId: "te1", field: "task_id", value: "t1", ts: 1, device: "web" },
+        { id: "e2", entity: "time_entry", entityId: "te1", field: "started_at", value: 1000, ts: 1, device: "web" },
+        { id: "e3", entity: "time_entry", entityId: "te1", field: "ended_at", value: 2000, ts: 1, device: "web" },
+      ],
+    });
+    const engine = new SyncEngine(api, { pollInterval: 100000 });
+
+    await engine.refresh();
+
+    expect(engine.fields.get("fd1")?.name).toBe("cost");
+    expect(engine.fields.get("fd1")?.type).toBe("number");
+    expect(engine.fields.get("fd1")?.project_id).toBe("p1");
+    expect(engine.timeEntries.get("te1")?.task_id).toBe("t1");
+    expect(engine.timeEntries.get("te1")?.ended_at).toBe(2000);
+    // Both are part of the cache snapshot, so an offline start keeps them.
+    const snap = engine.snapshot();
+    expect(snap.fields?.map((f) => f.id)).toEqual(["fd1"]);
+    expect(snap.timeEntries?.map((e) => e.id)).toEqual(["te1"]);
+  });
+
+  it("hydrates fields and time entries from the cache, and accepts a cache without them", () => {
+    const { api } = server({});
+    const withData = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCache: {
+        savedAt: 0,
+        tasks: [],
+        projects: [],
+        labels: [],
+        sections: [],
+        fields: [{ id: "fd1", name: "cost", type: "number", project_id: "p1", deleted_at: null }],
+        timeEntries: [{ id: "te1", task_id: "t1", started_at: 1000, ended_at: 2000, deleted_at: null }],
+      },
+    });
+    expect(withData.fields.get("fd1")?.name).toBe("cost");
+    expect(withData.timeEntries.get("te1")?.started_at).toBe(1000);
+
+    // A cache written before these entities existed has neither list.
+    const older = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCache: { savedAt: 0, tasks: [], projects: [], labels: [], sections: [] },
+    });
+    expect(older.fields.size).toBe(0);
+    expect(older.timeEntries.size).toBe(0);
+  });
+
+  it("reads custom fields and tracked time from REST at startup", async () => {
+    const api = {
+      getTasks: async () => [],
+      getProjects: async () => [],
+      getLabels: async () => [],
+      getSections: async () => [],
+      getFields: async () => [{ id: "fd1", name: "cost", type: "number", project_id: "p1" }],
+      getTimeEntries: async () => ({
+        entries: [{ id: "te1", taskId: "t1", startedAt: 1000, endedAt: 2000 }],
+      }),
+      sync: async () => ({
+        applied: 0,
+        duplicates: 0,
+        ops: [],
+        cursor: 1,
+        hasMore: false,
+        serverTime: 1,
+      }),
+    } as unknown as OpenTodoAPI;
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      await engine.retry();
+      engine.stop();
+
+      expect(engine.fields.get("fd1")?.name).toBe("cost");
+      expect(engine.timeEntries.get("te1")?.started_at).toBe(1000);
+      expect(engine.timeEntries.get("te1")?.ended_at).toBe(2000);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("learns the workspaces from the exchange, and resolves names", async () => {
+    const { api } = server({
+      workspaces: [
+        { id: "w1", name: "Home" },
+        { id: "w2", name: "Side projects" },
+        { id: "w3", name: "Default", default: true },
+      ],
+    });
+    const engine = new SyncEngine(api, { pollInterval: 100000 });
+
+    await engine.refresh();
+
+    expect(engine.workspaceIdsByName("home")).toEqual(["w1"]);
+    expect(engine.workspaceIdsByName("Side  projects ")).toEqual([]);
+    expect(engine.workspaceIdsByName("Side projects")).toEqual(["w2"]);
+    expect(engine.workspaceIdsByName("nowhere")).toEqual([]);
+    expect(engine.defaultWorkspaceId).toBe("w3");
+  });
+
+  it("drops the tracked time of a purged task", async () => {
+    const { api } = server({ purged: [{ entity: "task", entityId: "t1" }] });
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCache: {
+        savedAt: 0,
+        tasks: [task("t1", "gone")],
+        projects: [],
+        labels: [],
+        sections: [],
+        timeEntries: [
+          { id: "e1", task_id: "t1", started_at: 1, ended_at: 2, deleted_at: null },
+          { id: "e2", task_id: "t2", started_at: 1, ended_at: 2, deleted_at: null },
+        ],
+      },
+    });
+
+    await engine.refresh();
+
+    expect([...engine.timeEntries.keys()]).toEqual(["e2"]);
   });
 });

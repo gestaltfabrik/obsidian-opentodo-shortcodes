@@ -135,6 +135,8 @@ export const templates: typeof frTemplates = {
     "unexpected-text": (pos: number) => `${pos} 文字目に予期しないテキスト`,
     "expected-closing-paren": "閉じ括弧が必要です",
     "invalid-energy": (val: string) => `無効なエネルギーレベル: ${val}（deep、medium、low）`,
+    "invalid-request-status": (val: string) => `無効なリクエストの状態: ${val}（new、open、waiting、resolved、closed）`,
+    "invalid-sector": (val: string) => `無効なセクター: ${val}（this week、next month、2026-W44、2026-11、2026-Q4）`,
     "unknown-term": (pos: number) => `${pos} 文字目に不明な用語`,
     "expected-date": (pos: number) => `${pos} 文字目に日付が必要です`,
     "invalid-comparison": (field: string) => `${field} の比較は無効です: = のみ使用できます`,

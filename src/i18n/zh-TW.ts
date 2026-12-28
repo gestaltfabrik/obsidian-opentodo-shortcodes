@@ -135,6 +135,8 @@ export const templates: typeof frTemplates = {
     "unexpected-text": (pos: number) => `位置 ${pos} 有非預期的文字`,
     "expected-closing-paren": "預期右括號",
     "invalid-energy": (val: string) => `無效的精力等級：${val}（deep、medium、low）`,
+    "invalid-request-status": (val: string) => `無效的請求狀態：${val}（new、open、waiting、resolved、closed）`,
+    "invalid-sector": (val: string) => `無效的時段：${val}（this week、next month、2026-W44、2026-11、2026-Q4）`,
     "unknown-term": (pos: number) => `位置 ${pos} 有未知詞彙`,
     "expected-date": (pos: number) => `位置 ${pos} 預期日期值`,
     "invalid-comparison": (field: string) => `${field} 的比較無效：只接受 =`,

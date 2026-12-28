@@ -5,27 +5,34 @@ import type {
   Project,
   Label,
   Section,
+  CustomField,
+  TimeEntry,
   SyncOp,
   SyncResponse,
   DueDate,
   SyncCache,
   OutboxOp,
+  Workspace,
 } from "./types";
 import { OutboxQueue, isPendingTaskId, pendingTaskFromOp, pendingTaskId } from "./outbox";
 import {
+  blankField,
   blankLabel,
   blankProject,
   blankSection,
   blankTask,
+  blankTimeEntry,
+  normalizeField,
   normalizeLabel,
   normalizeProject,
   normalizeSection,
   normalizeTask,
+  normalizeTimeEntry,
   patchEntity,
 } from "./entities";
 import { classifyError, errorMessage, isOfflineFailure } from "./neterror";
 
-type Entity = Task | Project | Label | Section;
+type Entity = Task | Project | Label | Section | CustomField | TimeEntry;
 
 /**
  * How a write ended: applied on the server right away, or kept in the outbox
@@ -44,6 +51,10 @@ export interface SyncStore {
   readonly projects: Map<string, Project>;
   readonly labels: Map<string, Label>;
   readonly sections: Map<string, Section>;
+  /** Custom field definitions (the `field` entity), for the custom filters. */
+  readonly fields: Map<string, CustomField>;
+  /** Tracked time (the `time_entry` entity), for `tracked`. */
+  readonly timeEntries: Map<string, TimeEntry>;
   readonly loaded: boolean;
   readonly loadError: string | null;
   /** Account id of the signed-in user (from /api/v1/me), null until known. */
@@ -57,6 +68,15 @@ export interface SyncStore {
    * what `assigned: <name>` resolves to. Empty when the name is unknown.
    */
   memberIdsByName(name: string): string[];
+
+  /**
+   * Workspace ids whose name matches, ignoring case (plus the default
+   * workspace's id for the empty name): what `workspace: <name>` resolves to.
+   */
+  workspaceIdsByName(name: string): string[];
+
+  /** Id of the account's default workspace, or null until one was received. */
+  readonly defaultWorkspaceId: string | null;
 
   getProjectName(id: string | null): string | null;
   getLabelName(id: string): string | null;
@@ -77,6 +97,10 @@ export class SyncEngine implements SyncStore {
   projects: Map<string, Project> = new Map();
   labels: Map<string, Label> = new Map();
   sections: Map<string, Section> = new Map();
+  fields: Map<string, CustomField> = new Map();
+  timeEntries: Map<string, TimeEntry> = new Map();
+  /** The account's workspaces, replaced by every exchange (see noteWorkspaces). */
+  private workspaces: Workspace[] = [];
   /** The signed-in account, read from /api/v1/me (see noteMe). */
   myUserId: string | null = null;
   /**
@@ -212,6 +236,9 @@ export class SyncEngine implements SyncStore {
     fill(this.projects, (cache.projects ?? []).map(normalizeProject));
     fill(this.labels, (cache.labels ?? []).map(normalizeLabel));
     fill(this.sections, (cache.sections ?? []).map(normalizeSection));
+    // Optional in the cache (written by versions that did not keep them yet).
+    fill(this.fields, (cache.fields ?? []).map(normalizeField));
+    fill(this.timeEntries, (cache.timeEntries ?? []).map(normalizeTimeEntry));
     // Hydrated data counts as "loaded" only in the offline/error sense:
     // blocks render instantly; initialLoad() still refreshes from the API
     // and replaces everything authoritatively.
@@ -234,6 +261,8 @@ export class SyncEngine implements SyncStore {
       projects: [...this.projects.values()],
       labels: [...this.labels.values()],
       sections: [...this.sections.values()],
+      fields: [...this.fields.values()],
+      timeEntries: [...this.timeEntries.values()],
     };
   }
 
@@ -298,11 +327,21 @@ export class SyncEngine implements SyncStore {
     const mePromise = Promise.resolve()
       .then(() => this.api.me())
       .catch(() => null);
-    const [tasks, projects, labels, sections, me] = await Promise.all([
+    // Custom field definitions and tracked time also come from the log, but
+    // an install whose cursor is already past their ops would never get them:
+    // read from REST too, best effort (a server that refuses, a client
+    // without the route, leaves the maps as the ops will fill them).
+    const fieldsPromise = Promise.resolve()
+      .then(() => this.api.getFields())
+      .catch(() => null);
+    const entriesPromise = this.fetchTimeEntries().catch(() => null);
+    const [tasks, projects, labels, sections, fields, entries, me] = await Promise.all([
       this.api.getTasks(),
       this.api.getProjects(),
       this.api.getLabels(),
       this.api.getSections(),
+      fieldsPromise,
+      entriesPromise,
       mePromise,
     ]);
     this.noteMe(me);
@@ -317,6 +356,14 @@ export class SyncEngine implements SyncStore {
     for (const l of labels) this.labels.set(l.id, normalizeLabel(l));
     this.sections.clear();
     for (const s of sections) this.sections.set(s.id, normalizeSection(s));
+    if (fields) {
+      this.fields.clear();
+      for (const f of fields) this.fields.set(f.id, normalizeField(f));
+    }
+    if (entries) {
+      this.timeEntries.clear();
+      for (const e of entries) this.timeEntries.set(e.id, e);
+    }
     this.materializeOutbox();
     this.notifyCacheChange();
 
@@ -367,6 +414,13 @@ export class SyncEngine implements SyncStore {
     return this.deviceId;
   }
 
+  /** The tracked time of a task the server purged: it goes with the task. */
+  private dropTimeEntries(taskId: string): void {
+    for (const [id, entry] of [...this.timeEntries]) {
+      if (entry.task_id === taskId) this.timeEntries.delete(id);
+    }
+  }
+
   /** Apply a batch of ops; returns how many were applied. */
   private applyOps(ops: SyncOp[]): number {
     for (const op of ops) {
@@ -392,6 +446,7 @@ export class SyncEngine implements SyncStore {
         case "task":
           if (this.tasks.delete(entityId)) removed++;
           this.outbox.dropTask(entityId);
+          this.dropTimeEntries(entityId);
           break;
         case "project":
           if (this.projects.delete(entityId)) removed++;
@@ -402,10 +457,14 @@ export class SyncEngine implements SyncStore {
             if (task.project_id !== entityId) continue;
             this.tasks.delete(task.id);
             this.outbox.dropTask(task.id);
+            this.dropTimeEntries(task.id);
             removed++;
           }
           for (const section of [...this.sections.values()]) {
             if (section.project_id === entityId) this.sections.delete(section.id);
+          }
+          for (const field of [...this.fields.values()]) {
+            if (field.project_id === entityId) this.fields.delete(field.id);
           }
           break;
         case "label":
@@ -413,6 +472,9 @@ export class SyncEngine implements SyncStore {
           break;
         case "section":
           if (this.sections.delete(entityId)) removed++;
+          break;
+        case "time_entry":
+          if (this.timeEntries.delete(entityId)) removed++;
           break;
         default:
           // Notes, comments, reminders, time entries: entities this client
@@ -474,6 +536,58 @@ export class SyncEngine implements SyncStore {
     }
   }
 
+  /**
+   * The account's workspaces: sent with every exchange and replaced each time
+   * (a directory, not a sync scope). What `workspace: <name>` resolves
+   * against, and which one is the default for a task without one.
+   */
+  private noteWorkspaces(resp: SyncResponse): void {
+    if (!resp.workspaces) return;
+    this.workspaces = resp.workspaces.filter((w) => typeof w?.id === "string" && w.id.length > 0);
+  }
+
+  workspaceIdsByName(name: string): string[] {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return [];
+    return this.workspaces
+      .filter((w) => (w.name ?? "").toLowerCase() === wanted)
+      .map((w) => w.id);
+  }
+
+  get defaultWorkspaceId(): string | null {
+    return this.workspaces.find((w) => w.default === true)?.id ?? null;
+  }
+
+  /**
+   * The account's tracked time, page by page (`nextCursor`). Only the two
+   * dates matter here: `tracked` sums (ended_at - started_at) per task, and
+   * a running entry (ended_at null) counts up to now.
+   */
+  private async fetchTimeEntries(): Promise<TimeEntry[]> {
+    const entries: TimeEntry[] = [];
+    let cursor: string | undefined;
+    // A cap, so a huge account cannot turn the startup load into a long
+    // chain of requests: 20 pages of 500 entries. Past that the oldest
+    // entries are left out and `tracked` under-counts.
+    for (let page = 0; page < 20; page++) {
+      const resp = await this.api.getTimeEntries({ cursor, limit: 500 });
+      for (const raw of resp.entries ?? []) {
+        if (!raw?.id) continue;
+        entries.push(
+          normalizeTimeEntry({
+            id: raw.id,
+            task_id: raw.taskId,
+            started_at: raw.startedAt,
+            ended_at: raw.endedAt ?? null,
+          }),
+        );
+      }
+      if (!resp.nextCursor) break;
+      cursor = resp.nextCursor;
+    }
+    return entries;
+  }
+
   memberIdsByName(name: string): string[] {
     const wanted = name.trim().toLowerCase();
     if (!wanted) return [];
@@ -531,6 +645,7 @@ export class SyncEngine implements SyncStore {
     if (resp.generation) this.generation = resp.generation;
     this.noteRejected(resp);
     this.noteMemberships(resp);
+    this.noteWorkspaces(resp);
     let applied = this.applyOps(resp.ops) + this.applyPurged(resp);
     this.cursor = resp.cursor;
     while (resp.hasMore) {
@@ -538,6 +653,7 @@ export class SyncEngine implements SyncStore {
       resp = await this.requestOps();
       this.noteRejected(resp);
       this.noteMemberships(resp);
+      this.noteWorkspaces(resp);
       applied += this.applyOps(resp.ops) + this.applyPurged(resp);
       this.cursor = resp.cursor;
       // A server answering hasMore with the same cursor would keep this loop
@@ -569,6 +685,12 @@ export class SyncEngine implements SyncStore {
         break;
       case "section":
         this.applyEntityOp(this.sections, op, blankSection);
+        break;
+      case "field":
+        this.applyEntityOp(this.fields, op, blankField);
+        break;
+      case "time_entry":
+        this.applyEntityOp(this.timeEntries, op, blankTimeEntry);
         break;
     }
   }

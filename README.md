@@ -171,8 +171,9 @@ due = this week
 | `deferred` | `deferred` | Tasks whose start date is in the future |
 | `morning`, `afternoon` | `morning` | Tasks set for that part of the day |
 | `evening` | `evening` | Tasks set for the evening |
-| `blocked` | `blocked` | Blocked tasks |
-| `unblocked`, `available` | `unblocked` | Tasks that are not blocked |
+| `blocked` | `blocked` | Tasks waiting for another task that is still open (a completed, deleted or unknown blocker stops blocking) |
+| `unblocked` | `unblocked` | Tasks not waiting for any open task |
+| `available` | `available` | Tasks that can be done now: not blocked, not waiting behind an earlier step of a sequential project or section, not parked (`someday`), not starting later |
 | `habit` | `habit` | Habit tasks |
 | `recurring` | `recurring` | Recurring tasks |
 | `subtask` | `subtask` | Subtasks |
@@ -188,8 +189,25 @@ due = this week
 | `no estimate` | `no estimate` | Tasks without an estimate |
 | `has subtasks` | `has subtasks` | Tasks with at least one subtask |
 | `no subtasks` | `no subtasks` | Tasks without subtasks |
+| `origin`, `no origin` | `origin` | Tasks that know where they came from, and the others |
+| `origin: value` | `origin: github` | The origin's provider (`github`, `linear`, `todoist`…), or its kind when it has none (`url`, `email`, `obsidian`, `note`) |
+| `notes`, `no notes` | `notes` | Tasks whose description holds something (not blank space), and the others |
+| `energy`, `no energy` | `energy` | Tasks with an energy level set, and the others |
+| `sector`, `no sector` | `sector` | Tasks planned for a time sector, and the others |
+| `carried` | `carried` | Tasks whose sector ended before today's week, month or quarter |
+| `sector: value` | `sector: this week` | A sector: `this week`, `next week`, `this month`, `next month`, `this quarter`, `next quarter`, or a period (`2026-W44`, `2026-11`, `2026-Q4`) |
+| `no section` | `no section` | Tasks in no section, or in one that was deleted or belongs to another project |
+| `billable` | `billable` | Billable tasks, by their own flag or their project's |
+| `request`, `request: status` | `request: new` | Service desk requests (tasks with a requester), and those of one status: `new`, `open`, `waiting`, `resolved`, `closed` (an empty or unknown status reads as `open`) |
+| `area` | `area` | Tasks whose project is an area |
+| `workspace: name` | `workspace: Home` | Tasks of that workspace (its project's, or its own without a project) |
+| `tracked`, `tracked …` | `tracked > 1h` | Tracked time: `tracked` (at least a minute), `tracked > 1h`, `tracked <= 30m`, `tracked = 0`; `tracked occurrence` does the same on a repeating task's current occurrence |
+| `field <op> value` | `cost > 100` | A custom field of the task's project: `"Order date" <= friday`, `paid = true`, `client = Acme`. Quote a name that has a space or that is a word the grammar uses (`"due" <= tomorrow`) |
+| `no field` | `no client` | Tasks of a project that defines the field, with no value for it |
 
 Two of them can also be written as a field comparison, because that is what people type: `due = no date` (`due = no time`, `deadline = no deadline`, `start = no start`) means the bare `no date` keyword, and `priority = p2` (or `priority = 2`) means `p2`. The block builder always writes the short form.
+
+A word that is not a term above is read as a **custom field** name, as in the app: `cost > 100`, `no client`. A name that no project defines is not an error, it simply matches nothing. The words the grammar already uses (`due`, `no`, `notes`, `assigned`, `p1`…) keep their meaning, so a field of that name is reached only quoted (`"due" <= tomorrow`).
 
 Three kinds of row the server still returns are hidden, as OpenTodo's apps hide them: a **skipped habit day** (the occurrence record a skip writes, which is not a completion even though it carries a completion date), a **graduated habit** (in no list, projection or Today limit in the app) and the **tasks of an archived section** (the app moves the section and its tasks to the project's folded "Archived sections" group, which the plugin does not draw).
 
@@ -318,8 +336,12 @@ Filters and quick-add understand French keywords and date values. The English sy
 | `un jour` / `un de ces jours` | `someday` |
 | `reporté` / `disponible` | `deferred` / `available` |
 | `assigné` / `non assigné` | `assigned` / `unassigned` |
+| `origine` / `énergie` / `secteur` | `origin` / `energy` / `sector` |
+| `facturable` / `demande` / `domaine` | `billable` / `request` / `area` |
+| `suivi` | `tracked` |
+| `sans origine` / `sans note` / `sans énergie` / `sans secteur` / `sans section` | `no origin` / `no notes` / `no energy` / `no sector` / `no section` |
 
-Two prefixed filters also take a French name: `assigné:` for `assignee:` (with `moi` for `me`, `aucun`, `personne` for `none` and `quelqu'un` for `any`) and `estimation:` for `estimate`.
+Some prefixed filters also take a French name: `assigné:` for `assignee:` (with `moi` for `me`, `aucun`, `personne` for `none` and `quelqu'un` for `any`), `estimation:` for `estimate`, `origine:` for `origin:`, `secteur:` for `sector:`, `demande:` for `request:`, and `espace:` for `workspace:`.
 
 The compared fields themselves stay English, even in French: write `due = today`, `completed = today` (not `terminé = today`).
 

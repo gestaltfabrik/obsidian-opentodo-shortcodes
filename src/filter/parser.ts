@@ -19,7 +19,33 @@ export type FilterNode =
   | { type: "energy"; value: "deep" | "medium" | "low" }
   | { type: "assignee"; value: string }
   | { type: "estimate"; op: CompareOp; minutes: number }
-  | { type: "noField"; field: NoFieldName };
+  | { type: "noField"; field: NoFieldName }
+  /** `origin: github`, `origin: obsidian`…: the origin's provider or kind. */
+  | { type: "origin"; value: string }
+  /** `request: new` and the other service desk statuses. */
+  | { type: "request"; value: string }
+  /** `sector: this week` / `sector: 2026-W44`. */
+  | { type: "sector"; value: SectorValue }
+  /** `workspace: Home`. */
+  | { type: "workspace"; name: string }
+  /** `tracked > 1h`, `tracked occurrence <= 30m`. */
+  | { type: "tracked"; occurrence: boolean; op: CompareOp; minutes: number }
+  /** `cost > 100`, `"Order date" <= friday`, `paid = true`: a custom field. */
+  | { type: "customField"; name: string; op: CompareOp; value: CustomValue }
+  /** `no client`: a task of a project that defines the field, with no value. */
+  | { type: "noCustomField"; name: string };
+
+/** Value of `sector:`: a relative period, or a stored one (2026-W44…). */
+export type SectorValue =
+  | { kind: "period"; prefix: PeriodPrefix; unit: PeriodUnit }
+  | { kind: "raw"; period: string };
+
+/** Right-hand side of a custom field comparison, by the field's type. */
+export type CustomValue =
+  | { kind: "number"; value: number }
+  | { kind: "bool"; value: boolean }
+  | { kind: "date"; value: DateValue }
+  | { kind: "text"; value: string };
 
 export type CompareOp = "<" | "<=" | "=" | ">=" | ">" | "before" | "after";
 
@@ -58,6 +84,20 @@ const KEYWORD_SPELLINGS = {
   "has subtasks": ["has subtasks", "avec sous-tâche"],
   completed: ["completed", "terminé"],
   open: ["open", "ouvert"],
+  origin: ["origin", "origine"],
+  notes: ["notes", "note"],
+  energy: ["energy", "énergie"],
+  sector: ["sector", "secteur"],
+  // No French word: "reporté" is already `deferred` (a start date after today).
+  carried: ["carried"],
+  billable: ["billable", "facturable"],
+  request: ["request", "demande"],
+  area: ["area", "domaine"],
+  // `tracked` and `tracked occurrence` are read by their own branch in
+  // parseAtom (they take an optional duration): the names live here so
+  // KeywordName carries them and evalKeyword stays exhaustive.
+  tracked: ["tracked", "suivi"],
+  "tracked occurrence": ["tracked occurrence"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type KeywordName = keyof typeof KEYWORD_SPELLINGS;
@@ -76,6 +116,11 @@ const NO_FIELD_SPELLINGS = {
   labels: ["no labels", "sans étiquette"],
   estimate: ["no estimate", "sans estimation"],
   subtasks: ["no subtasks", "sans sous-tâche"],
+  origin: ["no origin", "sans origine"],
+  notes: ["no notes", "sans note"],
+  energy: ["no energy", "sans énergie"],
+  sector: ["no sector", "sans secteur"],
+  section: ["no section", "sans section"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type NoFieldName = keyof typeof NO_FIELD_SPELLINGS;
@@ -317,6 +362,33 @@ function parseUnary(s: TokenStream): FilterNode {
 function parseAtom(s: TokenStream): FilterNode {
   s.skipWhitespace();
 
+  // `tracked`, `tracked occurrence`, with an optional duration comparison:
+  // read before the keywords, because `tracked > 1h` starts with the word
+  // `tracked` (which bare is the keyword "at least one minute"). The position
+  // is restored when no comparison follows, so the keyword table still gets
+  // the bare word.
+  {
+    const savedPos = s.pos;
+    const word = s.matchWord("tracked") ? "tracked" : s.matchWord("suivi") ? "suivi" : null;
+    if (word) {
+      let occurrence = false;
+      if (s.matchWord("occurrence")) occurrence = true;
+      const afterKeyword = s.pos;
+      s.skipWhitespace();
+      const op = tryReadOp(s);
+      if (op) {
+        const minutes = readDurationMinutes(s);
+        if (minutes !== null) return { type: "tracked", occurrence, op, minutes };
+      }
+      // No comparison: the bare keyword ("at least one minute of tracked
+      // time"). The position stops after the words read, not after the
+      // operator that failed.
+      s.pos = afterKeyword;
+      return { type: "keyword", name: occurrence ? "tracked occurrence" : "tracked" };
+    }
+    s.pos = savedPos;
+  }
+
   // Two-word keywords: "no date", "sans projet", etc. Longest first so
   // "un de ces jours" wins over "un jour".
   for (const { spelling, node } of MULTI_WORD_KEYWORDS) {
@@ -398,12 +470,37 @@ function parseAtom(s: TokenStream): FilterNode {
   }
 
   // energy:
-  if (s.match("energy:")) {
+  if (s.match("energy:") || s.match("énergie:")) {
     const val = s.readName().toLowerCase();
     if (val === "deep" || val === "medium" || val === "low") {
       return { type: "energy", value: val };
     }
     throw new ParseError(tp("invalid-energy")(val), s.pos + 1);
+  }
+
+  // origin:value, the origin's provider (github, linear…) or its kind (url,
+  // email, obsidian…) when it has no provider.
+  if (s.match("origin:") || s.match("origine:")) {
+    return { type: "origin", value: s.readName().toLowerCase() };
+  }
+
+  // request:status, a service desk request's status.
+  if (s.match("request:") || s.match("demande:")) {
+    const val = s.readName().toLowerCase();
+    if (!REQUEST_STATUSES.includes(val)) {
+      throw new ParseError(tp("invalid-request-status")(val), s.pos + 1);
+    }
+    return { type: "request", value: val };
+  }
+
+  // sector: this week / next month / 2026-W44 / 2026-11 / 2026-Q4.
+  if (s.match("sector:") || s.match("secteur:")) {
+    return sectorNode(s);
+  }
+
+  // workspace: Home (a name, quoted when it has a space).
+  if (s.match("workspace:") || s.match("espace:")) {
+    return { type: "workspace", name: s.readMultiWordName() };
   }
 
   // section:
@@ -468,7 +565,158 @@ function parseAtom(s: TokenStream): FilterNode {
     }
   }
 
+  // `no <name>`: a custom field with no value. The keyword table was tried
+  // above (`no date`, `no section`…), so what reaches here names a field.
+  const noField = tryReadNoCustomField(s);
+  if (noField) return noField;
+
+  // `cost > 100`, `"Order date" <= friday`, `paid = true`: a custom field
+  // comparison. Last, so every built-in term wins over a field of the same
+  // name; a name that no project defines matches nothing, as in the app.
+  const custom = tryReadCustomField(s);
+  if (custom) return custom;
+
   throw new ParseError(tp("unknown-term")(s.pos + 1), s.pos + 1);
+}
+
+/** The statuses `request:` accepts (a task's unknown status reads as open). */
+export const REQUEST_STATUSES = ["new", "open", "waiting", "resolved", "closed"];
+
+/**
+ * `sector:` value: a relative period ("this week", "next month", French
+ * words too) or a stored period ("2026-W44", "2026-11", "2026-Q4").
+ */
+function sectorNode(s: TokenStream): FilterNode {
+  s.skipWhitespace();
+  const period = matchPeriodWords(s.remaining());
+  if (period) {
+    if (period.prefix === "last") {
+      throw new ParseError(tp("invalid-sector")(s.remaining().slice(0, period.length)), s.pos + 1);
+    }
+    s.pos += period.length;
+    return { type: "sector", value: { kind: "period", prefix: period.prefix, unit: period.unit } };
+  }
+  const raw = s.remaining().match(/^(\d{4}-(?:W\d{2}|\d{2}|Q[1-4]))(?!\d)/i);
+  if (raw) {
+    s.pos += raw[0].length;
+    return { type: "sector", value: { kind: "raw", period: raw[1].toUpperCase() } };
+  }
+  const word = s.remaining().split(/[\s&|!()=<>]/)[0] ?? "";
+  throw new ParseError(tp("invalid-sector")(word), s.pos + 1);
+}
+
+/**
+ * `no <name>` for a custom field, consuming nothing when the name is a
+ * reserved word or there is none.
+ */
+function tryReadNoCustomField(s: TokenStream): FilterNode | null {
+  const savedPos = s.pos;
+  if (!s.matchWord("no") && !s.matchWord("sans")) return null;
+  s.skipWhitespace();
+  let field: { name: string; quoted: boolean };
+  try {
+    field = readCustomFieldName(s);
+  } catch {
+    s.pos = savedPos;
+    return null;
+  }
+  if (!field.quoted && isReservedName(field.name)) {
+    s.pos = savedPos;
+    return null;
+  }
+  return { type: "noCustomField", name: field.name };
+}
+
+/** `name <cmp> value` for a custom field, consuming nothing on failure. */
+function tryReadCustomField(s: TokenStream): FilterNode | null {
+  const savedPos = s.pos;
+  s.skipWhitespace();
+  let field: { name: string; quoted: boolean };
+  try {
+    field = readCustomFieldName(s);
+  } catch {
+    s.pos = savedPos;
+    return null;
+  }
+  if (!field.quoted && isReservedName(field.name)) {
+    s.pos = savedPos;
+    return null;
+  }
+  s.skipWhitespace();
+  const op = tryReadOp(s);
+  if (!op) {
+    s.pos = savedPos;
+    return null;
+  }
+  const value = readCustomValue(s);
+  if (!value) {
+    s.pos = savedPos;
+    return null;
+  }
+  return { type: "customField", name: field.name, op, value };
+}
+
+/**
+ * A custom field name: a bare word, or a quoted name (which may hold spaces
+ * and may be a grammar word: `"due" <= tomorrow`).
+ */
+function readCustomFieldName(s: TokenStream): { name: string; quoted: boolean } {
+  s.skipWhitespace();
+  const quoted = s.peek() === '"';
+  return { name: s.readName(), quoted };
+}
+
+/**
+ * True when a bare (unquoted) name is a word the grammar already uses: those
+ * keep their meaning, so a field of that name is reached only quoted.
+ */
+function isReservedName(name: string): boolean {
+  return RESERVED_WORDS.has(name.toLowerCase());
+}
+
+/** Grammar words that a bare custom field name may not be. */
+const RESERVED_WORDS = new Set<string>([
+  "due", "created", "deadline", "start", "completed", "no", "sans", "priority",
+  "estimate", "estimation", "assignee", "assigné", "p1", "p2", "p3", "p4",
+  "this", "last", "next", "before", "after", "true", "false",
+  ...KEYWORD_ENTRIES.map((e) => e.spelling.toLowerCase()),
+  ...Object.keys(NO_FIELD_SPELLINGS).flatMap((k) => NO_FIELD_SPELLINGS[k as NoFieldName]),
+]);
+
+/** The value after a custom field comparison, by the field's type. */
+function readCustomValue(s: TokenStream): CustomValue | null {
+  const savedPos = s.pos;
+  s.skipWhitespace();
+  if (s.peek() === '"') {
+    try {
+      return { kind: "text", value: s.readName() };
+    } catch {
+      s.pos = savedPos;
+      return null;
+    }
+  }
+  const word = s.remaining().match(/^[^\s"&|!()=<>]+/)?.[0] ?? "";
+  const lower = word.toLowerCase();
+  if (lower === "true" || lower === "false") {
+    s.pos += word.length;
+    return { kind: "bool", value: lower === "true" };
+  }
+  if (/^-?\d+(\.\d+)?$/.test(word)) {
+    s.pos += word.length;
+    return { kind: "number", value: Number(word) };
+  }
+  // A date (friday, this week, 2026-12-05, 3 days…): readDateValue throws on
+  // anything else, and the position goes back for the text reading below.
+  try {
+    const date = readDateValue(s);
+    return { kind: "date", value: date };
+  } catch {
+    s.pos = savedPos;
+  }
+  const text = s.remaining().match(/^[^\s"&|!()=<>]+/)?.[0] ?? "";
+  if (!text) return null;
+  s.pos += text.length;
+  return { kind: "text", value: text };
 }
 
 /** `assignee:` / `assignee =` value: none, any, or an account id or pattern. */
