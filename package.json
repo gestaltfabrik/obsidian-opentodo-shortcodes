@@ -1,6 +1,6 @@
 {
   "name": "obsidian-opentodo-shortcodes",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "description": "Display and manage OpenTodo tasks inline with filter shortcodes",
   "main": "main.js",
   "scripts": {
