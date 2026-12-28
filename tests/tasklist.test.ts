@@ -233,8 +233,8 @@ describe("pageTasks", () => {
   });
 
   it("tells what a click on show more reveals: the step, capped by what is left", () => {
-    // The button announces `next`, and a click adds it: `more: 2` on 5 rows
-    // used to show "Show more (3)" (the remaining count) and reveal 2.
+    // A click adds `next`: the step, capped by what is left. The button
+    // announces `remaining` (see the renderer).
     const first = pageTasks(items, { limit: null, more: 2, visible: 2 });
     expect(first.remaining).toBe(3);
     expect(first.next).toBe(2);

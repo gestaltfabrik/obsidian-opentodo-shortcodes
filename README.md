@@ -274,7 +274,7 @@ more: 10
 | `sort: title` | Alphabetical sort | all |
 | `sort: … desc` | Reverse any sort order (e.g. `sort: due desc`) | all |
 | `limit: N` | Show only the first N tasks | `sort`, `sections`, `subtasks` |
-| `more: N` | Show N tasks then a "Show more" button that loads N more | `sort`, `sections`, `subtasks` |
+| `more: N` | Show N tasks then a "Show more" button that loads N more; the button shows how many tasks are still hidden (e.g. "Show more (10)") | `sort`, `sections`, `subtasks` |
 | `subtasks` | Show subtasks indented under their parent | `sort`, `limit`, `more`, `sections` |
 | `sections` | Group tasks by section with headers | `sort`, `limit`, `more`, `subtasks` |
 | `show: completed` | Include completed tasks (shown struck through at the end of the list) | all |

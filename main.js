@@ -5614,15 +5614,24 @@ function occurrenceStart(task, ctx) {
   }
   return since;
 }
-function fieldApplies(field, task) {
+function fieldApplies(field, task, engine) {
   if (field.deleted_at) return false;
-  return !!task.project_id && field.project_id === task.project_id;
+  if (!task.project_id) return false;
+  if (field.project_id) {
+    if (field.project_id === task.project_id) return true;
+    return engine.getProjectAncestors(task.project_id).includes(field.project_id);
+  }
+  if (field.workspace_id === "*") return true;
+  const project = engine.projects.get(task.project_id);
+  const projectWorkspace = project?.workspace_id ?? engine.defaultWorkspaceId ?? null;
+  const fieldWorkspace = field.workspace_id ?? engine.defaultWorkspaceId ?? null;
+  return fieldWorkspace === projectWorkspace;
 }
 function evalCustomField(name, op, value, task, engine) {
   const wanted = name.toLowerCase();
   for (const field of engine.fields.values()) {
     if ((field.name ?? "").toLowerCase() !== wanted) continue;
-    if (!fieldApplies(field, task)) continue;
+    if (!fieldApplies(field, task, engine)) continue;
     const raw = task.fields?.[field.id];
     if (field.type !== "checkbox" && (raw === void 0 || raw === null || raw === "")) continue;
     if (compareCustomValue(field, op, value, raw)) return true;
@@ -5667,7 +5676,7 @@ function evalNoCustomField(name, task, engine) {
   const wanted = name.toLowerCase();
   for (const field of engine.fields.values()) {
     if ((field.name ?? "").toLowerCase() !== wanted) continue;
-    if (!fieldApplies(field, task)) continue;
+    if (!fieldApplies(field, task, engine)) continue;
     const raw = task.fields?.[field.id];
     if (raw === void 0 || raw === null || raw === "") return true;
   }
@@ -7261,23 +7270,23 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     const listEl = el.createDiv({ cls: "ot-task-list" });
     this.renderTaskItems(listEl, page.display);
     if (page.showMore) {
-      this.moreButton(el, page.next, () => {
+      this.moreButton(el, page.remaining, () => {
         this.visibleCount += page.next;
         this.render();
       });
     }
   }
   /**
-   * "Show N more" button under a block or a section: the click grows the
+   * "Show more (N)" button under a block or a section: the click grows the
    * visible rows by one step and redraws (where the count lives stays with
-   * the caller). N is what the click reveals (see Page.next): it used to be
-   * the number of hidden rows, so a `more: 2` block announced "Show more
-   * (10)" and revealed two.
+   * the caller). N is the number of rows still hidden (Page.remaining), so a
+   * reader sees how much is left; the click itself adds the step
+   * (Page.next), which is the `more` option capped by what is left.
    */
-  moreButton(parent, reveal, grow) {
+  moreButton(parent, remaining, grow) {
     const btn = parent.createEl("button", {
       cls: "ot-more-btn",
-      text: tf("show-more")(reveal)
+      text: tf("show-more")(remaining)
     });
     btn.addEventListener("click", grow);
   }
@@ -7303,7 +7312,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     const listEl = wrapper.createDiv({ cls: "ot-task-list" });
     this.renderRows(listEl, page.display, subtasksByParent);
     if (page.showMore) {
-      this.moreButton(wrapper, page.next, () => {
+      this.moreButton(wrapper, page.remaining, () => {
         this.sectionVisibleCounts.set(sectionKey, page.visible + page.next);
         this.render();
       });

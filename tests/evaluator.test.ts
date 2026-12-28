@@ -1154,4 +1154,36 @@ describe("evaluateFilter - vocabulaire des filtres de l'app (API 1.32)", () => {
     expect(filterTasks("no budget", e, tasks)).toEqual([]);
     expect(filterTasks("budget > 10", e, tasks)).toEqual([]);
   });
+
+  it("custom fields: workspace, global and parent-project definitions", () => {
+    const e = vocabEngine();
+    // A workspace field of w1 (Home), not the default workspace (w2).
+    e.fields.set("w1f", { id: "w1f", name: "budget", type: "number", workspace_id: "w1", deleted_at: null });
+    // A global field (`"*"`): every project of the account.
+    e.fields.set("gf", { id: "gf", name: "owner", type: "text", workspace_id: "*", deleted_at: null });
+    // A workspace field with no workspace id: the default workspace (w2).
+    e.fields.set("df", { id: "df", name: "memo", type: "text", workspace_id: null, deleted_at: null });
+    // A field of the Zone project: it reaches its sub-project `sub` too.
+    e.fields.set("pf", { id: "pf", name: "phase", type: "text", project_id: "zone", deleted_at: null });
+    const tasks = [
+      makeTask({ title: "home valued", project_id: "home", fields: { w1f: 50, gf: "Anna", df: "x" } }),
+      makeTask({ title: "home empty", project_id: "home" }),
+      makeTask({ title: "work valued", project_id: "work", fields: { w1f: 999, gf: "Zoe", df: "default" } }),
+      makeTask({ title: "sub valued", project_id: "sub", fields: { pf: "plan" } }),
+      // A task without a project has no custom fields.
+      makeTask({ title: "inbox", project_id: null, fields: { gf: "Anna" } }),
+    ];
+    // budget is a field of workspace w1: only the Home project's tasks count.
+    expect(filterTasks("budget > 10", e, tasks).map((t) => t.title)).toEqual(["home valued"]);
+    expect(filterTasks("no budget", e, tasks).map((t) => t.title)).toEqual(["home empty"]);
+    // owner is global: every project's task counts, the inbox task does not.
+    expect(filterTasks("owner = Anna", e, tasks).map((t) => t.title)).toEqual(["home valued"]);
+    expect(filterTasks("owner = Zoe", e, tasks).map((t) => t.title)).toEqual(["work valued"]);
+    // memo belongs to the default workspace: Work and the Zone sub-project.
+    expect(filterTasks("memo = default", e, tasks).map((t) => t.title)).toEqual(["work valued"]);
+    expect(filterTasks("no memo", e, tasks).map((t) => t.title)).toEqual(["sub valued"]);
+    // phase is Zone's own field: its sub-project's task counts, the others do not.
+    expect(filterTasks("phase = plan", e, tasks).map((t) => t.title)).toEqual(["sub valued"]);
+    expect(filterTasks("no phase", e, tasks)).toEqual([]);
+  });
 });

@@ -126,6 +126,13 @@ export interface CustomField {
   /** text, number, date, choice, choices, link or checkbox. */
   type: string;
   project_id?: string | null;
+  /**
+   * Set when the field is not the project's own: a workspace id makes it a
+   * workspace field (every project of that workspace), "*" a global field
+   * (every project of the account), null the default workspace's. Absent for
+   * a field defined on a project.
+   */
+  workspace_id?: string | null;
   /** A choice field's options, one per line. */
   options?: string;
   deleted_at?: number | null;

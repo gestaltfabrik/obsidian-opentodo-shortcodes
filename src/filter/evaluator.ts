@@ -561,10 +561,27 @@ function occurrenceStart(task: Task, ctx: EvalContext): number {
   return since;
 }
 
-/** True when a custom field definition applies to a task's project. */
-function fieldApplies(field: CustomField, task: Task): boolean {
+/**
+ * True when a custom field definition applies to a task's project. A
+ * definition reaches the tasks of its own project, of the projects below it
+ * (its sub-projects), of its workspace (a workspace field), or of every
+ * project of the account (a global field, `workspace_id: "*"`). A task
+ * without a project has no custom fields, as in the app: the server checks
+ * the values against "the live definitions of the task's project".
+ */
+function fieldApplies(field: CustomField, task: Task, engine: SyncStore): boolean {
   if (field.deleted_at) return false;
-  return !!task.project_id && field.project_id === task.project_id;
+  if (!task.project_id) return false;
+  if (field.project_id) {
+    if (field.project_id === task.project_id) return true;
+    return engine.getProjectAncestors(task.project_id).includes(field.project_id);
+  }
+  if (field.workspace_id === "*") return true;
+  const project = engine.projects.get(task.project_id);
+  const projectWorkspace = project?.workspace_id ?? engine.defaultWorkspaceId ?? null;
+  // A workspace field with no workspace_id belongs to the default workspace.
+  const fieldWorkspace = field.workspace_id ?? engine.defaultWorkspaceId ?? null;
+  return fieldWorkspace === projectWorkspace;
 }
 
 /** `cost > 100`, `"Order date" <= friday`, `paid = true`: one custom field. */
@@ -578,7 +595,7 @@ function evalCustomField(
   const wanted = name.toLowerCase();
   for (const field of engine.fields.values()) {
     if ((field.name ?? "").toLowerCase() !== wanted) continue;
-    if (!fieldApplies(field, task)) continue;
+    if (!fieldApplies(field, task, engine)) continue;
     const raw = task.fields?.[field.id];
     // A checkbox is never "no value": an unset box is unchecked.
     if (field.type !== "checkbox" && (raw === undefined || raw === null || raw === "")) continue;
@@ -636,7 +653,7 @@ function evalNoCustomField(name: string, task: Task, engine: SyncStore): boolean
   const wanted = name.toLowerCase();
   for (const field of engine.fields.values()) {
     if ((field.name ?? "").toLowerCase() !== wanted) continue;
-    if (!fieldApplies(field, task)) continue;
+    if (!fieldApplies(field, task, engine)) continue;
     const raw = task.fields?.[field.id];
     if (raw === undefined || raw === null || raw === "") return true;
   }

@@ -375,7 +375,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     this.renderTaskItems(listEl, page.display);
 
     if (page.showMore) {
-      this.moreButton(el, page.next, () => {
+      this.moreButton(el, page.remaining, () => {
         this.visibleCount += page.next;
         this.render();
       });
@@ -383,16 +383,16 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   }
 
   /**
-   * "Show N more" button under a block or a section: the click grows the
+   * "Show more (N)" button under a block or a section: the click grows the
    * visible rows by one step and redraws (where the count lives stays with
-   * the caller). N is what the click reveals (see Page.next): it used to be
-   * the number of hidden rows, so a `more: 2` block announced "Show more
-   * (10)" and revealed two.
+   * the caller). N is the number of rows still hidden (Page.remaining), so a
+   * reader sees how much is left; the click itself adds the step
+   * (Page.next), which is the `more` option capped by what is left.
    */
-  private moreButton(parent: HTMLElement, reveal: number, grow: () => void) {
+  private moreButton(parent: HTMLElement, remaining: number, grow: () => void) {
     const btn = parent.createEl("button", {
       cls: "ot-more-btn",
-      text: tf("show-more")(reveal),
+      text: tf("show-more")(remaining),
     });
     btn.addEventListener("click", grow);
   }
@@ -438,7 +438,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     this.renderRows(listEl, page.display, subtasksByParent);
 
     if (page.showMore) {
-      this.moreButton(wrapper, page.next, () => {
+      this.moreButton(wrapper, page.remaining, () => {
         this.sectionVisibleCounts.set(sectionKey, page.visible + page.next);
         this.render();
       });

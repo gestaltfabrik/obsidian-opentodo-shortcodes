@@ -253,10 +253,9 @@ export interface Page<T> {
   /** Rows hidden below the slice. */
   remaining: number;
   /**
-   * Rows a click on "show more" reveals: the step, capped by what is left.
-   * This is the number the button announces, so the label and the click
-   * cannot disagree (the label used to show `remaining` while a click only
-   * revealed `more`).
+   * Rows a click on "show more" adds: the step (`more`), capped by what is
+   * left. The button itself announces `remaining` (how much is still
+   * hidden), so the reader sees what a click will not hide from them.
    */
   next: number;
 }
