@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { SyncEngine } from "../src/sync";
+import { ApiError } from "../src/api";
 import type { OpenTodoAPI } from "../src/api";
-import type { SyncOp, Task } from "../src/types";
+import type { Membership, PurgeMarker, SyncOp, Task } from "../src/types";
 
 function op(field: string, value: unknown, entityId = "t1"): SyncOp {
   return { id: `op-${entityId}-${field}`, entity: "task", entityId, field, value, ts: 1, device: "phone" };
@@ -163,6 +164,12 @@ interface ServerState {
   generation: string | null;
   ops: SyncOp[];
   restTasks: Task[];
+  /** Purge markers the exchange reports (`purged`). */
+  purged: PurgeMarker[];
+  /** Memberships the exchange reports (`memberships`). */
+  memberships: Membership[];
+  /** What /api/v1/me answers (null: no `.me()` support, like a fake client). */
+  me: Record<string, unknown> | null;
   /** Cursors the engine asked for, in order. */
   syncCalls: number[];
   /** The whole request bodies, in order. */
@@ -175,6 +182,9 @@ function server(init: Partial<ServerState> & { ops?: SyncOp[] }): { api: OpenTod
     generation: null,
     ops: [],
     restTasks: [],
+    purged: [],
+    memberships: [],
+    me: null,
     syncCalls: [],
     restCalls: 0,
     syncBodies: [],
@@ -193,7 +203,17 @@ function server(init: Partial<ServerState> & { ops?: SyncOp[] }): { api: OpenTod
         hasMore: false,
         serverTime: 1,
         generation: state.generation ?? undefined,
+        purged: state.purged,
+        memberships: state.memberships,
       };
+    },
+    async me() {
+      return state.me;
+    },
+    // A queued write never goes through on this server: a bad moment, so the
+    // queue is kept (what a test about the queue content needs).
+    async updateTask() {
+      throw new ApiError(503, "OpenTodo API 503: unavailable");
     },
     async getTasks() {
       state.restCalls++;
@@ -493,6 +513,209 @@ describe("pagination guard", () => {
       expect(calls).toBeLessThan(10);
       await engine.refresh();
       engine.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+// ─── Conformité API 1.32 : purge, membres, compte (28/12/2026) ───
+
+describe("purge markers", () => {
+  it("removes a purged task and the queued op that touched it", async () => {
+    const { api } = server({ purged: [{ entity: "task", entityId: "t1" }] });
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCache: {
+        savedAt: 0,
+        tasks: [task("t1", "gone for good"), task("t2", "kept")],
+        projects: [],
+        labels: [],
+        sections: [],
+      },
+      initialOutbox: [
+        { id: "op-1", kind: "update", payload: { title: "edited offline" }, taskId: "t1", createdAt: 1 },
+        { id: "op-2", kind: "update", payload: { title: "edited offline" }, taskId: "t2", createdAt: 2 },
+      ],
+    });
+
+    await engine.refresh();
+
+    expect(engine.tasks.has("t1")).toBe(false);
+    expect(engine.tasks.has("t2")).toBe(true);
+    // The queued write for the purged task went with it; the other one stays.
+    expect(engine.pendingCount).toBe(1);
+  });
+
+  it("removes a purged project with its sections and tasks", async () => {
+    const { api } = server({ purged: [{ entity: "project", entityId: "p1" }] });
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCache: {
+        savedAt: 0,
+        tasks: [
+          { ...task("t1", "in the project"), project_id: "p1" },
+          task("t2", "in the inbox"),
+        ],
+        projects: [{ id: "p1", name: "Jardin", parent_id: null, deleted_at: 1 }],
+        labels: [],
+        sections: [{ id: "s1", name: "Old", project_id: "p1", deleted_at: null }],
+      },
+    });
+
+    await engine.refresh();
+
+    expect(engine.projects.has("p1")).toBe(false);
+    expect(engine.sections.has("s1")).toBe(false);
+    expect([...engine.tasks.keys()]).toEqual(["t2"]);
+  });
+
+  it("ignores the markers of entities this client does not keep", async () => {
+    const { api } = server({
+      purged: [
+        { entity: "note", entityId: "n1" },
+        { entity: "comment", entityId: "c1" },
+      ],
+    });
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCache: { savedAt: 0, tasks: [task("t1", "kept")], projects: [], labels: [], sections: [] },
+    });
+    await engine.refresh();
+    expect([...engine.tasks.keys()]).toEqual(["t1"]);
+  });
+});
+
+describe("memberships and the account", () => {
+  it("learns the members' names and emails from the exchange", async () => {
+    const { api } = server({
+      memberships: [
+        {
+          projectId: "p1",
+          role: "owner",
+          ownerId: "u1",
+          members: [
+            { userId: "u1", name: "Sam Lee", email: "sam@example.com", role: "owner" },
+            { userId: "u2", name: "Ada", email: "ada@example.com", role: "editor" },
+          ],
+        },
+      ],
+    });
+    const engine = new SyncEngine(api, { pollInterval: 100000 });
+
+    await engine.refresh();
+
+    expect(engine.memberIdsByName("sam lee")).toEqual(["u1"]);
+    expect(engine.memberIdsByName("SAM@example.com")).toEqual(["u1"]);
+    expect(engine.memberIdsByName("ada")).toEqual(["u2"]);
+    expect(engine.memberIdsByName("nobody")).toEqual([]);
+    expect(engine.memberIdsByName("")).toEqual([]);
+  });
+
+  it("reads the account id and keep_open_subtasks from /api/v1/me", async () => {
+    const { api } = server({
+      me: {
+        user: { id: "acct-me", name: "Andrei", email: "andrei@example.com" },
+        keep_open_subtasks: true,
+      },
+    });
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      await engine.retry();
+      engine.stop();
+
+      expect(engine.myUserId).toBe("acct-me");
+      expect(engine.keepOpenSubtasks).toBe(true);
+      expect(engine.memberIdsByName("andrei")).toEqual(["acct-me"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the defaults when /api/v1/me answers nothing", async () => {
+    const { api } = server({ me: null });
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      await engine.retry();
+      engine.stop();
+
+      expect(engine.myUserId).toBeNull();
+      expect(engine.keepOpenSubtasks).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("completing a task and its subtasks", () => {
+  /** A server that records the PATCHes it receives. */
+  function pushApi(tasks: Task[], me: Record<string, unknown>) {
+    const updates: Array<{ id: string; patch: Partial<Task> }> = [];
+    const api = {
+      getTasks: async () => tasks.map((t) => ({ ...t })),
+      getProjects: async () => [],
+      getLabels: async () => [],
+      getSections: async () => [],
+      sync: async () => ({
+        applied: 0,
+        duplicates: 0,
+        ops: [],
+        cursor: 1,
+        hasMore: false,
+        serverTime: 1,
+      }),
+      me: async () => me,
+      updateTask: async (id: string, patch: Partial<Task>) => {
+        updates.push({ id, patch });
+        const found = tasks.find((t) => t.id === id)!;
+        return { ...found, ...patch };
+      },
+    } as unknown as OpenTodoAPI;
+    return { api, updates };
+  }
+
+  function family(): Task[] {
+    const parent = task("p", "parent");
+    const child = task("c", "child");
+    child.parent_id = "p";
+    return [parent, child];
+  }
+
+  it("completes the open subtasks too by default, as the app does", async () => {
+    const { api, updates } = pushApi(family(), {
+      user: { id: "acct-me", name: "Me" },
+      keep_open_subtasks: false,
+    });
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      await engine.retry();
+      engine.stop();
+
+      await engine.pushCompleteTask("p");
+
+      expect(updates.map((u) => u.id).sort()).toEqual(["c", "p"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("leaves the subtasks open when the account keeps open subtasks", async () => {
+    const { api, updates } = pushApi(family(), {
+      user: { id: "acct-me", name: "Me" },
+      keep_open_subtasks: true,
+    });
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      await engine.retry();
+      engine.stop();
+
+      await engine.pushCompleteTask("p");
+
+      expect(updates.map((u) => u.id)).toEqual(["p"]);
     } finally {
       vi.unstubAllGlobals();
     }

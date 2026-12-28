@@ -610,3 +610,116 @@ describe("evaluateFilter — entities rebuilt from sync ops (B4)", () => {
     expect(filterTasks("no project", engine, [shell]).map((t) => t.id)).toEqual(["shell-2"]);
   });
 });
+
+// ─── Conformité API 1.32 : vocabulaire et règles de visibilité (28/12/2026) ───
+
+describe("evaluateFilter - assignment vocabulary of the app", () => {
+  const { engine } = setupEngine();
+
+  it("reads the assigned / unassigned keywords", () => {
+    const tasks = [
+      makeTask({ title: "bob", assignee_id: "acct-bob" }),
+      makeTask({ title: "free", assignee_id: null }),
+    ];
+    expect(filterTasks("assigned", engine, tasks).map((t) => t.title)).toEqual(["bob"]);
+    expect(filterTasks("unassigned", engine, tasks).map((t) => t.title)).toEqual(["free"]);
+    expect(filterTasks("!assigned", engine, tasks).map((t) => t.title)).toEqual(["free"]);
+    expect(filterTasks("assigné", engine, tasks).map((t) => t.title)).toEqual(["bob"]);
+    expect(filterTasks("non assigné", engine, tasks).map((t) => t.title)).toEqual(["free"]);
+  });
+
+  it("resolves assigned: me against the account id read from /me", () => {
+    const mine = new MockSyncEngine();
+    mine.myUserId = "acct-me";
+    const tasks = [
+      makeTask({ title: "mine", assignee_id: "acct-me" }),
+      makeTask({ title: "bobs", assignee_id: "acct-bob" }),
+      makeTask({ title: "free", assignee_id: null }),
+    ];
+    expect(filterTasks("assigned: me", mine, tasks).map((t) => t.title)).toEqual(["mine"]);
+    expect(filterTasks("assignee:me", mine, tasks).map((t) => t.title)).toEqual(["mine"]);
+    // The account id is unknown until /me answered: nothing matches, rather
+    // than every task.
+    expect(filterTasks("assigned: me", engine, tasks)).toEqual([]);
+  });
+
+  it("resolves assigned: <name or email> against the members, ignoring case", () => {
+    const shared = new MockSyncEngine();
+    shared.members = [
+      { id: "acct-sam", name: "Sam Lee", email: "sam@example.com" },
+      { id: "acct-ada", name: "Ada", email: "ada@example.com" },
+    ];
+    const tasks = [
+      makeTask({ title: "sams", assignee_id: "acct-sam" }),
+      makeTask({ title: "adas", assignee_id: "acct-ada" }),
+      makeTask({ title: "free", assignee_id: null }),
+    ];
+    expect(filterTasks('assigned: "Sam Lee"', shared, tasks).map((t) => t.title)).toEqual(["sams"]);
+    expect(filterTasks('assigned: "sam lee"', shared, tasks).map((t) => t.title)).toEqual(["sams"]);
+    expect(filterTasks("assigned: sam@example.com", shared, tasks).map((t) => t.title)).toEqual([
+      "sams",
+    ]);
+    expect(filterTasks("assigned: ada", shared, tasks).map((t) => t.title)).toEqual(["adas"]);
+    // An unknown name matches nothing, and so does a name on an unassigned task.
+    expect(filterTasks("assigned: nobody", shared, tasks)).toEqual([]);
+    // The account id, with wildcards, still works: the plugin's own spelling.
+    expect(filterTasks("assignee:acct-s*", shared, tasks).map((t) => t.title)).toEqual(["sams"]);
+  });
+});
+
+describe("evaluateFilter - visibility rules of the app (API 1.32)", () => {
+  const { engine, inProgress } = setupEngine();
+
+  it("hides a skipped habit record, even from completed", () => {
+    // A skipped habit day writes an occurrence record with completed_at and
+    // skipped: true. Not a completion: the app hides it from Completed too.
+    const tasks = [
+      makeTask({ title: "done", completed_at: Date.now() }),
+      makeTask({ title: "skipped", completed_at: Date.now(), skipped: true }),
+      makeTask({ title: "open" }),
+    ];
+    expect(filterTasks("today | !today", engine, tasks).map((t) => t.title)).toEqual(["open"]);
+    expect(filterTasks("completed", engine, tasks).map((t) => t.title)).toEqual(["done"]);
+    expect(
+      evaluateFilter(parseFilter("today | !today"), tasks, engine, { includeCompleted: true })
+        .map((t) => t.title),
+    ).toEqual(["done", "open"]);
+  });
+
+  it("neither completed nor open for a skipped record", () => {
+    // The visibility filter drops it first; the keywords must agree when the
+    // task reaches them by another path.
+    const skipped = makeTask({ title: "skipped", completed_at: Date.now(), skipped: true });
+    const only = [skipped];
+    expect(filterTasks("completed", engine, only)).toEqual([]);
+    expect(filterTasks("open", engine, only)).toEqual([]);
+  });
+
+  it("hides a graduated habit, and the habit filter lets it go", () => {
+    const tasks = [
+      makeTask({ title: "running", habit: true }),
+      makeTask({ title: "graduated", habit: true, habit_graduated_at: Date.now() }),
+      makeTask({ title: "plain" }),
+    ];
+    expect(filterTasks("today | !today", engine, tasks).map((t) => t.title)).toEqual([
+      "running",
+      "plain",
+    ]);
+    expect(filterTasks("habit", engine, tasks).map((t) => t.title)).toEqual(["running"]);
+  });
+
+  it("hides the tasks of an archived section", () => {
+    const archived = makeSection({ name: "Old", project_id: "proj-work", archived_at: Date.now() });
+    engine.sections.set(archived.id, archived);
+    const tasks = [
+      makeTask({ title: "live", section_id: inProgress.id }),
+      makeTask({ title: "archived", section_id: archived.id }),
+      makeTask({ title: "no section" }),
+    ];
+    expect(filterTasks("today | !today", engine, tasks).map((t) => t.title)).toEqual([
+      "live",
+      "no section",
+    ]);
+    expect(filterTasks("section:Old", engine, tasks)).toEqual([]);
+  });
+});

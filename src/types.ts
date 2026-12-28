@@ -29,6 +29,16 @@ export interface Task {
   blocked_by?: string[];
   recurrence?: string | null;
   habit?: boolean;
+  /**
+   * Set on the occurrence record a skipped habit day writes (the record also
+   * carries `completed_at`): not a completion, the app hides it everywhere.
+   */
+  skipped?: boolean;
+  /**
+   * When the habit was graduated (unix ms): a graduated habit is in no list,
+   * projection or Today limit, its records stay.
+   */
+  habit_graduated_at?: number | null;
   assignee_id?: string | null;
   origin?: TaskOrigin | null;
   fields?: Record<string, unknown>;
@@ -71,6 +81,12 @@ export interface Section {
   name: string;
   project_id: string;
   deleted_at: number | null;
+  /**
+   * When the section was archived (unix ms): the app shows an archived
+   * section, and its tasks, under a folded "Archived sections" group of the
+   * project instead of the project's list and board.
+   */
+  archived_at?: number | null;
   position?: number;
 }
 
@@ -106,6 +122,31 @@ export interface SyncResponse {
    * own, so this is empty today; read anyway so a refusal is never silent.
    */
   rejected?: Array<{ id: string; reason: string }>;
+  /**
+   * The caller's memberships, one entry per shared project, with its members
+   * (name and email): what `assigned: <name>` resolves against. Additive.
+   */
+  memberships?: Membership[];
+  /**
+   * Purge markers: entities removed from the server for good (Trash emptied,
+   * retention job). The client deletes the rows and any outbox op for them.
+   * Additive, listed by the docs as ignorable for older clients.
+   */
+  purged?: PurgeMarker[];
+}
+
+/** One project membership of the account, as the sync response lists it. */
+export interface Membership {
+  projectId: string;
+  role?: string;
+  ownerId?: string;
+  members?: Array<{ userId: string; name?: string; email?: string; role?: string }>;
+}
+
+/** One purged entity of the sync response (`purged`). */
+export interface PurgeMarker {
+  entity: string;
+  entityId: string;
 }
 
 /** Kind of write kept in the offline outbox. */

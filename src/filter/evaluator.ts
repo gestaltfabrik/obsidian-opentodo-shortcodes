@@ -20,6 +20,13 @@ export function evaluateFilter(
   }
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
+    // A skipped habit day writes an occurrence record (with completed_at)
+    // that is not a completion: OpenTodo returns it in lists like any task,
+    // the app hides it from Completed and from every filter.
+    if (task.skipped) return false;
+    // A graduated habit is in no list, projection or Today limit; its
+    // records stay, the series itself leaves every view.
+    if (task.habit_graduated_at) return false;
     if (!includeCompleted && task.completed_at) return false;
     // A task whose project is archived, trashed or simply unknown is hidden,
     // as the OpenTodo apps do: deleting a project leaves its tasks' project_id
@@ -28,6 +35,13 @@ export function evaluateFilter(
     if (task.project_id) {
       const proj = engine.projects.get(task.project_id);
       if (!proj || proj.deleted_at || proj.archived) return false;
+    }
+    // An archived section and its tasks leave the project's list and board
+    // for its folded "Archived sections" group: hidden here too, the same
+    // rule as an archived project.
+    if (task.section_id) {
+      const sec = engine.sections.get(task.section_id);
+      if (sec?.archived_at) return false;
     }
     return evalNode(filter, task, engine, parentIds);
   });
@@ -98,10 +112,21 @@ function evalNode(
       return evalNoField(node.field, task, parentIds);
 
     case "assignee": {
-      const assigned = !!task.assignee_id;
-      if (node.value === "none") return !assigned;
-      if (node.value === "any") return assigned;
-      return assigned && matchWildcard(node.value, task.assignee_id!);
+      const id = task.assignee_id ?? null;
+      if (node.value === "none") return !id;
+      if (node.value === "any") return !!id;
+      if (!id) return false;
+      // `assigned: me`: the account id is read from /api/v1/me, unknown until
+      // the connection has read it (it used to be compared against nothing,
+      // so `assignee:me` never matched).
+      if (node.value === "me") return engine.myUserId !== null && id === engine.myUserId;
+      // The account id, wildcards allowed: what the plugin's own `assignee:`
+      // spelling always took.
+      if (matchWildcard(node.value, id)) return true;
+      // `assigned: <name or email>`, the spelling OpenTodo's Filters page
+      // documents: a member of that name or email, ignoring case. An unknown
+      // name matches nothing.
+      return engine.memberIdsByName(node.value).includes(id);
     }
 
     case "estimate": {
@@ -264,7 +289,12 @@ function evalKeyword(name: KeywordName, task: Task, parentIds: Set<string>): boo
     case "available":
       return (task.blocked_by?.length ?? 0) === 0;
     case "habit":
-      return task.habit === true;
+      // A graduated habit is in no view, this filter included.
+      return task.habit === true && !task.habit_graduated_at;
+    case "assigned":
+      return !!task.assignee_id;
+    case "unassigned":
+      return !task.assignee_id;
     case "recurring":
       return task.recurrence !== null && task.recurrence !== undefined;
     case "subtask":
@@ -275,9 +305,11 @@ function evalKeyword(name: KeywordName, task: Task, parentIds: Set<string>): boo
     // rebuilt from sync ops may not carry the field yet (undefined), and it
     // must not be "open" for one filter and completed for another.
     case "completed":
-      return !!task.completed_at;
+      // A skipped habit record carries completed_at and is not a completion:
+      // neither completed nor open, like the app reads it.
+      return !!task.completed_at && !task.skipped;
     case "open":
-      return !task.completed_at;
+      return !task.completed_at && !task.skipped;
     default: {
       // Exhaustiveness guard: the keyword table in parser.ts is the source of
       // KeywordName, so adding a keyword there without a case here fails the

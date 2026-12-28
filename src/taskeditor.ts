@@ -3,10 +3,8 @@ import { t } from "./i18n";
 import { dueEquals } from "./dates";
 import { parseQuickAdd } from "./quickadd";
 import { noticeForFailure } from "./notices";
-import { NameModal } from "./namemodal";
-import { createTokenEntity } from "./tokencreate";
+import { promptCreateToken } from "./tokencreate";
 import type { CreatedToken } from "./tokencreate";
-import { listNames } from "./autocomplete";
 import { confirmDeleteTask } from "./deletetask";
 import type { SyncEngine, SyncStore } from "./sync";
 import type { Task, DueDate, Project, Label } from "./types";
@@ -71,6 +69,19 @@ export function buildTaskPatch(task: Task, draft: TaskDraft, engine: SyncStore):
 function dueToText(due: DueDate | null): string {
   if (!due) return "";
   return due.time ? `${due.date} ${due.time}` : due.date;
+}
+
+/**
+ * Plain-text size limit the API puts on a task's `description` (64 KB): a
+ * longer PATCH is refused with 400 invalid_input. Counted in UTF-8 bytes, the
+ * stricter reading of "64 KB" - a text of 30 000 accented characters already
+ * takes more than 64 000 bytes.
+ */
+export const MAX_DESCRIPTION_BYTES = 64 * 1024;
+
+/** True when the description is longer than the API accepts. */
+export function descriptionTooLong(text: string): boolean {
+  return new TextEncoder().encode(text).length > MAX_DESCRIPTION_BYTES;
 }
 
 /** Option value of the "new project" entry in the project select. */
@@ -288,6 +299,17 @@ export class TaskEditorModal extends Modal {
 
     const save = async () => {
       if (this.busy) return;
+      // A description over the API's 64 KB is refused with a 400: said here,
+      // with the modal still open and the text kept, instead of a failed
+      // save. Only a description this edit changed is checked: one already
+      // too long (written elsewhere) must not block a title or date change.
+      if (
+        descInput.value !== (this.task.description ?? "")
+        && descriptionTooLong(descInput.value)
+      ) {
+        new Notice(t("editor.description-too-long"));
+        return;
+      }
       const draft: TaskDraft = {
         title: titleInput.value,
         dueText: dueInput.value,
@@ -347,24 +369,9 @@ export class TaskEditorModal extends Modal {
     }, 10);
   }
 
-  /**
-   * Ask for a name and create that project (#) or label (@), reusing the
-   * dialog of the "Create a project/label" commands. `onCreated` runs with
-   * the entity the server just created: going back through a name lookup
-   * would be ambiguous (an archived project may carry the same name, and it
-   * stays out of the autocomplete list).
-   */
+  /** Ask for a name and create that project (#) or label (@). */
   private promptCreate(prefix: "#" | "@", onCreated: (created: CreatedToken) => void): void {
-    new NameModal(this.app, {
-      title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
-      placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
-      existing: () => listNames(this.engine, prefix),
-      onSubmit: async (name) => {
-        const created = await createTokenEntity(this.engine, prefix, name);
-        if (created) onCreated(created);
-        return created !== null;
-      },
-    }).open();
+    promptCreateToken(this.app, this.engine, prefix, onCreated);
   }
 
   /** Label above a control; the control itself is appended by the caller. */

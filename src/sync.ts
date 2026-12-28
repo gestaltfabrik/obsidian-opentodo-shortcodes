@@ -46,9 +46,17 @@ export interface SyncStore {
   readonly sections: Map<string, Section>;
   readonly loaded: boolean;
   readonly loadError: string | null;
+  /** Account id of the signed-in user (from /api/v1/me), null until known. */
+  readonly myUserId: string | null;
 
   refresh(): Promise<void>;
   retry(): Promise<void>;
+
+  /**
+   * Account ids of the members whose name or email matches, ignoring case:
+   * what `assigned: <name>` resolves to. Empty when the name is unknown.
+   */
+  memberIdsByName(name: string): string[];
 
   getProjectName(id: string | null): string | null;
   getLabelName(id: string): string | null;
@@ -69,6 +77,16 @@ export class SyncEngine implements SyncStore {
   projects: Map<string, Project> = new Map();
   labels: Map<string, Label> = new Map();
   sections: Map<string, Section> = new Map();
+  /** The signed-in account, read from /api/v1/me (see noteMe). */
+  myUserId: string | null = null;
+  /**
+   * The account keeps its open subtasks open when a task is completed (the
+   * app's own setting, read from /api/v1/me): `pushCompleteTask` then stops
+   * cascading to the descendants.
+   */
+  keepOpenSubtasks = false;
+  /** Members seen so far (name and email), for `assigned: <name>`. */
+  private members = new Map<string, { name: string; email: string }>();
 
   private listeners: Set<() => void> = new Set();
   /**
@@ -274,12 +292,20 @@ export class SyncEngine implements SyncStore {
   }
 
   private async initialLoad() {
-    const [tasks, projects, labels, sections] = await Promise.all([
+    // The account itself, best effort: its id (`assigned: me`) and
+    // `keep_open_subtasks`. Started in its own microtask so a client without
+    // `me()` (or a server that refuses it) cannot take the load down with it.
+    const mePromise = Promise.resolve()
+      .then(() => this.api.me())
+      .catch(() => null);
+    const [tasks, projects, labels, sections, me] = await Promise.all([
       this.api.getTasks(),
       this.api.getProjects(),
       this.api.getLabels(),
       this.api.getSections(),
+      mePromise,
     ]);
+    this.noteMe(me);
     // The API is JSON over the wire: nothing guarantees it carries every
     // field the types declare (an older server, a partial answer). Normalise
     // on the way in, once, rather than guarding every reader.
@@ -350,6 +376,54 @@ export class SyncEngine implements SyncStore {
   }
 
   /**
+   * Purge markers: the server removed these entities for good (Trash emptied,
+   * retention job), so no op of theirs will ever come. They leave the maps and
+   * the outbox drops what it still holds for them: the server discards late
+   * ops for a purged entity, and a queued write would otherwise replay
+   * against a row that no longer exists. Returns how many rows were removed.
+   */
+  private applyPurged(resp: SyncResponse): number {
+    const markers = resp.purged;
+    if (!markers || markers.length === 0) return 0;
+    let removed = 0;
+    for (const marker of markers) {
+      const { entity, entityId } = marker;
+      switch (entity) {
+        case "task":
+          if (this.tasks.delete(entityId)) removed++;
+          this.outbox.dropTask(entityId);
+          break;
+        case "project":
+          if (this.projects.delete(entityId)) removed++;
+          // Purging a project purges its tasks and sections with it. The
+          // markers name them one by one too; removing them here as well
+          // keeps the store in step even when a page stops mid-cascade.
+          for (const task of [...this.tasks.values()]) {
+            if (task.project_id !== entityId) continue;
+            this.tasks.delete(task.id);
+            this.outbox.dropTask(task.id);
+            removed++;
+          }
+          for (const section of [...this.sections.values()]) {
+            if (section.project_id === entityId) this.sections.delete(section.id);
+          }
+          break;
+        case "label":
+          if (this.labels.delete(entityId)) removed++;
+          break;
+        case "section":
+          if (this.sections.delete(entityId)) removed++;
+          break;
+        default:
+          // Notes, comments, reminders, time entries: entities this client
+          // does not keep.
+          break;
+      }
+    }
+    return removed;
+  }
+
+  /**
    * Ops the server refused one by one (`rejected: [{ id, reason }]`, for
    * example `not_a_member` on an `assignee_id` write). The plugin sends no ops
    * of its own, so the list is empty today: this only makes sure a refusal
@@ -362,11 +436,66 @@ export class SyncEngine implements SyncStore {
   }
 
   /**
-   * One sync exchange request at the current cursor. No `features`: the only
-   * one the API documents is `push_only` (write-only devices), and this client
-   * pulls (B13 sent `clock_skew`, an encryption error code, which meant
-   * nothing there and would break the exchange if the server ever validated
-   * the list).
+   * The account as `/api/v1/me` describes it: its id and name (the
+   * `assigned:` filter, which used to compare against nothing) and
+   * `keep_open_subtasks` (the app keeps a completed task's subtasks open when
+   * the account asks for it; the plugin cascaded either way).
+   */
+  private noteMe(me: Record<string, unknown> | null): void {
+    if (!me) return;
+    const user = me.user as Record<string, unknown> | undefined;
+    const id = typeof user?.id === "string" ? user.id : null;
+    if (id) {
+      this.myUserId = id;
+      this.noteMember(id, user?.name, user?.email);
+    }
+    this.keepOpenSubtasks = me.keep_open_subtasks === true;
+  }
+
+  /** One known member: the id `assigned:` compares, the name it looks up. */
+  private noteMember(userId: string, name: unknown, email: unknown): void {
+    this.members.set(userId, {
+      name: typeof name === "string" ? name : "",
+      email: typeof email === "string" ? email : "",
+    });
+  }
+
+  /**
+   * Remember the members the exchange reports (`memberships`, one list per
+   * shared project): what `assigned: <name or email>` resolves against.
+   */
+  private noteMemberships(resp: SyncResponse): void {
+    for (const membership of resp.memberships ?? []) {
+      for (const member of membership.members ?? []) {
+        if (typeof member?.userId === "string" && member.userId) {
+          this.noteMember(member.userId, member.name, member.email);
+        }
+      }
+    }
+  }
+
+  memberIdsByName(name: string): string[] {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return [];
+    const ids: string[] = [];
+    for (const [id, member] of this.members) {
+      if (member.name.toLowerCase() === wanted || member.email.toLowerCase() === wanted) {
+        ids.push(id);
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * One sync exchange request at the current cursor. No `features`: the list
+   * the docs give (`clock_skew`, `backfill_ack`, `latest_docs`, `push_only`,
+   * `invalid_ops`) names protocol additions, each of which changes what the
+   * server answers, and this client implements none of them. Sending one
+   * would be claiming to handle it: `push_only` is for a device that only
+   * writes and this one pulls, `latest_docs` drops ops the client has to be
+   * able to merge, and `invalid_ops` makes the server refuse a bad op alone
+   * instead of the whole batch. (B13 sent `clock_skew`, an encryption error
+   * code that meant nothing here.)
    */
   private requestOps(): Promise<SyncResponse> {
     return this.api.sync({
@@ -401,13 +530,15 @@ export class SyncEngine implements SyncStore {
     }
     if (resp.generation) this.generation = resp.generation;
     this.noteRejected(resp);
-    let applied = this.applyOps(resp.ops);
+    this.noteMemberships(resp);
+    let applied = this.applyOps(resp.ops) + this.applyPurged(resp);
     this.cursor = resp.cursor;
     while (resp.hasMore) {
       const cursorBefore = this.cursor;
       resp = await this.requestOps();
       this.noteRejected(resp);
-      applied += this.applyOps(resp.ops);
+      this.noteMemberships(resp);
+      applied += this.applyOps(resp.ops) + this.applyPurged(resp);
       this.cursor = resp.cursor;
       // A server answering hasMore with the same cursor would keep this loop
       // going for good, and syncInFlight would never clear: every later
@@ -815,11 +946,16 @@ export class SyncEngine implements SyncStore {
    * same, and the server does not cascade (the client sends one write per
    * task). Completing the parent alone would leave it done with open
    * subtasks once the app reads it.
+   *
+   * An account that asked to keep its open subtasks open (`keep_open_subtasks`
+   * in /api/v1/me) gets the single write instead: cascading then contradicts
+   * the setting the app itself follows.
    */
   async pushCompleteTask(id: string): Promise<WriteOutcome> {
     const task = this.tasks.get(id);
     if (!task) return "sent";
     const at = Date.now();
+    if (this.keepOpenSubtasks) return this.patchOrQueue(id, { completed_at: at });
     const open = this.descendantIds(id).filter((childId) => !this.tasks.get(childId)?.completed_at);
     let outcome = await this.patchOrQueue(id, { completed_at: at });
     for (const childId of open) {

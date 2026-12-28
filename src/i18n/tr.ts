@@ -80,6 +80,8 @@ export const strings: typeof frStrings = {
   "editor.description": "Açıklama",
   "editor.save": "Kaydet",
   "task-saved": "Görev güncellendi",
+  "editor.description-too-long": "Açıklama çok uzun: OpenTodo en fazla 64 KB saklar.",
+  "connect-read-token": "Bu API anahtarı salt okunur: eşitleme için tam erişimli bir anahtar gerekir (Ayarlar → Entegrasyonlar → API anahtarları).",
   "command.not-configured": "OpenTodo: bağlı değil — eklenti ayarları",
   "builder.title": "Blok oluştur",
   "builder.filter": "Filtre",
@@ -163,7 +165,7 @@ export const templates: typeof frTemplates = {
   "load-error": (msg) => `Görevler yüklenemedi: ${msg}`,
   "connected": (version) => `OpenTodo ${version} ile bağlandı`,
   "settings.connected-desc": (url, user, version) =>
-    `${url} adresine ${user} olarak bağlandı · OpenTodo ${version}`,
+    version ? `${url} adresine ${user} olarak bağlandı · OpenTodo ${version}` : `${url} adresine ${user} olarak bağlandı`,
   "credits.made-by": () => " — ",
   "credits.report-bug": () => ({
     before: "",

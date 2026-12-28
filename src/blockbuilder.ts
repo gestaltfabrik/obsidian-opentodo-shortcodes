@@ -36,7 +36,7 @@ interface BuilderOptions {
 }
 
 const DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
-const KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
+const KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "assigned", "unassigned", "completed", "no date", "no project", "no labels"];
 
 /**
  * Modal that lets users assemble an `opentodo` code block through UI

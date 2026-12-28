@@ -80,6 +80,8 @@ export const strings: typeof frStrings = {
   "editor.description": "説明",
   "editor.save": "保存",
   "task-saved": "タスクを更新しました",
+  "editor.description-too-long": "説明が長すぎます：OpenTodo は最大 64 KB まで保存します。",
+  "connect-read-token": "この APIトークンは読み取り専用です：同期にはフルアクセストークンが必要です（設定 → 連携 → APIトークン）。",
   "command.not-configured": "OpenTodo: 未接続 — プラグインの設定",
   "builder.title": "ブロックを作成",
   "builder.filter": "フィルター",
@@ -163,7 +165,7 @@ export const templates: typeof frTemplates = {
   "load-error": (msg) => `タスクを読み込めませんでした：${msg}`,
   "connected": (version) => `OpenTodo ${version} に接続しました`,
   "settings.connected-desc": (url, user, version) =>
-    `${url} に ${user} として接続済み · OpenTodo ${version}`,
+    version ? `${url} に ${user} として接続済み · OpenTodo ${version}` : `${url} に ${user} として接続済み`,
   "credits.made-by": () => " 作者：",
   "credits.report-bug": () => ({
     before: "",

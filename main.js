@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => OpenTodoShortcodesPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian14 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_SETTINGS = {
@@ -228,6 +228,23 @@ var OutboxQueue = class {
     if (!this.removeUpdates(taskId)) return false;
     this.notify();
     return true;
+  }
+  /**
+   * Remove every queued op that touches a task the server purged for good
+   * (updates and a queued deletion alike): the task no longer exists there,
+   * so a replay could only fail, and the server discards late ops for a
+   * purged entity anyway. Returns true when something was removed.
+   */
+  dropTask(taskId) {
+    let dropped = false;
+    for (let i = this.ops.length - 1; i >= 0; i--) {
+      if (this.ops[i].taskId === taskId) {
+        this.ops.splice(i, 1);
+        dropped = true;
+      }
+    }
+    if (dropped) this.notify();
+    return dropped;
   }
   /**
    * Drop a queued creation for good, with everything queued behind it. Takes
@@ -668,12 +685,17 @@ var OpenTodoAPI = class {
   async me() {
     return this.request("/api/v1/me");
   }
+  /**
+   * `completed_after` / `completed_before` take a date, a time or unix ms; a
+   * bare date is midnight in `timezone` (an IANA zone name), UTC without it.
+   */
   async getTasks(params) {
     let qs = "";
     if (params) {
       const parts = [];
       if (params.completed_after) parts.push(`completed_after=${encodeURIComponent(params.completed_after)}`);
       if (params.completed_before) parts.push(`completed_before=${encodeURIComponent(params.completed_before)}`);
+      if (params.timezone) parts.push(`timezone=${encodeURIComponent(params.timezone)}`);
       if (parts.length) qs = "?" + parts.join("&");
     }
     const resp = await this.request(`/api/v1/tasks${qs}`);
@@ -763,6 +785,16 @@ var SyncEngine = class {
   projects = /* @__PURE__ */ new Map();
   labels = /* @__PURE__ */ new Map();
   sections = /* @__PURE__ */ new Map();
+  /** The signed-in account, read from /api/v1/me (see noteMe). */
+  myUserId = null;
+  /**
+   * The account keeps its open subtasks open when a task is completed (the
+   * app's own setting, read from /api/v1/me): `pushCompleteTask` then stops
+   * cascading to the descendants.
+   */
+  keepOpenSubtasks = false;
+  /** Members seen so far (name and email), for `assigned: <name>`. */
+  members = /* @__PURE__ */ new Map();
   listeners = /* @__PURE__ */ new Set();
   /**
    * Bumped on every change notification. A reader that memoizes a derived
@@ -916,12 +948,15 @@ var SyncEngine = class {
     }
   }
   async initialLoad() {
-    const [tasks, projects, labels, sections] = await Promise.all([
+    const mePromise = Promise.resolve().then(() => this.api.me()).catch(() => null);
+    const [tasks, projects, labels, sections, me] = await Promise.all([
       this.api.getTasks(),
       this.api.getProjects(),
       this.api.getLabels(),
-      this.api.getSections()
+      this.api.getSections(),
+      mePromise
     ]);
+    this.noteMe(me);
     this.tasks.clear();
     for (const t2 of tasks) this.tasks.set(t2.id, normalizeTask(t2));
     this.projects.clear();
@@ -974,6 +1009,48 @@ var SyncEngine = class {
     return ops.length;
   }
   /**
+   * Purge markers: the server removed these entities for good (Trash emptied,
+   * retention job), so no op of theirs will ever come. They leave the maps and
+   * the outbox drops what it still holds for them: the server discards late
+   * ops for a purged entity, and a queued write would otherwise replay
+   * against a row that no longer exists. Returns how many rows were removed.
+   */
+  applyPurged(resp) {
+    const markers = resp.purged;
+    if (!markers || markers.length === 0) return 0;
+    let removed = 0;
+    for (const marker of markers) {
+      const { entity, entityId } = marker;
+      switch (entity) {
+        case "task":
+          if (this.tasks.delete(entityId)) removed++;
+          this.outbox.dropTask(entityId);
+          break;
+        case "project":
+          if (this.projects.delete(entityId)) removed++;
+          for (const task of [...this.tasks.values()]) {
+            if (task.project_id !== entityId) continue;
+            this.tasks.delete(task.id);
+            this.outbox.dropTask(task.id);
+            removed++;
+          }
+          for (const section of [...this.sections.values()]) {
+            if (section.project_id === entityId) this.sections.delete(section.id);
+          }
+          break;
+        case "label":
+          if (this.labels.delete(entityId)) removed++;
+          break;
+        case "section":
+          if (this.sections.delete(entityId)) removed++;
+          break;
+        default:
+          break;
+      }
+    }
+    return removed;
+  }
+  /**
    * Ops the server refused one by one (`rejected: [{ id, reason }]`, for
    * example `not_a_member` on an `assignee_id` write). The plugin sends no ops
    * of its own, so the list is empty today: this only makes sure a refusal
@@ -985,11 +1062,62 @@ var SyncEngine = class {
     }
   }
   /**
-   * One sync exchange request at the current cursor. No `features`: the only
-   * one the API documents is `push_only` (write-only devices), and this client
-   * pulls (B13 sent `clock_skew`, an encryption error code, which meant
-   * nothing there and would break the exchange if the server ever validated
-   * the list).
+   * The account as `/api/v1/me` describes it: its id and name (the
+   * `assigned:` filter, which used to compare against nothing) and
+   * `keep_open_subtasks` (the app keeps a completed task's subtasks open when
+   * the account asks for it; the plugin cascaded either way).
+   */
+  noteMe(me) {
+    if (!me) return;
+    const user = me.user;
+    const id = typeof user?.id === "string" ? user.id : null;
+    if (id) {
+      this.myUserId = id;
+      this.noteMember(id, user?.name, user?.email);
+    }
+    this.keepOpenSubtasks = me.keep_open_subtasks === true;
+  }
+  /** One known member: the id `assigned:` compares, the name it looks up. */
+  noteMember(userId, name, email) {
+    this.members.set(userId, {
+      name: typeof name === "string" ? name : "",
+      email: typeof email === "string" ? email : ""
+    });
+  }
+  /**
+   * Remember the members the exchange reports (`memberships`, one list per
+   * shared project): what `assigned: <name or email>` resolves against.
+   */
+  noteMemberships(resp) {
+    for (const membership of resp.memberships ?? []) {
+      for (const member of membership.members ?? []) {
+        if (typeof member?.userId === "string" && member.userId) {
+          this.noteMember(member.userId, member.name, member.email);
+        }
+      }
+    }
+  }
+  memberIdsByName(name) {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return [];
+    const ids = [];
+    for (const [id, member] of this.members) {
+      if (member.name.toLowerCase() === wanted || member.email.toLowerCase() === wanted) {
+        ids.push(id);
+      }
+    }
+    return ids;
+  }
+  /**
+   * One sync exchange request at the current cursor. No `features`: the list
+   * the docs give (`clock_skew`, `backfill_ack`, `latest_docs`, `push_only`,
+   * `invalid_ops`) names protocol additions, each of which changes what the
+   * server answers, and this client implements none of them. Sending one
+   * would be claiming to handle it: `push_only` is for a device that only
+   * writes and this one pulls, `latest_docs` drops ops the client has to be
+   * able to merge, and `invalid_ops` makes the server refuse a bad op alone
+   * instead of the whole batch. (B13 sent `clock_skew`, an encryption error
+   * code that meant nothing here.)
    */
   requestOps() {
     return this.api.sync({
@@ -1021,13 +1149,15 @@ var SyncEngine = class {
     }
     if (resp.generation) this.generation = resp.generation;
     this.noteRejected(resp);
-    let applied = this.applyOps(resp.ops);
+    this.noteMemberships(resp);
+    let applied = this.applyOps(resp.ops) + this.applyPurged(resp);
     this.cursor = resp.cursor;
     while (resp.hasMore) {
       const cursorBefore = this.cursor;
       resp = await this.requestOps();
       this.noteRejected(resp);
-      applied += this.applyOps(resp.ops);
+      this.noteMemberships(resp);
+      applied += this.applyOps(resp.ops) + this.applyPurged(resp);
       this.cursor = resp.cursor;
       if (this.cursor === cursorBefore) {
         console.warn(
@@ -1372,11 +1502,16 @@ var SyncEngine = class {
    * same, and the server does not cascade (the client sends one write per
    * task). Completing the parent alone would leave it done with open
    * subtasks once the app reads it.
+   *
+   * An account that asked to keep its open subtasks open (`keep_open_subtasks`
+   * in /api/v1/me) gets the single write instead: cascading then contradicts
+   * the setting the app itself follows.
    */
   async pushCompleteTask(id) {
     const task = this.tasks.get(id);
     if (!task) return "sent";
     const at = Date.now();
+    if (this.keepOpenSubtasks) return this.patchOrQueue(id, { completed_at: at });
     const open = this.descendantIds(id).filter((childId) => !this.tasks.get(childId)?.completed_at);
     let outcome = await this.patchOrQueue(id, { completed_at: at });
     for (const childId of open) {
@@ -1844,6 +1979,8 @@ var strings = {
   "editor.description": "Description",
   "editor.save": "Enregistrer",
   "task-saved": "T\xE2che modifi\xE9e",
+  "editor.description-too-long": "Description trop longue : OpenTodo en garde 64 Ko au maximum.",
+  "connect-read-token": "Ce jeton API est en lecture seule : la synchronisation demande un jeton complet (R\xE9glages \u2192 Int\xE9grations \u2192 Jetons API).",
   "command.not-configured": "OpenTodo : non connect\xE9 \u2014 r\xE9glages du plugin",
   "builder.title": "Construire un bloc",
   "builder.filter": "Filtre",
@@ -1925,7 +2062,7 @@ var templates = {
   "sync-failed": (msg) => `OpenTodo Shortcodes : \xE9chec de connexion \u2014 ${msg}`,
   "load-error": (msg) => `Impossible de charger les t\xE2ches : ${msg}`,
   "connected": (version) => `Connect\xE9 \xE0 OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connect\xE9 \xE0 ${url} en tant que ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Connect\xE9 \xE0 ${url} en tant que ${user} \xB7 OpenTodo ${version}` : `Connect\xE9 \xE0 ${url} en tant que ${user}`,
   // Credits: sentences split into segments so links sit on the text itself
   "credits.made-by": () => " par ",
   "credits.report-bug": () => ({
@@ -2021,6 +2158,8 @@ var strings2 = {
   "editor.description": "Description",
   "editor.save": "Save",
   "task-saved": "Task updated",
+  "editor.description-too-long": "Description is too long: OpenTodo keeps at most 64 KB.",
+  "connect-read-token": "This API token is read-only: syncing needs a full-access token (Settings \u2192 Integrations \u2192 API tokens).",
   "command.not-configured": "OpenTodo: not connected \u2014 plugin settings",
   "builder.title": "Build a block",
   "builder.filter": "Filter",
@@ -2102,7 +2241,7 @@ var templates2 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: connection failed \u2014 ${msg}`,
   "load-error": (msg) => `Could not load tasks: ${msg}`,
   "connected": (version) => `Connected to OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connected to ${url} as ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Connected to ${url} as ${user} \xB7 OpenTodo ${version}` : `Connected to ${url} as ${user}`,
   "credits.made-by": () => " by ",
   "credits.report-bug": () => ({
     before: "",
@@ -2197,6 +2336,8 @@ var strings3 = {
   "editor.description": "Beschreibung",
   "editor.save": "Speichern",
   "task-saved": "Aufgabe aktualisiert",
+  "editor.description-too-long": "Beschreibung zu lang: OpenTodo speichert h\xF6chstens 64 KB.",
+  "connect-read-token": "Dieses API-Token ist schreibgesch\xFCtzt: F\xFCr die Synchronisierung ist ein Vollzugriffs-Token n\xF6tig (Einstellungen \u2192 Integrationen \u2192 API-Token).",
   "command.not-configured": "OpenTodo: nicht verbunden \u2014 Plugin-Einstellungen",
   "builder.title": "Block erstellen",
   "builder.filter": "Filter",
@@ -2278,7 +2419,7 @@ var templates3 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: Verbindung fehlgeschlagen \u2014 ${msg}`,
   "load-error": (msg) => `Aufgaben konnten nicht geladen werden: ${msg}`,
   "connected": (version) => `Verbunden mit OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Verbunden mit ${url} als ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Verbunden mit ${url} als ${user} \xB7 OpenTodo ${version}` : `Verbunden mit ${url} als ${user}`,
   "credits.made-by": () => " von ",
   "credits.report-bug": () => ({
     before: "",
@@ -2373,6 +2514,8 @@ var strings4 = {
   "editor.description": "Descripci\xF3n",
   "editor.save": "Guardar",
   "task-saved": "Tarea actualizada",
+  "editor.description-too-long": "La descripci\xF3n es demasiado larga: OpenTodo guarda como m\xE1ximo 64 KB.",
+  "connect-read-token": "Este token API es de solo lectura: la sincronizaci\xF3n necesita un token de acceso completo (Ajustes \u2192 Integraciones \u2192 Tokens API).",
   "command.not-configured": "OpenTodo: sin conexi\xF3n \u2014 ajustes del plugin",
   "builder.title": "Crear un bloque",
   "builder.filter": "Filtro",
@@ -2454,7 +2597,7 @@ var templates4 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: error de conexi\xF3n \u2014 ${msg}`,
   "load-error": (msg) => `No se pudieron cargar las tareas: ${msg}`,
   "connected": (version) => `Conectado a OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}` : `Conectado a ${url} como ${user}`,
   "credits.made-by": () => " por ",
   "credits.report-bug": () => ({
     before: "",
@@ -2549,6 +2692,8 @@ var strings5 = {
   "editor.description": "Descrizione",
   "editor.save": "Salva",
   "task-saved": "Attivit\xE0 aggiornata",
+  "editor.description-too-long": "La descrizione \xE8 troppo lunga: OpenTodo ne conserva al massimo 64 KB.",
+  "connect-read-token": "Questo token API \xE8 in sola lettura: la sincronizzazione richiede un token di accesso completo (Impostazioni \u2192 Integrazioni \u2192 Token API).",
   "command.not-configured": "OpenTodo: non connesso \u2014 impostazioni del plugin",
   "builder.title": "Crea un blocco",
   "builder.filter": "Filtro",
@@ -2630,7 +2775,7 @@ var templates5 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: connessione fallita \u2014 ${msg}`,
   "load-error": (msg) => `Impossibile caricare le attivit\xE0: ${msg}`,
   "connected": (version) => `Connesso a OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Connesso a ${url} come ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Connesso a ${url} come ${user} \xB7 OpenTodo ${version}` : `Connesso a ${url} come ${user}`,
   "credits.made-by": () => " di ",
   "credits.report-bug": () => ({
     before: "",
@@ -2725,6 +2870,8 @@ var strings6 = {
   "editor.description": "Beschrijving",
   "editor.save": "Opslaan",
   "task-saved": "Taak bijgewerkt",
+  "editor.description-too-long": "Beschrijving te lang: OpenTodo bewaart hooguit 64 KB.",
+  "connect-read-token": "Dit API-token is alleen-lezen: synchroniseren vereist een token met volledige toegang (Instellingen \u2192 Integraties \u2192 API-tokens).",
   "command.not-configured": "OpenTodo: niet verbonden \u2014 plug-in instellingen",
   "builder.title": "Bouw een blok",
   "builder.filter": "Filter",
@@ -2806,7 +2953,7 @@ var templates6 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: verbinding mislukt \u2014 ${msg}`,
   "load-error": (msg) => `Kon taken niet laden: ${msg}`,
   "connected": (version) => `Verbonden met OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Verbonden met ${url} als ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Verbonden met ${url} als ${user} \xB7 OpenTodo ${version}` : `Verbonden met ${url} als ${user}`,
   "credits.made-by": () => " door ",
   "credits.report-bug": () => ({
     before: "",
@@ -2901,6 +3048,8 @@ var strings7 = {
   "editor.description": "Opis",
   "editor.save": "Zapisz",
   "task-saved": "Zadanie zaktualizowane",
+  "editor.description-too-long": "Opis za d\u0142ugi: OpenTodo przechowuje najwy\u017Cej 64 KB.",
+  "connect-read-token": "Ten token API jest tylko do odczytu: synchronizacja wymaga tokena pe\u0142nego dost\u0119pu (Ustawienia \u2192 Integracje \u2192 Tokeny API).",
   "command.not-configured": "OpenTodo: nie po\u0142\u0105czono \u2014 ustawienia wtyczki",
   "builder.title": "Utw\xF3rz blok",
   "builder.filter": "Filtr",
@@ -2982,7 +3131,7 @@ var templates7 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: po\u0142\u0105czenie nie powiod\u0142o si\u0119 \u2014 ${msg}`,
   "load-error": (msg) => `Nie uda\u0142o si\u0119 za\u0142adowa\u0107 zada\u0144: ${msg}`,
   "connected": (version) => `Po\u0142\u0105czono z OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Po\u0142\u0105czono z ${url} jako ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Po\u0142\u0105czono z ${url} jako ${user} \xB7 OpenTodo ${version}` : `Po\u0142\u0105czono z ${url} jako ${user}`,
   "credits.made-by": () => " autorstwa ",
   "credits.report-bug": () => ({
     before: "",
@@ -3077,6 +3226,8 @@ var strings8 = {
   "editor.description": "Descri\xE7\xE3o",
   "editor.save": "Salvar",
   "task-saved": "Tarefa atualizada",
+  "editor.description-too-long": "A descri\xE7\xE3o \xE9 longa demais: o OpenTodo guarda no m\xE1ximo 64 KB.",
+  "connect-read-token": "Este token API \xE9 somente leitura: a sincroniza\xE7\xE3o precisa de um token de acesso completo (Configura\xE7\xF5es \u2192 Integra\xE7\xF5es \u2192 Tokens API).",
   "command.not-configured": "OpenTodo: n\xE3o conectado \u2014 configura\xE7\xF5es do plugin",
   "builder.title": "Criar um bloco",
   "builder.filter": "Filtro",
@@ -3158,7 +3309,7 @@ var templates8 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: falha na conex\xE3o \u2014 ${msg}`,
   "load-error": (msg) => `N\xE3o foi poss\xEDvel carregar as tarefas: ${msg}`,
   "connected": (version) => `Conectado ao OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Conectado a ${url} como ${user} \xB7 OpenTodo ${version}` : `Conectado a ${url} como ${user}`,
   "credits.made-by": () => " por ",
   "credits.report-bug": () => ({
     before: "",
@@ -3253,6 +3404,8 @@ var strings9 = {
   "editor.description": "A\xE7\u0131klama",
   "editor.save": "Kaydet",
   "task-saved": "G\xF6rev g\xFCncellendi",
+  "editor.description-too-long": "A\xE7\u0131klama \xE7ok uzun: OpenTodo en fazla 64 KB saklar.",
+  "connect-read-token": "Bu API anahtar\u0131 salt okunur: e\u015Fitleme i\xE7in tam eri\u015Fimli bir anahtar gerekir (Ayarlar \u2192 Entegrasyonlar \u2192 API anahtarlar\u0131).",
   "command.not-configured": "OpenTodo: ba\u011Fl\u0131 de\u011Fil \u2014 eklenti ayarlar\u0131",
   "builder.title": "Blok olu\u015Ftur",
   "builder.filter": "Filtre",
@@ -3334,7 +3487,7 @@ var templates9 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: ba\u011Flant\u0131 ba\u015Far\u0131s\u0131z \u2014 ${msg}`,
   "load-error": (msg) => `G\xF6revler y\xFCklenemedi: ${msg}`,
   "connected": (version) => `OpenTodo ${version} ile ba\u011Fland\u0131`,
-  "settings.connected-desc": (url, user, version) => `${url} adresine ${user} olarak ba\u011Fland\u0131 \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `${url} adresine ${user} olarak ba\u011Fland\u0131 \xB7 OpenTodo ${version}` : `${url} adresine ${user} olarak ba\u011Fland\u0131`,
   "credits.made-by": () => " \u2014 ",
   "credits.report-bug": () => ({
     before: "",
@@ -3429,6 +3582,8 @@ var strings10 = {
   "editor.description": "\u041E\u043F\u0438\u0441\u0430\u043D\u0438\u0435",
   "editor.save": "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C",
   "task-saved": "\u0417\u0430\u0434\u0430\u0447\u0430 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0430",
+  "editor.description-too-long": "\u041E\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0434\u043B\u0438\u043D\u043D\u043E\u0435: OpenTodo \u0445\u0440\u0430\u043D\u0438\u0442 \u043D\u0435 \u0431\u043E\u043B\u0435\u0435 64 \u041A\u0411.",
+  "connect-read-token": "\u042D\u0442\u043E\u0442 API-\u0442\u043E\u043A\u0435\u043D \u0442\u043E\u043B\u044C\u043A\u043E \u0434\u043B\u044F \u0447\u0442\u0435\u043D\u0438\u044F: \u0434\u043B\u044F \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438 \u043D\u0443\u0436\u0435\u043D \u0442\u043E\u043A\u0435\u043D \u043F\u043E\u043B\u043D\u043E\u0433\u043E \u0434\u043E\u0441\u0442\u0443\u043F\u0430 (\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u2192 \u0418\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0438\u0438 \u2192 API-\u0442\u043E\u043A\u0435\u043D\u044B).",
   "command.not-configured": "OpenTodo: \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u2014 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430",
   "builder.title": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u043B\u043E\u043A",
   "builder.filter": "\u0424\u0438\u043B\u044C\u0442\u0440",
@@ -3519,7 +3674,7 @@ var templates10 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u2014 ${msg}`,
   "load-error": (msg) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0438: ${msg}`,
   "connected": (version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A ${url} \u043A\u0430\u043A ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A ${url} \u043A\u0430\u043A ${user} \xB7 OpenTodo ${version}` : `\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043A ${url} \u043A\u0430\u043A ${user}`,
   "credits.made-by": () => " \u2014 \u0430\u0432\u0442\u043E\u0440 ",
   "credits.report-bug": () => ({
     before: "",
@@ -3614,6 +3769,8 @@ var strings11 = {
   "editor.description": "Descriere",
   "editor.save": "Salveaz\u0103",
   "task-saved": "Sarcin\u0103 actualizat\u0103",
+  "editor.description-too-long": "Descrierea este prea lung\u0103: OpenTodo p\u0103streaz\u0103 cel mult 64 KB.",
+  "connect-read-token": "Acest token API este doar pentru citire: sincronizarea are nevoie de un token cu acces complet (Set\u0103ri \u2192 Integr\u0103ri \u2192 Tokenuri API).",
   "command.not-configured": "OpenTodo: neconectat \u2014 set\u0103rile pluginului",
   "builder.title": "Creeaz\u0103 un bloc",
   "builder.filter": "Filtru",
@@ -3701,7 +3858,7 @@ var templates11 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes: conexiune e\u0219uat\u0103 \u2014 ${msg}`,
   "load-error": (msg) => `Nu s-au putut \xEEnc\u0103rca sarcinile: ${msg}`,
   "connected": (version) => `Conectat la OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `Conectat la ${url} ca ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `Conectat la ${url} ca ${user} \xB7 OpenTodo ${version}` : `Conectat la ${url} ca ${user}`,
   "credits.made-by": () => " de ",
   "credits.report-bug": () => ({
     before: "",
@@ -3796,6 +3953,8 @@ var strings12 = {
   "editor.description": "\u8AAC\u660E",
   "editor.save": "\u4FDD\u5B58",
   "task-saved": "\u30BF\u30B9\u30AF\u3092\u66F4\u65B0\u3057\u307E\u3057\u305F",
+  "editor.description-too-long": "\u8AAC\u660E\u304C\u9577\u3059\u304E\u307E\u3059\uFF1AOpenTodo \u306F\u6700\u5927 64 KB \u307E\u3067\u4FDD\u5B58\u3057\u307E\u3059\u3002",
+  "connect-read-token": "\u3053\u306E API\u30C8\u30FC\u30AF\u30F3\u306F\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3067\u3059\uFF1A\u540C\u671F\u306B\u306F\u30D5\u30EB\u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3\u304C\u5FC5\u8981\u3067\u3059\uFF08\u8A2D\u5B9A \u2192 \u9023\u643A \u2192 API\u30C8\u30FC\u30AF\u30F3\uFF09\u3002",
   "command.not-configured": "OpenTodo: \u672A\u63A5\u7D9A \u2014 \u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u8A2D\u5B9A",
   "builder.title": "\u30D6\u30ED\u30C3\u30AF\u3092\u4F5C\u6210",
   "builder.filter": "\u30D5\u30A3\u30EB\u30BF\u30FC",
@@ -3877,7 +4036,7 @@ var templates12 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u63A5\u7D9A\u306B\u5931\u6557\u3057\u307E\u3057\u305F \u2014 ${msg}`,
   "load-error": (msg) => `\u30BF\u30B9\u30AF\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF1A${msg}`,
   "connected": (version) => `OpenTodo ${version} \u306B\u63A5\u7D9A\u3057\u307E\u3057\u305F`,
-  "settings.connected-desc": (url, user, version) => `${url} \u306B ${user} \u3068\u3057\u3066\u63A5\u7D9A\u6E08\u307F \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `${url} \u306B ${user} \u3068\u3057\u3066\u63A5\u7D9A\u6E08\u307F \xB7 OpenTodo ${version}` : `${url} \u306B ${user} \u3068\u3057\u3066\u63A5\u7D9A\u6E08\u307F`,
   "credits.made-by": () => " \u4F5C\u8005\uFF1A",
   "credits.report-bug": () => ({
     before: "",
@@ -3972,6 +4131,8 @@ var strings13 = {
   "editor.description": "\u63CF\u8FF0",
   "editor.save": "\u5132\u5B58",
   "task-saved": "\u5DF2\u66F4\u65B0\u4EFB\u52D9",
+  "editor.description-too-long": "\u8AAA\u660E\u592A\u9577\uFF1AOpenTodo \u6700\u591A\u5132\u5B58 64 KB\u3002",
+  "connect-read-token": "\u6B64 API \u6B0A\u6756\u70BA\u552F\u8B80\uFF1A\u540C\u6B65\u9700\u8981\u5B8C\u6574\u5B58\u53D6\u6B0A\u6756\uFF08\u8A2D\u5B9A \u2192 \u6574\u5408 \u2192 API \u6B0A\u6756\uFF09\u3002",
   "command.not-configured": "OpenTodo\uFF1A\u672A\u9023\u7DDA \u2014 \u5916\u639B\u8A2D\u5B9A",
   "builder.title": "\u5EFA\u7ACB\u5340\u584A",
   "builder.filter": "\u7BE9\u9078\u5668",
@@ -4053,7 +4214,7 @@ var templates13 = {
   "sync-failed": (msg) => `OpenTodo Shortcodes\uFF1A\u9023\u7DDA\u5931\u6557 \u2014 ${msg}`,
   "load-error": (msg) => `\u7121\u6CD5\u8F09\u5165\u4EFB\u52D9\uFF1A${msg}`,
   "connected": (version) => `\u5DF2\u9023\u7DDA\u81F3 OpenTodo ${version}`,
-  "settings.connected-desc": (url, user, version) => `\u5DF2\u9023\u7DDA\u81F3 ${url}\uFF0C\u4F7F\u7528\u8005 ${user} \xB7 OpenTodo ${version}`,
+  "settings.connected-desc": (url, user, version) => version ? `\u5DF2\u9023\u7DDA\u81F3 ${url}\uFF0C\u4F7F\u7528\u8005 ${user} \xB7 OpenTodo ${version}` : `\u5DF2\u9023\u7DDA\u81F3 ${url}\uFF0C\u4F7F\u7528\u8005 ${user}`,
   "credits.made-by": () => " \u4F5C\u8005\uFF1A",
   "credits.report-bug": () => ({
     before: "",
@@ -4119,6 +4280,8 @@ var KEYWORD_SPELLINGS = {
   blocked: ["blocked", "bloqu\xE9"],
   unblocked: ["unblocked", "d\xE9bloqu\xE9"],
   available: ["available", "disponible"],
+  assigned: ["assigned", "assign\xE9"],
+  unassigned: ["unassigned", "non assign\xE9"],
   habit: ["habit", "habitude"],
   recurring: ["recurring", "r\xE9current"],
   subtask: ["subtask", "sous-t\xE2che"],
@@ -4356,6 +4519,14 @@ function parseAtom(s) {
       s.pos = savedPos;
     }
   }
+  for (const field of ["assignee", "assigned", "assign\xE9"]) {
+    const savedPos = s.pos;
+    if (s.matchWord(field)) {
+      s.skipWhitespace();
+      if (tryReadOp(s) === "=") return assignedNode(s.readName().toLowerCase());
+      s.pos = savedPos;
+    }
+  }
   for (const { spelling, node } of SINGLE_WORD_KEYWORDS) {
     if (s.matchWord(spelling)) return { ...node };
   }
@@ -4379,15 +4550,10 @@ function parseAtom(s) {
     return { type: "section", name };
   }
   if (s.match("assignee:") || s.match("assign\xE9:")) {
-    return assigneeNode(s.readName().toLowerCase());
+    return assignedNode(s.readName().toLowerCase());
   }
-  for (const field of ["assignee", "assign\xE9"]) {
-    const savedPos = s.pos;
-    if (s.matchWord(field)) {
-      s.skipWhitespace();
-      if (tryReadOp(s) === "=") return assigneeNode(s.readName().toLowerCase());
-      s.pos = savedPos;
-    }
+  if (s.match("assigned:")) {
+    return assignedNode(s.readName().toLowerCase());
   }
   const estimateStart = s.pos;
   if (s.match("estimate:") || s.match("estimation:")) {
@@ -4434,6 +4600,10 @@ function assigneeNode(value) {
     return { type: "assignee", value: "any" };
   }
   return { type: "assignee", value };
+}
+function assignedNode(value) {
+  if (value === "me" || value === "moi") return { type: "assignee", value: "me" };
+  return assigneeNode(value);
 }
 function tryReadOp(s) {
   s.skipWhitespace();
@@ -4685,37 +4855,6 @@ function walk(node, out, engine) {
   }
 }
 
-// src/grouping.ts
-function groupBySection(tasks, subtasks) {
-  const rootIds = new Set(tasks.filter((t2) => !t2.parent_id).map((t2) => t2.id));
-  const children = /* @__PURE__ */ new Map();
-  const roots = [];
-  for (const task of tasks) {
-    if (subtasks && task.parent_id && rootIds.has(task.parent_id)) {
-      const list = children.get(task.parent_id) ?? [];
-      list.push(task);
-      children.set(task.parent_id, list);
-    } else {
-      roots.push(task);
-    }
-  }
-  const groups = [];
-  const bySection = /* @__PURE__ */ new Map();
-  const add = (task) => {
-    const key = task.section_id ?? "";
-    let group = bySection.get(key);
-    if (!group) {
-      group = { sectionId: task.section_id ?? null, roots: [], children };
-      bySection.set(key, group);
-      groups.push(group);
-    }
-    group.roots.push(task);
-  };
-  for (const task of roots) if (!task.section_id) add(task);
-  for (const task of roots) if (task.section_id) add(task);
-  return groups;
-}
-
 // src/filter/evaluator.ts
 function evaluateFilter(filter, tasks, engine, opts) {
   const includeCompleted = opts?.includeCompleted === true || filterMentionsCompleted(filter);
@@ -4725,10 +4864,16 @@ function evaluateFilter(filter, tasks, engine, opts) {
   }
   return tasks.filter((task) => {
     if (task.deleted_at) return false;
+    if (task.skipped) return false;
+    if (task.habit_graduated_at) return false;
     if (!includeCompleted && task.completed_at) return false;
     if (task.project_id) {
       const proj = engine.projects.get(task.project_id);
       if (!proj || proj.deleted_at || proj.archived) return false;
+    }
+    if (task.section_id) {
+      const sec = engine.sections.get(task.section_id);
+      if (sec?.archived_at) return false;
     }
     return evalNode(filter, task, engine, parentIds);
   });
@@ -4785,10 +4930,13 @@ function evalNode(node, task, engine, parentIds) {
     case "noField":
       return evalNoField(node.field, task, parentIds);
     case "assignee": {
-      const assigned = !!task.assignee_id;
-      if (node.value === "none") return !assigned;
-      if (node.value === "any") return assigned;
-      return assigned && matchWildcard(node.value, task.assignee_id);
+      const id = task.assignee_id ?? null;
+      if (node.value === "none") return !id;
+      if (node.value === "any") return !!id;
+      if (!id) return false;
+      if (node.value === "me") return engine.myUserId !== null && id === engine.myUserId;
+      if (matchWildcard(node.value, id)) return true;
+      return engine.memberIdsByName(node.value).includes(id);
     }
     case "estimate": {
       const minutes = task.estimate_minutes;
@@ -4924,7 +5072,11 @@ function evalKeyword(name, task, parentIds) {
     case "available":
       return (task.blocked_by?.length ?? 0) === 0;
     case "habit":
-      return task.habit === true;
+      return task.habit === true && !task.habit_graduated_at;
+    case "assigned":
+      return !!task.assignee_id;
+    case "unassigned":
+      return !task.assignee_id;
     case "recurring":
       return task.recurrence !== null && task.recurrence !== void 0;
     case "subtask":
@@ -4935,9 +5087,9 @@ function evalKeyword(name, task, parentIds) {
     // rebuilt from sync ops may not carry the field yet (undefined), and it
     // must not be "open" for one filter and completed for another.
     case "completed":
-      return !!task.completed_at;
+      return !!task.completed_at && !task.skipped;
     case "open":
-      return !task.completed_at;
+      return !task.completed_at && !task.skipped;
     default: {
       const unhandled = name;
       return unhandled;
@@ -5003,7 +5155,7 @@ function selectTasks(allTasks, filter, engine, opts) {
   if (opts.subtasks) {
     const matchedIds = new Set(matched.map((t2) => t2.id));
     const subtasks = allTasks.filter(
-      (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at && !matchedIds.has(t2.id)
+      (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at && !t2.skipped && !matchedIds.has(t2.id)
     );
     matched = [...matched, ...subtasks];
   }
@@ -5040,6 +5192,43 @@ function selectTasks(allTasks, filter, engine, opts) {
   });
   return matched;
 }
+function pinnedProjectName(node) {
+  switch (node.type) {
+    case "project":
+      return node.name.toLowerCase();
+    case "and":
+      return pinnedProjectName(node.left) ?? pinnedProjectName(node.right);
+    case "or": {
+      const left = pinnedProjectName(node.left);
+      const right = pinnedProjectName(node.right);
+      return left !== null && left === right ? left : null;
+    }
+    default:
+      return null;
+  }
+}
+function filterPinsProject(node) {
+  return pinnedProjectName(node) !== null;
+}
+function sectionHeaderText(name, projectName, pinned) {
+  if (pinned || !projectName) return name;
+  return `${projectName} / ${name}`;
+}
+function splitRoots(tasks, subtasks) {
+  const rootIds = new Set(tasks.filter((t2) => !t2.parent_id).map((t2) => t2.id));
+  const children = /* @__PURE__ */ new Map();
+  const roots = [];
+  for (const task of tasks) {
+    if (subtasks && task.parent_id && rootIds.has(task.parent_id)) {
+      const list = children.get(task.parent_id) ?? [];
+      list.push(task);
+      children.set(task.parent_id, list);
+    } else {
+      roots.push(task);
+    }
+  }
+  return { roots, children };
+}
 var SelectionMemo = class {
   key = null;
   tasks = [];
@@ -5067,25 +5256,28 @@ function pageTasks(items, paging) {
       display,
       showMore: false,
       visible: display.length,
-      remaining: Math.max(0, items.length - display.length)
+      remaining: Math.max(0, items.length - display.length),
+      next: 0
     };
   }
   if (paging.more !== null) {
     const visible = paging.visible > 0 ? paging.visible : paging.more;
     const display = items.slice(0, visible);
+    const remaining = Math.max(0, items.length - visible);
     return {
       display,
       showMore: visible < items.length,
       visible,
-      remaining: Math.max(0, items.length - visible)
+      remaining,
+      next: Math.min(paging.more, remaining)
     };
   }
-  return { display: items, showMore: false, visible: items.length, remaining: 0 };
+  return { display: items, showMore: false, visible: items.length, remaining: 0, next: 0 };
 }
 function subtaskCounts(tasks) {
   const counts = /* @__PURE__ */ new Map();
   for (const task of tasks) {
-    if (!task.parent_id || task.deleted_at) continue;
+    if (!task.parent_id || task.deleted_at || task.skipped) continue;
     const count = counts.get(task.parent_id) ?? { done: 0, total: 0 };
     count.total++;
     if (task.completed_at) count.done++;
@@ -5122,6 +5314,26 @@ function rowState(task, opts) {
     subtaskBadge: subtasks ? `${subtasks.done}/${subtasks.total}` : null,
     subtaskProgress: subtasks ? subtasks.done / subtasks.total : null
   };
+}
+
+// src/grouping.ts
+function groupBySection(tasks, subtasks) {
+  const { roots, children } = splitRoots(tasks, subtasks);
+  const groups = [];
+  const bySection = /* @__PURE__ */ new Map();
+  const add = (task) => {
+    const key = task.section_id ?? "";
+    let group = bySection.get(key);
+    if (!group) {
+      group = { sectionId: task.section_id ?? null, roots: [], children };
+      bySection.set(key, group);
+      groups.push(group);
+    }
+    group.roots.push(task);
+  };
+  for (const task of roots) if (!task.section_id) add(task);
+  for (const task of roots) if (task.section_id) add(task);
+  return groups;
 }
 
 // src/duelabel.ts
@@ -5551,7 +5763,7 @@ function attachAutocomplete(input, engine, opts) {
 }
 
 // src/tokencreate.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/notices.ts
 var import_obsidian4 = require("obsidian");
@@ -5568,55 +5780,9 @@ function noticeForFailure(e, key) {
   return msg;
 }
 
-// src/tokencreate.ts
-var RETRY_WINDOW_MS = 12e4;
-var retryKeys = /* @__PURE__ */ new Map();
-function retryId(prefix, name) {
-  return prefix + name.trim();
-}
-function keyFor(prefix, name) {
-  const id = retryId(prefix, name);
-  const now = Date.now();
-  for (const [k, v] of retryKeys) {
-    if (now - v.at > RETRY_WINDOW_MS) retryKeys.delete(k);
-  }
-  const held = retryKeys.get(id);
-  if (held) {
-    held.at = now;
-    return held.key;
-  }
-  const key = crypto.randomUUID();
-  retryKeys.set(id, { key, at: now });
-  return key;
-}
-async function createTokenEntity(engine, prefix, name) {
-  const key = keyFor(prefix, name);
-  try {
-    if (prefix === "#") {
-      const project = await engine.pushCreateProject(name, key);
-      retryKeys.delete(retryId(prefix, name));
-      new import_obsidian5.Notice(tf("project-created")(project.name));
-      return { id: project.id, name: project.name };
-    }
-    const label = await engine.pushCreateLabel(name, key);
-    retryKeys.delete(retryId(prefix, name));
-    new import_obsidian5.Notice(tf("label-created")(label.name));
-    return { id: label.id, name: label.name };
-  } catch (e) {
-    noticeForFailure(e, "create-failed");
-    return null;
-  }
-}
-function autocompleteCreate(engine) {
-  return async (prefix, name) => await createTokenEntity(engine, prefix, name) !== null;
-}
-
-// src/taskeditor.ts
-var import_obsidian9 = require("obsidian");
-
 // src/namemodal.ts
-var import_obsidian6 = require("obsidian");
-var NameModal = class extends import_obsidian6.Modal {
+var import_obsidian5 = require("obsidian");
+var NameModal = class extends import_obsidian5.Modal {
   constructor(app, opts) {
     super(app);
     this.opts = opts;
@@ -5693,6 +5859,64 @@ var NameModal = class extends import_obsidian6.Modal {
     window.setTimeout(() => input.focus(), 10);
   }
 };
+
+// src/tokencreate.ts
+var RETRY_WINDOW_MS = 12e4;
+var retryKeys = /* @__PURE__ */ new Map();
+function retryId(prefix, name) {
+  return prefix + name.trim();
+}
+function keyFor(prefix, name) {
+  const id = retryId(prefix, name);
+  const now = Date.now();
+  for (const [k, v] of retryKeys) {
+    if (now - v.at > RETRY_WINDOW_MS) retryKeys.delete(k);
+  }
+  const held = retryKeys.get(id);
+  if (held) {
+    held.at = now;
+    return held.key;
+  }
+  const key = crypto.randomUUID();
+  retryKeys.set(id, { key, at: now });
+  return key;
+}
+async function createTokenEntity(engine, prefix, name) {
+  const key = keyFor(prefix, name);
+  try {
+    if (prefix === "#") {
+      const project = await engine.pushCreateProject(name, key);
+      retryKeys.delete(retryId(prefix, name));
+      new import_obsidian6.Notice(tf("project-created")(project.name));
+      return { id: project.id, name: project.name };
+    }
+    const label = await engine.pushCreateLabel(name, key);
+    retryKeys.delete(retryId(prefix, name));
+    new import_obsidian6.Notice(tf("label-created")(label.name));
+    return { id: label.id, name: label.name };
+  } catch (e) {
+    noticeForFailure(e, "create-failed");
+    return null;
+  }
+}
+function promptCreateToken(app, engine, prefix, onCreated) {
+  new NameModal(app, {
+    title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
+    placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
+    existing: () => listNames(engine, prefix),
+    onSubmit: async (name) => {
+      const created = await createTokenEntity(engine, prefix, name);
+      if (created) onCreated?.(created);
+      return created !== null;
+    }
+  }).open();
+}
+function autocompleteCreate(engine) {
+  return async (prefix, name) => await createTokenEntity(engine, prefix, name) !== null;
+}
+
+// src/taskeditor.ts
+var import_obsidian9 = require("obsidian");
 
 // src/deletetask.ts
 var import_obsidian8 = require("obsidian");
@@ -5782,6 +6006,10 @@ function buildTaskPatch(task, draft, engine) {
 function dueToText(due) {
   if (!due) return "";
   return due.time ? `${due.date} ${due.time}` : due.date;
+}
+var MAX_DESCRIPTION_BYTES = 64 * 1024;
+function descriptionTooLong(text) {
+  return new TextEncoder().encode(text).length > MAX_DESCRIPTION_BYTES;
 }
 var NEW_PROJECT = "__new__";
 var TaskEditorModal = class extends import_obsidian9.Modal {
@@ -5945,6 +6173,10 @@ var TaskEditorModal = class extends import_obsidian9.Modal {
     const saveBtn = footer.createEl("button", { cls: "mod-cta", text: t("editor.save") });
     const save = async () => {
       if (this.busy) return;
+      if (descInput.value !== (this.task.description ?? "") && descriptionTooLong(descInput.value)) {
+        new import_obsidian9.Notice(t("editor.description-too-long"));
+        return;
+      }
       const draft = {
         title: titleInput.value,
         dueText: dueInput.value,
@@ -5995,24 +6227,9 @@ var TaskEditorModal = class extends import_obsidian9.Modal {
       titleInput.select();
     }, 10);
   }
-  /**
-   * Ask for a name and create that project (#) or label (@), reusing the
-   * dialog of the "Create a project/label" commands. `onCreated` runs with
-   * the entity the server just created: going back through a name lookup
-   * would be ambiguous (an archived project may carry the same name, and it
-   * stays out of the autocomplete list).
-   */
+  /** Ask for a name and create that project (#) or label (@). */
   promptCreate(prefix, onCreated) {
-    new NameModal(this.app, {
-      title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
-      placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
-      existing: () => listNames(this.engine, prefix),
-      onSubmit: async (name) => {
-        const created = await createTokenEntity(this.engine, prefix, name);
-        if (created) onCreated(created);
-        return created !== null;
-      }
-    }).open();
+    promptCreateToken(this.app, this.engine, prefix, onCreated);
   }
   /** Label above a control; the control itself is appended by the caller. */
   field(parent, key) {
@@ -6121,6 +6338,11 @@ var PRIORITY_CSS_VARS = {
   3: "var(--ot-p3)",
   4: "var(--ot-p4)"
 };
+var QUICK_DUE = [
+  { key: "due-today", icon: "calendar-check", offset: 0 },
+  { key: "due-tomorrow", icon: "calendar-plus", offset: 1 },
+  { key: "due-next-week", icon: "calendar-clock", offset: 7 }
+];
 function drawSubtaskRing(el, progress) {
   const radius = 6;
   const circumference = 2 * Math.PI * radius;
@@ -6168,7 +6390,9 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       this.noinput = opts.noinput;
       this.noMeta = opts.nometa;
       this.visibleCount = this.more ?? 0;
-      this.filter = parseFilter(opts.filterSource);
+      const filter = parseFilter(opts.filterSource);
+      this.filter = filter;
+      this.pinnedToProject = filterPinsProject(filter);
     } catch (e) {
       this.parseError = errorMessage(e);
     }
@@ -6185,6 +6409,11 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
   showCompleted = false;
   noinput = false;
   noMeta = false;
+  /**
+   * True when the block's filter names a project (#Work, ##Work): its section
+   * headers then print the section name alone (see sectionHeaderText).
+   */
+  pinnedToProject = false;
   visibleCount = 0;
   sectionVisibleCounts = /* @__PURE__ */ new Map();
   /** Memo of the filtered list, keyed on the store version and the day. */
@@ -6364,15 +6593,25 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     const listEl = el.createDiv({ cls: "ot-task-list" });
     this.renderTaskItems(listEl, page.display);
     if (page.showMore) {
-      const btn = el.createEl("button", {
-        cls: "ot-more-btn",
-        text: tf("show-more")(page.remaining)
-      });
-      btn.addEventListener("click", () => {
-        this.visibleCount += this.more;
+      this.moreButton(el, page.next, () => {
+        this.visibleCount += page.next;
         this.render();
       });
     }
+  }
+  /**
+   * "Show N more" button under a block or a section: the click grows the
+   * visible rows by one step and redraws (where the count lives stays with
+   * the caller). N is what the click reveals (see Page.next): it used to be
+   * the number of hidden rows, so a `more: 2` block announced "Show more
+   * (10)" and revealed two.
+   */
+  moreButton(parent, reveal, grow) {
+    const btn = parent.createEl("button", {
+      cls: "ot-more-btn",
+      text: tf("show-more")(reveal)
+    });
+    btn.addEventListener("click", grow);
   }
   renderWithSections(el, tasks) {
     for (const group of groupBySection(tasks, this.showSubtasks)) {
@@ -6384,66 +6623,47 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     const sectionName = sectionId ? this.engine.getSectionName(sectionId) ?? sectionId : null;
     const wrapper = el.createDiv({ cls: "ot-section" });
     if (sectionName) {
-      wrapper.createDiv({ cls: "ot-section-header", text: sectionName });
+      const header = sectionHeaderText(
+        sectionName,
+        this.sectionProjectName(sectionId, tasks),
+        this.pinnedToProject
+      );
+      wrapper.createDiv({ cls: "ot-section-header", text: header });
     }
     const stored = this.sectionVisibleCounts.get(sectionKey) ?? this.more ?? 0;
     const page = pageTasks(tasks, { limit: this.limit, more: this.more, visible: stored });
-    const displayTasks = page.display;
     const listEl = wrapper.createDiv({ cls: "ot-task-list" });
-    if (this.showSubtasks) {
-      for (const task of displayTasks) {
-        const children = subtasksByParent.get(task.id);
-        this.renderTask(listEl, task, 0, children);
-        if (children) {
-          const subList = listEl.createDiv({ cls: "ot-subtask-group" });
-          for (const child of children) {
-            this.renderTask(subList, child, 1);
-          }
-        }
-      }
-    } else {
-      for (const task of displayTasks) {
-        this.renderTask(listEl, task, 0);
-      }
-    }
+    this.renderRows(listEl, page.display, subtasksByParent);
     if (page.showMore) {
-      const btn = wrapper.createEl("button", {
-        cls: "ot-more-btn",
-        text: tf("show-more")(page.remaining)
-      });
-      btn.addEventListener("click", () => {
-        this.sectionVisibleCounts.set(sectionKey, page.visible + this.more);
+      this.moreButton(wrapper, page.next, () => {
+        this.sectionVisibleCounts.set(sectionKey, page.visible + page.next);
         this.render();
       });
     }
   }
+  /**
+   * Project of a section group, for its header: the section's own project, or
+   * the project of its first task when the section entity is not in the store.
+   */
+  sectionProjectName(sectionId, tasks) {
+    if (!sectionId) return null;
+    const projectId = this.engine.sections.get(sectionId)?.project_id ?? tasks[0]?.project_id ?? null;
+    return this.engine.getProjectName(projectId);
+  }
   renderTaskItems(listEl, displayTasks) {
-    if (this.showSubtasks) {
-      const parentIds = new Set(displayTasks.filter((t2) => !t2.parent_id).map((t2) => t2.id));
-      const childrenOf = /* @__PURE__ */ new Map();
-      const roots = [];
-      for (const task of displayTasks) {
-        if (task.parent_id && parentIds.has(task.parent_id)) {
-          const list = childrenOf.get(task.parent_id) ?? [];
-          list.push(task);
-          childrenOf.set(task.parent_id, list);
-        } else {
-          roots.push(task);
+    const { roots, children } = splitRoots(displayTasks, this.showSubtasks);
+    this.renderRows(listEl, roots, children);
+  }
+  /** Draw the roots of a list, each with its listed subtasks indented under it. */
+  renderRows(listEl, roots, childrenOf) {
+    for (const task of roots) {
+      const children = childrenOf.get(task.id);
+      this.renderTask(listEl, task, 0, children);
+      if (children) {
+        const subList = listEl.createDiv({ cls: "ot-subtask-group" });
+        for (const child of children) {
+          this.renderTask(subList, child, 1);
         }
-      }
-      for (const task of roots) {
-        const children = childrenOf.get(task.id);
-        this.renderTask(listEl, task, 0, children);
-        if (children) {
-          const subList = listEl.createDiv({ cls: "ot-subtask-group" });
-          for (const child of children) {
-            this.renderTask(subList, child, 1);
-          }
-        }
-      }
-    } else {
-      for (const task of displayTasks) {
-        this.renderTask(listEl, task, 0);
       }
     }
   }
@@ -6544,55 +6764,63 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       });
     }
     if (state.hasMeta && !this.noMeta && this.display().showMeta) {
-      const meta = body.createDiv({ cls: "ot-meta" });
-      if (task.due) {
-        const dueEl = meta.createSpan({ cls: "ot-due" });
-        if (task.due.date < today && !task.completed_at) {
-          dueEl.addClass("ot-due--overdue");
-        }
-        const icon = dueEl.createSpan({ cls: "ot-due-icon" });
-        (0, import_obsidian11.setIcon)(icon, "calendar");
-        const label = formatDueLabel(task.due.date);
-        dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
+      this.renderMeta(body.createDiv({ cls: "ot-meta" }), task, state, today);
+    }
+  }
+  /**
+   * The metadata line under a task title: due date, priority, project,
+   * recurrence and habit badges, subtask count with its ring, labels. Which
+   * of them exist at all is `state.hasMeta` (see rowState).
+   */
+  renderMeta(meta, task, state, today) {
+    if (task.due) {
+      const dueEl = meta.createSpan({ cls: "ot-due" });
+      if (task.due.date < today && !task.completed_at) {
+        dueEl.addClass("ot-due--overdue");
       }
-      if (prio < 4) {
-        const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
-        const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
-        (0, import_obsidian11.setIcon)(prioIcon, "bar-chart-2");
-        prioEl.createSpan({ text: `P${prio}` });
+      const icon = dueEl.createSpan({ cls: "ot-due-icon" });
+      (0, import_obsidian11.setIcon)(icon, "calendar");
+      const label = formatDueLabel(task.due.date);
+      dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
+    }
+    const prio = state.priority;
+    if (prio < 4) {
+      const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
+      const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
+      (0, import_obsidian11.setIcon)(prioIcon, "bar-chart-2");
+      prioEl.createSpan({ text: `P${prio}` });
+    }
+    if (task.project_id) {
+      const projName = this.engine.getProjectName(task.project_id);
+      if (projName) {
+        const projEl = meta.createSpan({ cls: "ot-project" });
+        const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
+        (0, import_obsidian11.setIcon)(projIcon, "folder");
+        projEl.createSpan({ text: projName });
       }
-      if (task.project_id) {
-        const projName = this.engine.getProjectName(task.project_id);
-        if (projName) {
-          const projEl = meta.createSpan({ cls: "ot-project" });
-          const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
-          (0, import_obsidian11.setIcon)(projIcon, "folder");
-          projEl.createSpan({ text: projName });
-        }
-      }
-      if (task.recurrence) {
-        const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
-        const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
-        (0, import_obsidian11.setIcon)(recIcon, "repeat");
-        recEl.createSpan({ text: t("badge.recurring") });
-      }
-      if (task.habit) {
-        const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
-        const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
-        (0, import_obsidian11.setIcon)(habitIcon, "flame");
-        habitEl.createSpan({ text: t("badge.habit") });
-      }
-      if (state.subtaskBadge) {
-        const subEl = meta.createSpan({ cls: "ot-subtask-count" });
-        const ringEl = subEl.createSpan({ cls: "ot-subtask-icon" });
-        drawSubtaskRing(ringEl, state.subtaskProgress ?? 0);
-        subEl.createSpan({ text: state.subtaskBadge });
-      }
-      for (const lid of task.labels ?? []) {
-        const lname = this.engine.getLabelName(lid);
-        if (lname) {
-          meta.createSpan({ cls: "ot-label", text: lname });
-        }
+    }
+    if (task.recurrence) {
+      const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
+      const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
+      (0, import_obsidian11.setIcon)(recIcon, "repeat");
+      recEl.createSpan({ text: t("badge.recurring") });
+    }
+    if (task.habit) {
+      const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
+      const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
+      (0, import_obsidian11.setIcon)(habitIcon, "flame");
+      habitEl.createSpan({ text: t("badge.habit") });
+    }
+    if (state.subtaskBadge) {
+      const subEl = meta.createSpan({ cls: "ot-subtask-count" });
+      const ringEl = subEl.createSpan({ cls: "ot-subtask-icon" });
+      drawSubtaskRing(ringEl, state.subtaskProgress ?? 0);
+      subEl.createSpan({ text: state.subtaskBadge });
+    }
+    for (const lid of task.labels ?? []) {
+      const lname = this.engine.getLabelName(lid);
+      if (lname) {
+        meta.createSpan({ cls: "ot-label", text: lname });
       }
     }
   }
@@ -6623,21 +6851,13 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
   /** Context menu: quick date/priority edits, title, subtask, delete. */
   openTaskMenu(evt, task) {
     const menu = new import_obsidian11.Menu();
-    menu.addItem(
-      (item) => item.setTitle(t("due-today")).setIcon("calendar-check").onClick(async () => {
-        await this.updateTaskSafe(task.id, { due: { date: todayStr() } });
-      })
-    );
-    menu.addItem(
-      (item) => item.setTitle(t("due-tomorrow")).setIcon("calendar-plus").onClick(async () => {
-        await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), 1) } });
-      })
-    );
-    menu.addItem(
-      (item) => item.setTitle(t("due-next-week")).setIcon("calendar-clock").onClick(async () => {
-        await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), 7) } });
-      })
-    );
+    for (const { key, icon, offset } of QUICK_DUE) {
+      menu.addItem(
+        (item) => item.setTitle(t(key)).setIcon(icon).onClick(async () => {
+          await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), offset) } });
+        })
+      );
+    }
     if (task.due) {
       menu.addItem(
         (item) => item.setTitle(t("clear-due")).setIcon("calendar-x").onClick(async () => {
@@ -6833,7 +7053,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
 // src/blockbuilder.ts
 var import_obsidian12 = require("obsidian");
 var DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
-var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "completed", "no date", "no project", "no labels"];
+var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "assigned", "unassigned", "completed", "no date", "no project", "no labels"];
 var BlockBuilderModal = class extends import_obsidian12.Modal {
   constructor(app, engine, onInsert, activeEditor) {
     super(app);
@@ -7353,369 +7573,19 @@ var QuickAddModal = class extends import_obsidian13.Modal {
   }
 };
 
-// src/secrets.ts
-function looksLikeToken(value) {
-  return /^otw?_/.test(value) || value.length >= 32 && !/\s/.test(value);
-}
-function resolveApiToken(storage, value) {
-  const raw = (value ?? "").trim();
-  if (!raw) return "";
-  const secret = storage?.getSecret(raw);
-  if (secret) return secret;
-  return looksLikeToken(raw) ? raw : "";
-}
-
-// src/main.ts
+// src/settings-tab.ts
+var import_obsidian14 = require("obsidian");
 var REPO_URL = "https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes";
-var OpenTodoShortcodesPlugin = class extends import_obsidian14.Plugin {
-  settings = { ...DEFAULT_SETTINGS };
-  /** Sync cursor, disk cache and outbox: state.json, not data.json. */
-  state = { ...DEFAULT_STATE, outbox: [] };
-  api;
-  sync;
-  persistence;
-  started = false;
-  renderers = /* @__PURE__ */ new Set();
-  /** The settings tab, to refresh the queue row while it is on screen. */
-  settingsTab = null;
-  async onload() {
-    this.persistence = this.createPersistence();
-    await this.loadSettings();
-    setLocale();
-    this.api = new OpenTodoAPI(this.settings.serverUrl, this.resolveToken());
-    this.sync = this.createSyncEngine();
-    this.registerMarkdownCodeBlockProcessor("opentodo", (source, el, ctx) => {
-      const renderer = new ShortcodeRenderer(
-        el,
-        source,
-        this.sync,
-        this.serverBaseUrl(),
-        (title, defaults, labels, priority) => this.createTask(title, { ...defaults, sourcePath: ctx.sourcePath }, labels, priority),
-        ctx.sourcePath,
-        this.app.vault.getName(),
-        this.app,
-        () => ({
-          allowEdit: this.settings.allowEdit,
-          inlineEdit: this.settings.inlineEdit,
-          allowCreate: this.settings.allowCreate,
-          showMeta: this.settings.showMeta
-        })
-      );
-      ctx.addChild(renderer);
-      this.renderers.add(renderer);
-      renderer.register(() => this.renderers.delete(renderer));
-    });
-    this.settingsTab = new OpenTodoSettingsTab(this.app, this);
-    this.addSettingTab(this.settingsTab);
-    this.addCommand({
-      id: "refresh",
-      name: t("command.refresh"),
-      callback: async () => {
-        if (!this.api.configured) {
-          new import_obsidian14.Notice(t("command.not-configured"));
-          return;
-        }
-        try {
-          await this.sync.refresh();
-        } catch {
-        }
-      }
-    });
-    this.addCommand({
-      id: "insert-block",
-      name: t("command.insert-block"),
-      editorCheckCallback: (checking, editor) => {
-        if (checking) return true;
-        new BlockBuilderModal(
-          this.app,
-          this.sync,
-          (ed, code) => ed.replaceSelection(code + "\n"),
-          () => editor
-        ).open();
-      }
-    });
-    this.syncRibbonIcon();
-    this.addCommand({
-      id: "quick-add",
-      name: t("command.quick-add"),
-      callback: () => {
-        if (!this.api.configured) {
-          new import_obsidian14.Notice(t("command.not-configured"));
-          return;
-        }
-        const file = this.app.workspace.getActiveFile();
-        new QuickAddModal(
-          this.app,
-          this.sync,
-          (title, defaults, labels, priority) => this.createTask(title, defaults, labels, priority),
-          file?.path ?? null
-        ).open();
-      }
-    });
-    this.addCommand({
-      id: "create-project",
-      name: t("command.create-project"),
-      callback: () => this.openCreateModal("#")
-    });
-    this.addCommand({
-      id: "create-label",
-      name: t("command.create-label"),
-      callback: () => this.openCreateModal("@")
-    });
-    if (this.api.configured) {
-      void this.startSync();
-      this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
-        if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
-          void this.startSync();
-        } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
-          this.started = true;
-        }
-      }));
-    }
-    this.registerDomEvent(window, "online", () => {
-      if (!this.api.configured) return;
-      if (!this.started) void this.startSync();
-      else void this.sync.refresh();
-    });
-  }
-  onunload() {
-    this.sync.stop();
-    this.started = false;
-    void this.persistence.saveState();
-    void this.saveSettings();
-  }
-  async startSync() {
-    if (this.started) return;
-    this.started = true;
-    try {
-      await this.sync.start();
-    } catch (e) {
-      new import_obsidian14.Notice(tf("sync-failed")(errorMessage(e)));
-      this.started = false;
-    }
-    if (this.sync.loadError) {
-      this.started = false;
-    }
-  }
-  /** Ribbon icon opening the block builder (null while hidden). */
-  ribbonEl = null;
-  /**
-   * Add or remove the ribbon icon to match the setting — called at startup
-   * and when the toggle changes (no reload needed).
-   */
-  syncRibbonIcon() {
-    const title = t("command.insert-block");
-    if (this.settings.ribbonIcon && !this.ribbonEl) {
-      this.ribbonEl = this.addRibbonIcon("list-plus", title, () => {
-        this.openBlockBuilder();
-      });
-    } else if (!this.settings.ribbonIcon && this.ribbonEl) {
-      this.ribbonEl.detach();
-      this.ribbonEl = null;
-      const ribbon = this.app.workspace.leftRibbon;
-      ribbon.removeRibbonAction?.(`${this.manifest.id}:${title}`);
-    }
-  }
-  /** The block builder modal, with the editor of the focused note if any. */
-  openBlockBuilder() {
-    new BlockBuilderModal(
-      this.app,
-      this.sync,
-      (ed, code) => ed.replaceSelection(code + "\n"),
-      () => this.app.workspace.activeEditor?.editor ?? null
-    ).open();
-  }
-  /**
-   * "Create a project" / "Create a label": ask for a name (the modal lists
-   * the close existing names and refuses an exact match) then post it.
-   * Like "Add a task", no editor is required, so a global hotkey works.
-   */
-  openCreateModal(prefix) {
-    if (!this.api.configured) {
-      new import_obsidian14.Notice(t("command.not-configured"));
-      return;
-    }
-    new NameModal(this.app, {
-      title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
-      placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
-      existing: () => listNames(this.sync, prefix),
-      onSubmit: async (name) => await createTokenEntity(this.sync, prefix, name) !== null
-    }).open();
-  }
-  /**
-   * Builds a SyncEngine wired to the persisted cursor/generation/deviceId
-   * and persisting sync-state changes back to state.json (debounced).
-   */
-  createSyncEngine() {
-    const engine = new SyncEngine(this.api, {
-      pollInterval: this.settings.pollInterval * 1e3,
-      initialCursor: this.state.syncCursor,
-      initialGeneration: this.state.syncGeneration,
-      deviceId: this.state.deviceId,
-      initialCache: this.state.cache ?? null,
-      initialOutbox: this.state.outbox ?? [],
-      onOutboxChange: (items) => {
-        if (!this.api.configured) return;
-        this.state.outbox = items;
-        this.persistence.scheduleState();
-        if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
-      },
-      onOutboxError: (op, msg, title) => {
-        new import_obsidian14.Notice(tf("outbox-dropped")(title, msg));
-      },
-      onOutboxSent: (count) => {
-        new import_obsidian14.Notice(tf("outbox-flushed")(count));
-      },
-      onSyncStateChange: (state) => {
-        if (!this.api.configured) return;
-        this.state.syncCursor = state.cursor;
-        this.state.syncGeneration = state.generation;
-        this.state.deviceId = engine.persistentDeviceId;
-        this.persistence.scheduleState();
-      },
-      onCacheChange: () => {
-        if (!this.api.configured) return;
-        this.persistence.scheduleCacheSnapshot();
-      }
-    });
-    return engine;
-  }
-  /**
-   * The two files (data.json and state.json), handed to PluginPersistence with
-   * the current settings, state and cache snapshot.
-   */
-  createPersistence() {
-    return new PluginPersistence(
-      {
-        // state.json lives next to data.json, in the plugin's own folder:
-        // Obsidian's saveData()/loadData() only ever handle data.json.
-        statePath: () => {
-          const dir = this.manifest.dir;
-          return dir ? (0, import_obsidian14.normalizePath)(`${dir}/state.json`) : null;
-        },
-        writeData: (payload) => this.saveData(payload),
-        readText: async (path) => {
-          const adapter = this.app.vault.adapter;
-          return await adapter.exists(path) ? adapter.read(path) : null;
-        },
-        writeText: (path, text) => this.app.vault.adapter.write(path, text),
-        rename: (from, to) => this.app.vault.adapter.rename(from, to)
-      },
-      {
-        settings: () => this.settings,
-        state: () => this.state,
-        snapshot: () => this.cacheSnapshot()
-      }
-    );
-  }
-  /**
-   * Snapshot of the synced data to fold into the cache, or null when the
-   * credentials are cleared: nothing must be written back to an account we
-   * just left. Only called while a cache snapshot is pending, i.e. after the
-   * engine was created.
-   */
-  cacheSnapshot() {
-    if (!this.api?.configured) return null;
-    const sync = this.sync;
-    if (!sync) return null;
-    return { cache: sync.snapshot(), authoritative: sync.loaded };
-  }
-  /**
-   * Blocks rendered before an engine was rebuilt are still subscribed to the
-   * old one: hand them the new engine (they re-render with it).
-   */
-  rebindRenderers() {
-    for (const renderer of this.renderers) renderer.setEngine(this.sync);
-  }
-  async restartSync() {
-    this.sync.stop();
-    this.started = false;
-    this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
-    this.sync = this.createSyncEngine();
-    this.rebindRenderers();
-    if (this.api.configured) {
-      await this.startSync();
-    }
-  }
-  async disconnect() {
-    this.sync.stop();
-    this.started = false;
-    this.api.updateCredentials("", "");
-    this.persistence.cancelPending();
-    this.settings.serverUrl = "";
-    this.settings.apiToken = "";
-    this.settings.connectedUser = null;
-    this.settings.connectedVersion = null;
-    this.state = { ...DEFAULT_STATE, outbox: [] };
-    this.sync = this.createSyncEngine();
-    this.rebindRenderers();
-    await this.persistence.saveState();
-    await this.saveSettings();
-  }
-  /**
-   * API token value. The setting holds a keychain secret *name* (Obsidian's
-   * secret field) — read the value back from SecretStorage; installs created
-   * before that field still store the raw token (fallback inside).
-   */
-  resolveToken() {
-    return resolveApiToken(this.app.secretStorage, this.settings.apiToken);
-  }
-  serverBaseUrl() {
-    return normalizeServerUrl(this.settings.serverUrl);
-  }
-  async createTask(title, defaults, labels, priority) {
-    try {
-      const payload = { title };
-      if (defaults.projectId) payload.project_id = defaults.projectId;
-      if (defaults.due) payload.due = defaults.due;
-      if (labels && labels.length > 0) payload.labels = labels;
-      if (priority != null) payload.priority = priority;
-      if (defaults.sourcePath) {
-        const vaultName = this.app.vault.getName();
-        payload.origin = {
-          kind: "obsidian",
-          id: defaults.sourcePath,
-          url: `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(defaults.sourcePath)}`
-        };
-      }
-      const task = await this.sync.pushCreateTask(payload);
-      new import_obsidian14.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
-      return task;
-    } catch (e) {
-      noticeForFailure(e, "create-failed");
-      return null;
-    }
-  }
-  async loadSettings() {
-    const saved = await this.loadData();
-    if (saved) {
-      delete saved.pollIntervalConnected;
-      delete saved.pollIntervalDisconnected;
-    }
-    const { settings, state, needsStateWrite } = splitPluginData(
-      saved,
-      await this.persistence.readState()
-    );
-    this.settings = settings;
-    this.state = state;
-    if (needsStateWrite) {
-      await this.persistence.saveState();
-    } else {
-      this.persistence.markStateRead(this.state);
-    }
-  }
-  /**
-   * Debounced data.json write, for the settings tab controls: their onChange
-   * fires on every keystroke (see PluginPersistence.scheduleSettings).
-   */
-  saveSettingsDebounced() {
-    this.persistence.scheduleSettings();
-  }
-  /** data.json: the settings only (plus the state while state.json is missing). */
-  saveSettings() {
-    return this.persistence.saveSettings();
-  }
-};
+function tokenCanSync(me) {
+  const auth = me.auth;
+  const scope = typeof auth?.scope === "string" ? auth.scope : null;
+  return scope !== "read" && scope !== "agent";
+}
+function versionLabel(raw) {
+  const text = typeof raw === "string" || typeof raw === "number" ? String(raw).trim() : "";
+  if (!text) return null;
+  return text.startsWith("v") ? text : `v${text}`;
+}
 var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
@@ -7845,7 +7715,7 @@ var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
    * Credits live outside the framework-built settings card, at the bottom
    * of the tab page (like other plugins' credits). The declarative
    * framework wipes containerEl during its render pass, so appending must
-   * wait until after that pass — hence the deferred timeout. Any previous
+   * wait until after that pass: hence the deferred timeout. Any previous
    * credits block is removed first (update() can re-render several times
    * in a row), and the pending callback is dropped when the tab closes.
    */
@@ -7889,13 +7759,17 @@ var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
     const probe = new OpenTodoAPI(serverUrl, token);
     try {
       const [health, me] = await Promise.all([probe.healthz(), probe.me()]);
+      if (!tokenCanSync(me)) {
+        new import_obsidian14.Notice(t("connect-read-token"));
+        return;
+      }
       const meUser = me.user;
       const userName = meUser?.name ?? meUser?.email ?? "?";
       this.plugin.settings.connectedUser = userName;
-      const rawVersion = String(health.version);
-      this.plugin.settings.connectedVersion = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
+      const version = versionLabel(health.version);
+      this.plugin.settings.connectedVersion = version;
       await this.plugin.saveSettings();
-      new import_obsidian14.Notice(tf("connected")(health.version));
+      new import_obsidian14.Notice(version ? tf("connected")(version) : t("settings.connected"));
       await this.plugin.restartSync();
       this.update();
     } catch (e) {
@@ -7931,5 +7805,358 @@ var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
     const coffeeBtn = link("https://buymeacoffee.com/gstltfbrk", "\u2615 Buy Me a Coffee");
     coffeeBtn.addClass("opentodo-coffee-btn");
     coffee.appendChild(coffeeBtn);
+  }
+};
+
+// src/secrets.ts
+function looksLikeToken(value) {
+  return /^otw?_/.test(value) || value.length >= 32 && !/\s/.test(value);
+}
+function resolveApiToken(storage, value) {
+  const raw = (value ?? "").trim();
+  if (!raw) return "";
+  const secret = storage?.getSecret(raw);
+  if (secret) return secret;
+  return looksLikeToken(raw) ? raw : "";
+}
+
+// src/main.ts
+var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
+  settings = { ...DEFAULT_SETTINGS };
+  /** Sync cursor, disk cache and outbox: state.json, not data.json. */
+  state = { ...DEFAULT_STATE, outbox: [] };
+  api;
+  sync;
+  persistence;
+  started = false;
+  renderers = /* @__PURE__ */ new Set();
+  /** The settings tab, to refresh the queue row while it is on screen. */
+  settingsTab = null;
+  async onload() {
+    this.persistence = this.createPersistence();
+    await this.loadSettings();
+    setLocale();
+    this.api = new OpenTodoAPI(this.settings.serverUrl, this.resolveToken());
+    this.sync = this.createSyncEngine();
+    this.registerMarkdownCodeBlockProcessor("opentodo", (source, el, ctx) => {
+      const renderer = new ShortcodeRenderer(
+        el,
+        source,
+        this.sync,
+        this.serverBaseUrl(),
+        (title, defaults, labels, priority) => this.createTask(title, { ...defaults, sourcePath: ctx.sourcePath }, labels, priority),
+        ctx.sourcePath,
+        this.app.vault.getName(),
+        this.app,
+        () => ({
+          allowEdit: this.settings.allowEdit,
+          inlineEdit: this.settings.inlineEdit,
+          allowCreate: this.settings.allowCreate,
+          showMeta: this.settings.showMeta
+        })
+      );
+      ctx.addChild(renderer);
+      this.renderers.add(renderer);
+      renderer.register(() => this.renderers.delete(renderer));
+    });
+    this.settingsTab = new OpenTodoSettingsTab(this.app, this);
+    this.addSettingTab(this.settingsTab);
+    this.addCommand({
+      id: "refresh",
+      name: t("command.refresh"),
+      callback: async () => {
+        if (!this.api.configured) {
+          new import_obsidian15.Notice(t("command.not-configured"));
+          return;
+        }
+        try {
+          await this.sync.refresh();
+        } catch {
+        }
+      }
+    });
+    this.addCommand({
+      id: "insert-block",
+      name: t("command.insert-block"),
+      // Same wiring as the ribbon: the editor is read when Insert is clicked,
+      // not when the command runs (a modal left open while the focus moved to
+      // another note used to insert into the note it was opened from).
+      callback: () => this.openBlockBuilder()
+    });
+    this.syncRibbonIcon();
+    this.addCommand({
+      id: "quick-add",
+      name: t("command.quick-add"),
+      callback: () => {
+        if (!this.api.configured) {
+          new import_obsidian15.Notice(t("command.not-configured"));
+          return;
+        }
+        const file = this.app.workspace.getActiveFile();
+        new QuickAddModal(
+          this.app,
+          this.sync,
+          (title, defaults, labels, priority) => this.createTask(title, defaults, labels, priority),
+          file?.path ?? null
+        ).open();
+      }
+    });
+    this.addCommand({
+      id: "create-project",
+      name: t("command.create-project"),
+      callback: () => this.openCreateModal("#")
+    });
+    this.addCommand({
+      id: "create-label",
+      name: t("command.create-label"),
+      callback: () => this.openCreateModal("@")
+    });
+    if (this.api.configured) {
+      void this.startSync();
+      this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+        if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
+          void this.startSync();
+        } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
+          this.started = true;
+        }
+      }));
+    }
+    this.registerDomEvent(window, "online", () => {
+      if (!this.api.configured) return;
+      if (!this.started) void this.startSync();
+      else void this.sync.refresh();
+    });
+  }
+  onunload() {
+    this.sync.stop();
+    this.started = false;
+    void this.persistence.saveState();
+    void this.saveSettings();
+  }
+  async startSync() {
+    if (this.started) return;
+    this.started = true;
+    try {
+      await this.sync.start();
+    } catch (e) {
+      new import_obsidian15.Notice(tf("sync-failed")(errorMessage(e)));
+      this.started = false;
+    }
+    if (this.sync.loadError) {
+      this.started = false;
+    }
+  }
+  /** Ribbon icon opening the block builder (null while hidden). */
+  ribbonEl = null;
+  /**
+   * Add or remove the ribbon icon to match the setting — called at startup
+   * and when the toggle changes (no reload needed).
+   */
+  syncRibbonIcon() {
+    const title = t("command.insert-block");
+    if (this.settings.ribbonIcon && !this.ribbonEl) {
+      this.ribbonEl = this.addRibbonIcon("list-plus", title, () => {
+        this.openBlockBuilder();
+      });
+    } else if (!this.settings.ribbonIcon && this.ribbonEl) {
+      this.ribbonEl.detach();
+      this.ribbonEl = null;
+      const ribbon = this.app.workspace.leftRibbon;
+      ribbon.removeRibbonAction?.(`${this.manifest.id}:${title}`);
+    }
+  }
+  /** The block builder modal, with the editor of the focused note if any. */
+  openBlockBuilder() {
+    new BlockBuilderModal(
+      this.app,
+      this.sync,
+      (ed, code) => ed.replaceSelection(code + "\n"),
+      () => this.app.workspace.activeEditor?.editor ?? null
+    ).open();
+  }
+  /**
+   * "Create a project" / "Create a label": ask for a name (the modal lists
+   * the close existing names and refuses an exact match) then post it.
+   * Like "Add a task", no editor is required, so a global hotkey works.
+   */
+  openCreateModal(prefix) {
+    if (!this.api.configured) {
+      new import_obsidian15.Notice(t("command.not-configured"));
+      return;
+    }
+    promptCreateToken(this.app, this.sync, prefix);
+  }
+  /**
+   * Builds a SyncEngine wired to the persisted cursor/generation/deviceId
+   * and persisting sync-state changes back to state.json (debounced).
+   */
+  createSyncEngine() {
+    const engine = new SyncEngine(this.api, {
+      pollInterval: this.settings.pollInterval * 1e3,
+      initialCursor: this.state.syncCursor,
+      initialGeneration: this.state.syncGeneration,
+      deviceId: this.state.deviceId,
+      initialCache: this.state.cache ?? null,
+      initialOutbox: this.state.outbox ?? [],
+      onOutboxChange: (items) => {
+        if (!this.api.configured) return;
+        this.state.outbox = items;
+        this.persistence.scheduleState();
+        if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
+      },
+      onOutboxError: (op, msg, title) => {
+        new import_obsidian15.Notice(tf("outbox-dropped")(title, msg));
+      },
+      onOutboxSent: (count) => {
+        new import_obsidian15.Notice(tf("outbox-flushed")(count));
+      },
+      onSyncStateChange: (state) => {
+        if (!this.api.configured) return;
+        this.state.syncCursor = state.cursor;
+        this.state.syncGeneration = state.generation;
+        this.state.deviceId = engine.persistentDeviceId;
+        this.persistence.scheduleState();
+      },
+      onCacheChange: () => {
+        if (!this.api.configured) return;
+        this.persistence.scheduleCacheSnapshot();
+      }
+    });
+    return engine;
+  }
+  /**
+   * The two files (data.json and state.json), handed to PluginPersistence with
+   * the current settings, state and cache snapshot.
+   */
+  createPersistence() {
+    return new PluginPersistence(
+      {
+        // state.json lives next to data.json, in the plugin's own folder:
+        // Obsidian's saveData()/loadData() only ever handle data.json.
+        statePath: () => {
+          const dir = this.manifest.dir;
+          return dir ? (0, import_obsidian15.normalizePath)(`${dir}/state.json`) : null;
+        },
+        writeData: (payload) => this.saveData(payload),
+        readText: async (path) => {
+          const adapter = this.app.vault.adapter;
+          return await adapter.exists(path) ? adapter.read(path) : null;
+        },
+        writeText: (path, text) => this.app.vault.adapter.write(path, text),
+        rename: (from, to) => this.app.vault.adapter.rename(from, to)
+      },
+      {
+        settings: () => this.settings,
+        state: () => this.state,
+        snapshot: () => this.cacheSnapshot()
+      }
+    );
+  }
+  /**
+   * Snapshot of the synced data to fold into the cache, or null when the
+   * credentials are cleared: nothing must be written back to an account we
+   * just left. Only called while a cache snapshot is pending, i.e. after the
+   * engine was created.
+   */
+  cacheSnapshot() {
+    if (!this.api?.configured) return null;
+    const sync = this.sync;
+    if (!sync) return null;
+    return { cache: sync.snapshot(), authoritative: sync.loaded };
+  }
+  /**
+   * Blocks rendered before an engine was rebuilt are still subscribed to the
+   * old one: hand them the new engine (they re-render with it).
+   */
+  rebindRenderers() {
+    for (const renderer of this.renderers) renderer.setEngine(this.sync);
+  }
+  async restartSync() {
+    this.sync.stop();
+    this.started = false;
+    this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
+    this.sync = this.createSyncEngine();
+    this.rebindRenderers();
+    if (this.api.configured) {
+      await this.startSync();
+    }
+  }
+  async disconnect() {
+    this.sync.stop();
+    this.started = false;
+    this.api.updateCredentials("", "");
+    this.persistence.cancelPending();
+    this.settings.serverUrl = "";
+    this.settings.apiToken = "";
+    this.settings.connectedUser = null;
+    this.settings.connectedVersion = null;
+    this.state = { ...DEFAULT_STATE, outbox: [] };
+    this.sync = this.createSyncEngine();
+    this.rebindRenderers();
+    await this.persistence.saveState();
+    await this.saveSettings();
+  }
+  /**
+   * API token value. The setting holds a keychain secret *name* (Obsidian's
+   * secret field) — read the value back from SecretStorage; installs created
+   * before that field still store the raw token (fallback inside).
+   */
+  resolveToken() {
+    return resolveApiToken(this.app.secretStorage, this.settings.apiToken);
+  }
+  serverBaseUrl() {
+    return normalizeServerUrl(this.settings.serverUrl);
+  }
+  async createTask(title, defaults, labels, priority) {
+    try {
+      const payload = { title };
+      if (defaults.projectId) payload.project_id = defaults.projectId;
+      if (defaults.due) payload.due = defaults.due;
+      if (labels && labels.length > 0) payload.labels = labels;
+      if (priority != null) payload.priority = priority;
+      if (defaults.sourcePath) {
+        const vaultName = this.app.vault.getName();
+        payload.origin = {
+          kind: "obsidian",
+          id: defaults.sourcePath,
+          url: `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(defaults.sourcePath)}`
+        };
+      }
+      const task = await this.sync.pushCreateTask(payload);
+      new import_obsidian15.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
+      return task;
+    } catch (e) {
+      noticeForFailure(e, "create-failed");
+      return null;
+    }
+  }
+  async loadSettings() {
+    const saved = await this.loadData();
+    if (saved) {
+      delete saved.pollIntervalConnected;
+      delete saved.pollIntervalDisconnected;
+    }
+    const { settings, state, needsStateWrite } = splitPluginData(
+      saved,
+      await this.persistence.readState()
+    );
+    this.settings = settings;
+    this.state = state;
+    if (needsStateWrite) {
+      await this.persistence.saveState();
+    } else {
+      this.persistence.markStateRead(this.state);
+    }
+  }
+  /**
+   * Debounced data.json write, for the settings tab controls: their onChange
+   * fires on every keystroke (see PluginPersistence.scheduleSettings).
+   */
+  saveSettingsDebounced() {
+    this.persistence.scheduleSettings();
+  }
+  /** data.json: the settings only (plus the state while state.json is missing). */
+  saveSettings() {
+    return this.persistence.saveSettings();
   }
 };

@@ -50,6 +50,8 @@ const KEYWORD_SPELLINGS = {
   blocked: ["blocked", "bloqué"],
   unblocked: ["unblocked", "débloqué"],
   available: ["available", "disponible"],
+  assigned: ["assigned", "assigné"],
+  unassigned: ["unassigned", "non assigné"],
   habit: ["habit", "habitude"],
   recurring: ["recurring", "récurrent"],
   subtask: ["subtask", "sous-tâche"],
@@ -365,6 +367,19 @@ function parseAtom(s: TokenStream): FilterNode {
     }
   }
 
+  // `assignee = bob` / `assigned = me`: the assignment filter written as a
+  // field. Checked before the keywords: `assigné` and `assigned` are keywords
+  // too, and a `=` after them is a comparison. `assignee =` used to answer
+  // "Unknown term" for a filter that exists.
+  for (const field of ["assignee", "assigned", "assigné"]) {
+    const savedPos = s.pos;
+    if (s.matchWord(field)) {
+      s.skipWhitespace();
+      if (tryReadOp(s) === "=") return assignedNode(s.readName().toLowerCase());
+      s.pos = savedPos;
+    }
+  }
+
   // Single-word keywords (French mapped to English semantics by the table)
   for (const { spelling, node } of SINGLE_WORD_KEYWORDS) {
     if (s.matchWord(spelling)) return { ...node };
@@ -397,19 +412,15 @@ function parseAtom(s: TokenStream): FilterNode {
     return { type: "section", name };
   }
 
-  // assignee:any / assignee:none / assignee:<account id or pattern>
+  // assignee:any / assignee:none / assignee:<account id or pattern>: the
+  // plugin's own spelling, kept so existing blocks keep working.
   if (s.match("assignee:") || s.match("assigné:")) {
-    return assigneeNode(s.readName().toLowerCase());
+    return assignedNode(s.readName().toLowerCase());
   }
-  // The same written as a field: `assignee = bob`. It used to answer
-  // "Unknown term" for a filter that exists.
-  for (const field of ["assignee", "assigné"]) {
-    const savedPos = s.pos;
-    if (s.matchWord(field)) {
-      s.skipWhitespace();
-      if (tryReadOp(s) === "=") return assigneeNode(s.readName().toLowerCase());
-      s.pos = savedPos;
-    }
+  // assigned: me / assigned: <name or email>: the spelling OpenTodo's
+  // Filters page documents (`assigned:` with no name is an error).
+  if (s.match("assigned:")) {
+    return assignedNode(s.readName().toLowerCase());
   }
 
   // estimate:30 / estimate > 30 / estimation <= 2h (minutes; m/min/h suffixes)
@@ -469,6 +480,17 @@ function assigneeNode(value: string): FilterNode {
     return { type: "assignee", value: "any" };
   }
   return { type: "assignee", value };
+}
+
+/**
+ * `assigned:` value as OpenTodo's Filters page writes it: `me` for the
+ * account itself, or a member's name or email (resolved against the members
+ * the sync exchange reports). `none` / `any` stay accepted: they are how the
+ * plugin always spelled `unassigned` / `assigned`.
+ */
+function assignedNode(value: string): FilterNode {
+  if (value === "me" || value === "moi") return { type: "assignee", value: "me" };
+  return assigneeNode(value);
 }
 
 function tryReadOp(s: TokenStream): CompareOp | null {

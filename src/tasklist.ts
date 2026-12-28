@@ -63,8 +63,15 @@ export function selectTasks(
     // A subtask the filter already kept (a filter naming `subtask`, or one
     // matching both a parent and its child) must not be added a second time:
     // the block would list it twice and count it twice.
+    // `!t.skipped`: a skipped habit record is hidden like a deleted row (the
+    // filter drops it, this expansion adds subtasks without asking it).
     const subtasks = allTasks.filter(
-      (t) => t.parent_id && matchedIds.has(t.parent_id) && !t.deleted_at && !matchedIds.has(t.id),
+      (t) =>
+        t.parent_id
+        && matchedIds.has(t.parent_id)
+        && !t.deleted_at
+        && !t.skipped
+        && !matchedIds.has(t.id),
     );
     matched = [...matched, ...subtasks];
   }
@@ -104,6 +111,95 @@ export function selectTasks(
   });
 
   return matched;
+}
+
+export interface Roots {
+  /** Tasks shown at the top level, in the list's order. */
+  roots: Task[];
+  /** Subtasks indented under a root, by parent id (empty when flattened). */
+  children: Map<string, Task[]>;
+}
+
+/**
+ * The project a filter pins the block to (`#Work`, `##Work`), as written in
+ * the filter, or null.
+ *
+ * A negated project (`!#Work`) leaves every other project in the block, so a
+ * `not` pins nothing. An `or` pins only when both sides pin the same project:
+ * `#Work | #Perso` and `#Work | today` still show tasks (and so sections) of
+ * other projects. An `and` pins as soon as one side does.
+ */
+function pinnedProjectName(node: FilterNode): string | null {
+  switch (node.type) {
+    case "project":
+      return node.name.toLowerCase();
+    case "and":
+      return pinnedProjectName(node.left) ?? pinnedProjectName(node.right);
+    case "or": {
+      const left = pinnedProjectName(node.left);
+      const right = pinnedProjectName(node.right);
+      return left !== null && left === right ? left : null;
+    }
+    default:
+      // `not` keeps every other project; the other node types do not name a
+      // project at all.
+      return null;
+  }
+}
+
+/**
+ * True when the filter pins the block to one project. What the answer is for:
+ * a block pinned to one project can print its section names alone, anything
+ * else may show sections of several projects that share a name.
+ */
+export function filterPinsProject(node: FilterNode): boolean {
+  return pinnedProjectName(node) !== null;
+}
+
+/**
+ * Header text of a section group. When the block is not pinned to one
+ * project, sections of different projects can share a name: the header adds
+ * the project ("Project / Section"). No project name known (a task without a
+ * project, a section entity missing from the store): the name alone.
+ */
+export function sectionHeaderText(
+  name: string,
+  projectName: string | null,
+  pinned: boolean,
+): string {
+  if (pinned || !projectName) return name;
+  return `${projectName} / ${name}`;
+}
+
+/**
+ * Split a block's rows into the tasks shown at the top level and the subtasks
+ * indented under them.
+ *
+ * This is the one rule for both render paths: a subtask is indented under its
+ * parent only when that parent is itself a root of the list. Anything else - a
+ * subtask whose parent did not match the filter, a grandchild - stays a root
+ * of its own, so a matched task is never dropped. With `subtasks` off every
+ * task is a root and nothing is indented.
+ *
+ * The rule used to be written twice (the flat list in the renderer and the
+ * sections grouping), and the two copies drifted twice (B9, B27): both call
+ * this now.
+ */
+export function splitRoots(tasks: Task[], subtasks: boolean): Roots {
+  const rootIds = new Set(tasks.filter((t) => !t.parent_id).map((t) => t.id));
+  const children = new Map<string, Task[]>();
+  const roots: Task[] = [];
+
+  for (const task of tasks) {
+    if (subtasks && task.parent_id && rootIds.has(task.parent_id)) {
+      const list = children.get(task.parent_id) ?? [];
+      list.push(task);
+      children.set(task.parent_id, list);
+    } else {
+      roots.push(task);
+    }
+  }
+  return { roots, children };
 }
 
 /**
@@ -156,6 +252,13 @@ export interface Page<T> {
   visible: number;
   /** Rows hidden below the slice. */
   remaining: number;
+  /**
+   * Rows a click on "show more" reveals: the step, capped by what is left.
+   * This is the number the button announces, so the label and the click
+   * cannot disagree (the label used to show `remaining` while a click only
+   * revealed `more`).
+   */
+  next: number;
 }
 
 /**
@@ -170,19 +273,22 @@ export function pageTasks<T>(items: T[], paging: Paging): Page<T> {
       showMore: false,
       visible: display.length,
       remaining: Math.max(0, items.length - display.length),
+      next: 0,
     };
   }
   if (paging.more !== null) {
     const visible = paging.visible > 0 ? paging.visible : paging.more;
     const display = items.slice(0, visible);
+    const remaining = Math.max(0, items.length - visible);
     return {
       display,
       showMore: visible < items.length,
       visible,
-      remaining: Math.max(0, items.length - visible),
+      remaining,
+      next: Math.min(paging.more, remaining),
     };
   }
-  return { display: items, showMore: false, visible: items.length, remaining: 0 };
+  return { display: items, showMore: false, visible: items.length, remaining: 0, next: 0 };
 }
 
 export interface RowOptions {
@@ -237,7 +343,9 @@ export interface SubtaskCount {
 export function subtaskCounts(tasks: Task[]): Map<string, SubtaskCount> {
   const counts = new Map<string, SubtaskCount>();
   for (const task of tasks) {
-    if (!task.parent_id || task.deleted_at) continue;
+    // A skipped habit record is not a task of the list (not a completion
+    // either): it is not counted, like a deleted one.
+    if (!task.parent_id || task.deleted_at || task.skipped) continue;
     const count = counts.get(task.parent_id) ?? { done: 0, total: 0 };
     count.total++;
     if (task.completed_at) count.done++;

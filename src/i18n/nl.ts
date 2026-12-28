@@ -80,6 +80,8 @@ export const strings: typeof frStrings = {
   "editor.description": "Beschrijving",
   "editor.save": "Opslaan",
   "task-saved": "Taak bijgewerkt",
+  "editor.description-too-long": "Beschrijving te lang: OpenTodo bewaart hooguit 64 KB.",
+  "connect-read-token": "Dit API-token is alleen-lezen: synchroniseren vereist een token met volledige toegang (Instellingen → Integraties → API-tokens).",
   "command.not-configured": "OpenTodo: niet verbonden — plug-in instellingen",
   "builder.title": "Bouw een blok",
   "builder.filter": "Filter",
@@ -163,7 +165,7 @@ export const templates: typeof frTemplates = {
   "load-error": (msg) => `Kon taken niet laden: ${msg}`,
   "connected": (version) => `Verbonden met OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
-    `Verbonden met ${url} als ${user} · OpenTodo ${version}`,
+    version ? `Verbonden met ${url} als ${user} · OpenTodo ${version}` : `Verbonden met ${url} als ${user}`,
   "credits.made-by": () => " door ",
   "credits.report-bug": () => ({
     before: "",

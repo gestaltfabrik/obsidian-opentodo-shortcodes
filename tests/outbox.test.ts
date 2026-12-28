@@ -1273,3 +1273,30 @@ describe("SyncEngine collaborator cascades", () => {
     expect(engine.tasks.has("p")).toBe(false);
   });
 });
+
+// Conformité API 1.32 (28/12/2026) : la purge côté serveur emporte les opérations
+// en file de la tâche disparue.
+describe("OutboxQueue.dropTask", () => {
+  it("drops the queued updates and the queued deletion of one task, nothing else", () => {
+    const seen: OutboxOp[][] = [];
+    const queue = new OutboxQueue();
+    queue.onChange((ops) => seen.push(ops));
+    queue.enqueueCreate({ title: "Milk" }, "k1");
+    queue.enqueueUpdate("srv-1", { title: "edited" });
+    queue.enqueueDelete("srv-3");
+    queue.enqueueUpdate("srv-4", { title: "edited too" });
+    const before = seen.length;
+
+    expect(queue.dropTask("srv-1")).toBe(true);
+    expect(queue.content.map((op) => op.taskId ?? "create")).toEqual(["create", "srv-3", "srv-4"]);
+    expect(seen.length).toBe(before + 1);
+
+    expect(queue.dropTask("srv-3")).toBe(true);
+    expect(queue.content.map((op) => op.taskId ?? "create")).toEqual(["create", "srv-4"]);
+
+    // Nothing left for that task: no notification.
+    const after = seen.length;
+    expect(queue.dropTask("srv-1")).toBe(false);
+    expect(seen.length).toBe(after);
+  });
+});

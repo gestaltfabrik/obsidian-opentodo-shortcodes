@@ -13,9 +13,25 @@ export class MockSyncEngine implements SyncStore {
   sections = new Map<string, Section>();
   loaded = true;
   loadError: string | null = null;
+  /** The account the `assigned: me` filter matches. */
+  myUserId: string | null = null;
+  /** Members the `assigned: <name or email>` filter resolves against. */
+  members: Array<{ id: string; name?: string; email?: string }> = [];
 
   async refresh(): Promise<void> {}
   async retry(): Promise<void> {}
+
+  memberIdsByName(name: string): string[] {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return [];
+    return this.members
+      .filter(
+        (m) =>
+          (m.name ?? "").toLowerCase() === wanted
+          || (m.email ?? "").toLowerCase() === wanted,
+      )
+      .map((m) => m.id);
+  }
 
   getProjectName(id: string | null): string | null {
     if (!id) return null;

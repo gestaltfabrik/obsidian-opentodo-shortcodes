@@ -123,3 +123,33 @@ describe("OpenTodoAPI", () => {
     expect(seen[0].url).toBe("https://to2.example/api/v1/tasks/t1");
   });
 });
+
+describe("OpenTodoAPI.getTasks timezone", () => {
+  it("sends the timezone the completed bounds are read in", async () => {
+    const seen: Array<{ url?: string }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { url?: string });
+      return fakeResponse(200, JSON.stringify({ tasks: [] }));
+    };
+    await api().getTasks({
+      completed_after: "2026-12-01",
+      completed_before: "2026-12-08",
+      timezone: "Europe/Paris",
+    });
+    const url = seen[0].url ?? "";
+    // A bare date is midnight in that zone; without it the server reads UTC.
+    expect(url).toContain("completed_after=2026-12-01");
+    expect(url).toContain("completed_before=2026-12-08");
+    expect(url).toContain("timezone=Europe%2FParis");
+  });
+
+  it("sends no timezone when the caller gives none", async () => {
+    const seen: Array<{ url?: string }> = [];
+    requestUrlStub.respond = (params) => {
+      seen.push(params as { url?: string });
+      return fakeResponse(200, JSON.stringify({ tasks: [] }));
+    };
+    await api().getTasks({ completed_after: "2026-12-01" });
+    expect(seen[0].url).not.toContain("timezone");
+  });
+});

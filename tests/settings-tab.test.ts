@@ -1,0 +1,45 @@
+import { describe, it, expect } from "vitest";
+import { tokenCanSync, versionLabel } from "../src/settings-tab";
+
+/**
+ * Connection checks of the settings tab (conformité API 1.32, 28/12/2026) :
+ * un jeton en lecture seule est refusé dès la connexion, et une version vide
+ * n'est plus stockée comme un « v » isolé.
+ */
+describe("tokenCanSync", () => {
+  it("accepts a full, admin or app token", () => {
+    expect(tokenCanSync({ auth: { method: "token", scope: "full" } })).toBe(true);
+    expect(tokenCanSync({ auth: { method: "token", scope: "admin" } })).toBe(true);
+    expect(tokenCanSync({ auth: { method: "token", scope: "app" } })).toBe(true);
+  });
+
+  it("refuses a read or agent token: /api/v1/sync answers 403 insufficient_scope", () => {
+    expect(tokenCanSync({ auth: { method: "token", scope: "read" } })).toBe(false);
+    expect(tokenCanSync({ auth: { method: "token", scope: "agent" } })).toBe(false);
+  });
+
+  it("accepts a server that says nothing about scopes", () => {
+    // auth is absent before token scopes existed: nothing to refuse on.
+    expect(tokenCanSync({})).toBe(true);
+    expect(tokenCanSync({ auth: { method: "session" } })).toBe(true);
+    expect(tokenCanSync({ auth: null })).toBe(true);
+  });
+});
+
+describe("versionLabel", () => {
+  it("prefixes the version with v, once", () => {
+    expect(versionLabel("1.32.0")).toBe("v1.32.0");
+    expect(versionLabel("v1.32.0")).toBe("v1.32.0");
+    expect(versionLabel("  1.32.0  ")).toBe("v1.32.0");
+    expect(versionLabel(1.32)).toBe("v1.32");
+  });
+
+  it("stores nothing when the server answers no version", () => {
+    // The public /healthz answers no version; it used to be stored as a lone
+    // "v" and shown as « OpenTodo v ».
+    expect(versionLabel("")).toBeNull();
+    expect(versionLabel("   ")).toBeNull();
+    expect(versionLabel(undefined)).toBeNull();
+    expect(versionLabel(null)).toBeNull();
+  });
+});

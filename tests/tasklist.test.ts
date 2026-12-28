@@ -1,5 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { selectTasks, pageTasks, rowState, subtaskCounts, SelectionMemo } from "../src/tasklist";
+import {
+  selectTasks,
+  pageTasks,
+  rowState,
+  splitRoots,
+  subtaskCounts,
+  filterPinsProject,
+  sectionHeaderText,
+  SelectionMemo,
+} from "../src/tasklist";
 import type { SelectionOptions } from "../src/tasklist";
 import { parseFilter } from "../src/filter/parser";
 import { MockSyncEngine, makeTask, makeLabel } from "./helpers";
@@ -61,9 +70,17 @@ describe("selectTasks", () => {
       parent_id: parent.id,
       deleted_at: Date.now(),
     });
+    // A skipped habit record is hidden like a deleted row, and the subtask
+    // expansion reads the whole account without asking the filter (API 1.32).
+    const skipped = makeTask({
+      title: "skipped record",
+      parent_id: parent.id,
+      completed_at: Date.now(),
+      skipped: true,
+    });
     const other = makeTask({ title: "unrelated", priority: 4 });
 
-    const out = select([parent, child, deleted, other], "p1", { subtasks: true });
+    const out = select([parent, child, deleted, skipped, other], "p1", { subtasks: true });
     expect(titles(out)).toEqual(["parent", "child"]);
   });
 
@@ -212,6 +229,122 @@ describe("pageTasks", () => {
     expect(page.display).toEqual([]);
     expect(page.showMore).toBe(false);
     expect(page.remaining).toBe(0);
+    expect(page.next).toBe(0);
+  });
+
+  it("tells what a click on show more reveals: the step, capped by what is left", () => {
+    // The button announces `next`, and a click adds it: `more: 2` on 5 rows
+    // used to show "Show more (3)" (the remaining count) and reveal 2.
+    const first = pageTasks(items, { limit: null, more: 2, visible: 2 });
+    expect(first.remaining).toBe(3);
+    expect(first.next).toBe(2);
+
+    // One row left: the label says 1, the click adds 1.
+    const tail = pageTasks(items, { limit: null, more: 2, visible: 4 });
+    expect(tail.remaining).toBe(1);
+    expect(tail.next).toBe(1);
+
+    // Nothing left to reveal, and no button: `next` is 0.
+    expect(pageTasks(items, { limit: null, more: 2, visible: 5 }).next).toBe(0);
+    expect(pageTasks(items, { limit: 2, more: null, visible: 0 }).next).toBe(0);
+    expect(pageTasks(items, { limit: null, more: null, visible: 0 }).next).toBe(0);
+  });
+});
+
+describe("filterPinsProject", () => {
+  it("recognises a project that pins the whole filter", () => {
+    expect(filterPinsProject(parseFilter("#Work"))).toBe(true);
+    expect(filterPinsProject(parseFilter("##Work"))).toBe(true);
+    expect(filterPinsProject(parseFilter("open & #Work"))).toBe(true);
+    expect(filterPinsProject(parseFilter("(#Work & p1) | (#Work & p2)"))).toBe(true);
+    // Same project twice, whatever the case it was typed in.
+    expect(filterPinsProject(parseFilter("#work | #WORK"))).toBe(true);
+  });
+
+  it("does not pin when a branch leaves other projects in", () => {
+    // `#Work | today` and `#Work | #Perso` both show tasks of other projects:
+    // their sections can share a name with Work's, so the header needs the
+    // project. Only the two sides naming the same project pin the block.
+    expect(filterPinsProject(parseFilter("today | #Work"))).toBe(false);
+    expect(filterPinsProject(parseFilter("#Work | #Perso"))).toBe(false);
+    expect(filterPinsProject(parseFilter("open & (#Work | today)"))).toBe(false);
+  });
+
+  it("does not take a negated project for a project filter", () => {
+    // !#Work leaves every other project in the block: sections can still come
+    // from several projects.
+    expect(filterPinsProject(parseFilter("!#Work"))).toBe(false);
+    expect(filterPinsProject(parseFilter("open & !#Work"))).toBe(false);
+  });
+
+  it("is false when the filter names no project", () => {
+    expect(filterPinsProject(parseFilter("open"))).toBe(false);
+    expect(filterPinsProject(parseFilter("@urgent & today"))).toBe(false);
+    expect(filterPinsProject(parseFilter("section:Today"))).toBe(false);
+  });
+});
+
+describe("sectionHeaderText", () => {
+  it("prefixes the section with its project when the block is not pinned", () => {
+    // Two projects can each have a "This week" section.
+    expect(sectionHeaderText("This week", "Work", false)).toBe("Work / This week");
+    expect(sectionHeaderText("Today", "Maison", false)).toBe("Maison / Today");
+  });
+
+  it("keeps the section name alone when the block names a project", () => {
+    expect(sectionHeaderText("This week", "Work", true)).toBe("This week");
+  });
+
+  it("keeps the section name alone when there is no project name", () => {
+    expect(sectionHeaderText("Inbox", null, false)).toBe("Inbox");
+  });
+});
+
+describe("splitRoots", () => {
+  it("indents a subtask under its parent when the parent is a root", () => {
+    const parent = makeTask({ title: "parent" });
+    const child = makeTask({ title: "child", parent_id: parent.id });
+    const { roots, children } = splitRoots([parent, child], true);
+
+    expect(titles(roots)).toEqual(["parent"]);
+    expect(titles(children.get(parent.id) ?? [])).toEqual(["child"]);
+  });
+
+  it("keeps a subtask whose parent is not a root as a root of its own", () => {
+    const orphan = makeTask({ title: "orphan", parent_id: "missing-parent" });
+    const other = makeTask({ title: "other" });
+    const { roots, children } = splitRoots([other, orphan], true);
+
+    expect(titles(roots)).toEqual(["other", "orphan"]);
+    expect(children.size).toBe(0);
+  });
+
+  it("flattens a grandchild to a root", () => {
+    const parent = makeTask({ title: "parent" });
+    const child = makeTask({ title: "child", parent_id: parent.id });
+    const grandchild = makeTask({ title: "grandchild", parent_id: child.id });
+    const { roots, children } = splitRoots([parent, child, grandchild], true);
+
+    expect(titles(roots)).toEqual(["parent", "grandchild"]);
+    expect(titles(children.get(parent.id) ?? [])).toEqual(["child"]);
+  });
+
+  it("flattens everything when the subtasks option is off", () => {
+    const parent = makeTask({ title: "parent" });
+    const child = makeTask({ title: "child", parent_id: parent.id });
+    const { roots, children } = splitRoots([parent, child], false);
+
+    expect(titles(roots)).toEqual(["parent", "child"]);
+    expect(children.size).toBe(0);
+  });
+
+  it("keeps the subtasks of one parent in the list's order", () => {
+    const parent = makeTask({ title: "parent" });
+    const b = makeTask({ title: "b", parent_id: parent.id });
+    const a = makeTask({ title: "a", parent_id: parent.id });
+    const { children } = splitRoots([parent, b, a], true);
+
+    expect(titles(children.get(parent.id) ?? [])).toEqual(["b", "a"]);
   });
 });
 
@@ -237,6 +370,8 @@ describe("subtaskCounts", () => {
     const tasks = [
       parent,
       makeTask({ title: "gone", parent_id: parent.id, deleted_at: Date.now() }),
+      // A skipped habit record is not a task of the list (API 1.32).
+      makeTask({ title: "skipped", parent_id: parent.id, skipped: true }),
       makeTask({ title: "orphan", parent_id: "missing-parent" }),
     ];
     const counts = subtaskCounts(tasks);

@@ -216,6 +216,24 @@ export class OutboxQueue {
   }
 
   /**
+   * Remove every queued op that touches a task the server purged for good
+   * (updates and a queued deletion alike): the task no longer exists there,
+   * so a replay could only fail, and the server discards late ops for a
+   * purged entity anyway. Returns true when something was removed.
+   */
+  dropTask(taskId: string): boolean {
+    let dropped = false;
+    for (let i = this.ops.length - 1; i >= 0; i--) {
+      if (this.ops[i].taskId === taskId) {
+        this.ops.splice(i, 1);
+        dropped = true;
+      }
+    }
+    if (dropped) this.notify();
+    return dropped;
+  }
+
+  /**
    * Drop a queued creation for good, with everything queued behind it. Takes
    * the id of the pending row the blocks show (`pending:<key>`). Returns the
    * pending ids that went with it, or null when the id names no queued

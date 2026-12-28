@@ -1,6 +1,8 @@
-import { Notice } from "obsidian";
-import { tf } from "./i18n";
+import { App, Notice } from "obsidian";
+import { t, tf } from "./i18n";
 import { noticeForFailure } from "./notices";
+import { NameModal } from "./namemodal";
+import { listNames } from "./autocomplete";
 import type { SyncEngine } from "./sync";
 
 /** The entity a token creation produced: enough to complete a token or to
@@ -78,6 +80,34 @@ export async function createTokenEntity(
     noticeForFailure(e, "create-failed");
     return null;
   }
+}
+
+/**
+ * The "Create a project" (#) / "Create a label" (@) dialog: the two palette
+ * commands and the task editor (project select, new label chip). One dialog
+ * for one creation - both call sites used to build their own NameModal with
+ * the same options.
+ *
+ * `onCreated` runs with the entity the server just created: going back
+ * through a name lookup would be ambiguous (an archived project may carry the
+ * same name, and it stays out of the autocomplete list).
+ */
+export function promptCreateToken(
+  app: App,
+  engine: SyncEngine,
+  prefix: "#" | "@",
+  onCreated?: (created: CreatedToken) => void,
+): void {
+  new NameModal(app, {
+    title: t(prefix === "#" ? "command.create-project" : "command.create-label"),
+    placeholder: t(prefix === "#" ? "create-project.placeholder" : "create-label.placeholder"),
+    existing: () => listNames(engine, prefix),
+    onSubmit: async (name) => {
+      const created = await createTokenEntity(engine, prefix, name);
+      if (created) onCreated?.(created);
+      return created !== null;
+    },
+  }).open();
 }
 
 /** The `onCreate` callback of attachAutocomplete: true once the entity

@@ -17,6 +17,14 @@ export class Notice {
 }
 
 /**
+ * Base class of the settings tab. Tests only call the pure helpers of
+ * src/settings-tab.ts (never instantiate the tab), so a bare class is enough.
+ */
+export class PluginSettingTab {
+  constructor(public app: unknown, public plugin: unknown) {}
+}
+
+/**
  * Network call used by src/api.ts. Tests that exercise the API set `respond`
  * to feed it a fake response; everywhere else it refuses, so a module under
  * test cannot reach the network by accident.

@@ -10,8 +10,12 @@ import {
   selectTasks,
   pageTasks,
   rowState,
+  splitRoots,
   subtaskCounts,
+  filterPinsProject,
+  sectionHeaderText,
   SelectionMemo,
+  type RowState,
   type SubtaskCount,
 } from "./tasklist";
 import { formatDueLabel } from "./duelabel";
@@ -32,6 +36,20 @@ const PRIORITY_CSS_VARS: Record<number, string> = {
   3: "var(--ot-p3)",
   4: "var(--ot-p4)",
 };
+
+/** Labels the context menu offers for the quick due dates. */
+type QuickDueKey = "due-today" | "due-tomorrow" | "due-next-week";
+
+/**
+ * Quick due-date entries of the task menu: the label key, its icon, and the
+ * number of days from today the new date lands on. The fourth entry (clear
+ * the date) is separate: it only shows on a task that has one.
+ */
+const QUICK_DUE: Array<{ key: QuickDueKey; icon: string; offset: number }> = [
+  { key: "due-today", icon: "calendar-check", offset: 0 },
+  { key: "due-tomorrow", icon: "calendar-plus", offset: 1 },
+  { key: "due-next-week", icon: "calendar-clock", offset: 7 },
+];
 
 /**
  * Ring drawn next to the subtask count: an unfilled circle whose outline is
@@ -88,6 +106,11 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   private showCompleted = false;
   private noinput = false;
   private noMeta = false;
+  /**
+   * True when the block's filter names a project (#Work, ##Work): its section
+   * headers then print the section name alone (see sectionHeaderText).
+   */
+  private pinnedToProject = false;
   private visibleCount = 0;
   private sectionVisibleCounts: Map<string, number> = new Map();
   /** Memo of the filtered list, keyed on the store version and the day. */
@@ -150,7 +173,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.noinput = opts.noinput;
       this.noMeta = opts.nometa;
       this.visibleCount = this.more ?? 0;
-      this.filter = parseFilter(opts.filterSource);
+      const filter = parseFilter(opts.filterSource);
+      this.filter = filter;
+      this.pinnedToProject = filterPinsProject(filter);
     } catch (e: unknown) {
       this.parseError = errorMessage(e);
     }
@@ -350,15 +375,26 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     this.renderTaskItems(listEl, page.display);
 
     if (page.showMore) {
-      const btn = el.createEl("button", {
-        cls: "ot-more-btn",
-        text: tf("show-more")(page.remaining),
-      });
-      btn.addEventListener("click", () => {
-        this.visibleCount += this.more!;
+      this.moreButton(el, page.next, () => {
+        this.visibleCount += page.next;
         this.render();
       });
     }
+  }
+
+  /**
+   * "Show N more" button under a block or a section: the click grows the
+   * visible rows by one step and redraws (where the count lives stays with
+   * the caller). N is what the click reveals (see Page.next): it used to be
+   * the number of hidden rows, so a `more: 2` block announced "Show more
+   * (10)" and revealed two.
+   */
+  private moreButton(parent: HTMLElement, reveal: number, grow: () => void) {
+    const btn = parent.createEl("button", {
+      cls: "ot-more-btn",
+      text: tf("show-more")(reveal),
+    });
+    btn.addEventListener("click", grow);
   }
 
   private renderWithSections(el: HTMLElement, tasks: Task[]) {
@@ -382,73 +418,62 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const wrapper = el.createDiv({ cls: "ot-section" });
 
     if (sectionName) {
-      wrapper.createDiv({ cls: "ot-section-header", text: sectionName });
+      // Two projects can have a section of the same name: without a project
+      // filter in the block, the header says which project it belongs to.
+      const header = sectionHeaderText(
+        sectionName,
+        this.sectionProjectName(sectionId, tasks),
+        this.pinnedToProject,
+      );
+      wrapper.createDiv({ cls: "ot-section-header", text: header });
     }
 
     const stored = this.sectionVisibleCounts.get(sectionKey) ?? this.more ?? 0;
     const page = pageTasks(tasks, { limit: this.limit, more: this.more, visible: stored });
-    const displayTasks = page.display;
 
     const listEl = wrapper.createDiv({ cls: "ot-task-list" });
-
-    if (this.showSubtasks) {
-      for (const task of displayTasks) {
-        const children = subtasksByParent.get(task.id);
-        this.renderTask(listEl, task, 0, children);
-        if (children) {
-          const subList = listEl.createDiv({ cls: "ot-subtask-group" });
-          for (const child of children) {
-            this.renderTask(subList, child, 1);
-          }
-        }
-      }
-    } else {
-      for (const task of displayTasks) {
-        this.renderTask(listEl, task, 0);
-      }
-    }
+    // The group already holds its roots and the subtasks sorted under them
+    // (groupBySection calls splitRoots): with `subtasks` off the map is empty
+    // and every task is a root.
+    this.renderRows(listEl, page.display, subtasksByParent);
 
     if (page.showMore) {
-      const btn = wrapper.createEl("button", {
-        cls: "ot-more-btn",
-        text: tf("show-more")(page.remaining),
-      });
-      btn.addEventListener("click", () => {
-        this.sectionVisibleCounts.set(sectionKey, page.visible + this.more!);
+      this.moreButton(wrapper, page.next, () => {
+        this.sectionVisibleCounts.set(sectionKey, page.visible + page.next);
         this.render();
       });
     }
   }
 
+  /**
+   * Project of a section group, for its header: the section's own project, or
+   * the project of its first task when the section entity is not in the store.
+   */
+  private sectionProjectName(sectionId: string | null, tasks: Task[]): string | null {
+    if (!sectionId) return null;
+    const projectId = this.engine.sections.get(sectionId)?.project_id
+      ?? tasks[0]?.project_id
+      ?? null;
+    return this.engine.getProjectName(projectId);
+  }
+
   private renderTaskItems(listEl: HTMLElement, displayTasks: Task[]) {
-    if (this.showSubtasks) {
-      const parentIds = new Set(displayTasks.filter((t) => !t.parent_id).map((t) => t.id));
-      const childrenOf = new Map<string, Task[]>();
-      const roots: Task[] = [];
-      for (const task of displayTasks) {
-        // Indented under its parent when that parent is a root of the block;
-        // a subtask whose parent is missing (or a grandchild) stays a root.
-        if (task.parent_id && parentIds.has(task.parent_id)) {
-          const list = childrenOf.get(task.parent_id) ?? [];
-          list.push(task);
-          childrenOf.set(task.parent_id, list);
-        } else {
-          roots.push(task);
+    // Same rule as the sections mode (splitRoots): the tasks whose parent is
+    // not itself a root of the block stay roots here too.
+    const { roots, children } = splitRoots(displayTasks, this.showSubtasks);
+    this.renderRows(listEl, roots, children);
+  }
+
+  /** Draw the roots of a list, each with its listed subtasks indented under it. */
+  private renderRows(listEl: HTMLElement, roots: Task[], childrenOf: Map<string, Task[]>) {
+    for (const task of roots) {
+      const children = childrenOf.get(task.id);
+      this.renderTask(listEl, task, 0, children);
+      if (children) {
+        const subList = listEl.createDiv({ cls: "ot-subtask-group" });
+        for (const child of children) {
+          this.renderTask(subList, child, 1);
         }
-      }
-      for (const task of roots) {
-        const children = childrenOf.get(task.id);
-        this.renderTask(listEl, task, 0, children);
-        if (children) {
-          const subList = listEl.createDiv({ cls: "ot-subtask-group" });
-          for (const child of children) {
-            this.renderTask(subList, child, 1);
-          }
-        }
-      }
-    } else {
-      for (const task of displayTasks) {
-        this.renderTask(listEl, task, 0);
       }
     }
   }
@@ -604,68 +629,76 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // Line 2: metadata
     // The `nometa` block option overrides the global "Task metadata" setting.
     if (state.hasMeta && !this.noMeta && this.display().showMeta) {
-      const meta = body.createDiv({ cls: "ot-meta" });
+      this.renderMeta(body.createDiv({ cls: "ot-meta" }), task, state, today);
+    }
+  }
 
-      // Due date
-      if (task.due) {
-        const dueEl = meta.createSpan({ cls: "ot-due" });
-        if (task.due.date < today && !task.completed_at) {
-          dueEl.addClass("ot-due--overdue");
-        }
-        const icon = dueEl.createSpan({ cls: "ot-due-icon" });
-        setIcon(icon, "calendar");
-        const label = formatDueLabel(task.due.date);
-        dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
+  /**
+   * The metadata line under a task title: due date, priority, project,
+   * recurrence and habit badges, subtask count with its ring, labels. Which
+   * of them exist at all is `state.hasMeta` (see rowState).
+   */
+  private renderMeta(meta: HTMLElement, task: Task, state: RowState, today: string) {
+    // Due date
+    if (task.due) {
+      const dueEl = meta.createSpan({ cls: "ot-due" });
+      if (task.due.date < today && !task.completed_at) {
+        dueEl.addClass("ot-due--overdue");
       }
+      const icon = dueEl.createSpan({ cls: "ot-due-icon" });
+      setIcon(icon, "calendar");
+      const label = formatDueLabel(task.due.date);
+      dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
+    }
 
-      // Priority
-      if (prio < 4) {
-        const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
-        const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
-        setIcon(prioIcon, "bar-chart-2");
-        prioEl.createSpan({ text: `P${prio}` });
-      }
+    // Priority
+    const prio = state.priority;
+    if (prio < 4) {
+      const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
+      const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
+      setIcon(prioIcon, "bar-chart-2");
+      prioEl.createSpan({ text: `P${prio}` });
+    }
 
-      // Project
-      if (task.project_id) {
-        const projName = this.engine.getProjectName(task.project_id);
-        if (projName) {
-          const projEl = meta.createSpan({ cls: "ot-project" });
-          const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
-          setIcon(projIcon, "folder");
-          projEl.createSpan({ text: projName });
-        }
+    // Project
+    if (task.project_id) {
+      const projName = this.engine.getProjectName(task.project_id);
+      if (projName) {
+        const projEl = meta.createSpan({ cls: "ot-project" });
+        const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
+        setIcon(projIcon, "folder");
+        projEl.createSpan({ text: projName });
       }
+    }
 
-      // Recurrence / habit badges (synced data, read-only here)
-      if (task.recurrence) {
-        const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
-        const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
-        setIcon(recIcon, "repeat");
-        recEl.createSpan({ text: t("badge.recurring") });
-      }
-      if (task.habit) {
-        const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
-        const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
-        setIcon(habitIcon, "flame");
-        habitEl.createSpan({ text: t("badge.habit") });
-      }
+    // Recurrence / habit badges (synced data, read-only here)
+    if (task.recurrence) {
+      const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
+      const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
+      setIcon(recIcon, "repeat");
+      recEl.createSpan({ text: t("badge.recurring") });
+    }
+    if (task.habit) {
+      const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
+      const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
+      setIcon(habitIcon, "flame");
+      habitEl.createSpan({ text: t("badge.habit") });
+    }
 
-      // Subtask count: counted in the account, so it shows on a task whose
-      // subtasks are not listed in the block (`subtasks` option off).
-      if (state.subtaskBadge) {
-        const subEl = meta.createSpan({ cls: "ot-subtask-count" });
-        const ringEl = subEl.createSpan({ cls: "ot-subtask-icon" });
-        drawSubtaskRing(ringEl, state.subtaskProgress ?? 0);
-        subEl.createSpan({ text: state.subtaskBadge });
-      }
+    // Subtask count: counted in the account, so it shows on a task whose
+    // subtasks are not listed in the block (`subtasks` option off).
+    if (state.subtaskBadge) {
+      const subEl = meta.createSpan({ cls: "ot-subtask-count" });
+      const ringEl = subEl.createSpan({ cls: "ot-subtask-icon" });
+      drawSubtaskRing(ringEl, state.subtaskProgress ?? 0);
+      subEl.createSpan({ text: state.subtaskBadge });
+    }
 
-      // Labels
-      for (const lid of task.labels ?? []) {
-        const lname = this.engine.getLabelName(lid);
-        if (lname) {
-          meta.createSpan({ cls: "ot-label", text: lname });
-        }
+    // Labels
+    for (const lid of task.labels ?? []) {
+      const lname = this.engine.getLabelName(lid);
+      if (lname) {
+        meta.createSpan({ cls: "ot-label", text: lname });
       }
     }
   }
@@ -702,22 +735,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   private openTaskMenu(evt: MouseEvent, task: Task) {
     const menu = new Menu();
 
-    // Quick due-date actions
-    menu.addItem((item) =>
-      item.setTitle(t("due-today")).setIcon("calendar-check").onClick(async () => {
-        await this.updateTaskSafe(task.id, { due: { date: todayStr() } });
-      }),
-    );
-    menu.addItem((item) =>
-      item.setTitle(t("due-tomorrow")).setIcon("calendar-plus").onClick(async () => {
-        await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), 1) } });
-      }),
-    );
-    menu.addItem((item) =>
-      item.setTitle(t("due-next-week")).setIcon("calendar-clock").onClick(async () => {
-        await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), 7) } });
-      }),
-    );
+    // Quick due-date actions (today, tomorrow, next week): one item per entry
+    // of the table above, the date being today plus the entry's offset.
+    for (const { key, icon, offset } of QUICK_DUE) {
+      menu.addItem((item) =>
+        item.setTitle(t(key)).setIcon(icon).onClick(async () => {
+          await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), offset) } });
+        }),
+      );
+    }
     if (task.due) {
       menu.addItem((item) =>
         item.setTitle(t("clear-due")).setIcon("calendar-x").onClick(async () => {

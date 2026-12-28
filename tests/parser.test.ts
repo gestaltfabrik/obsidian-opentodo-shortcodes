@@ -529,6 +529,34 @@ describe("parseFilter", () => {
     expect(parseFilter("assigné:quelqu'un")).toEqual({ type: "assignee", value: "any" });
   });
 
+  // The spelling OpenTodo's Filters page documents: assigned / unassigned,
+  // assigned: me, assigned: <name or email>.
+  it("parses the app's own assignment vocabulary", () => {
+    expect(parseFilter("assigned")).toEqual({ type: "keyword", name: "assigned" });
+    expect(parseFilter("unassigned")).toEqual({ type: "keyword", name: "unassigned" });
+    expect(parseFilter("assigné")).toEqual({ type: "keyword", name: "assigned" });
+    expect(parseFilter("non assigné")).toEqual({ type: "keyword", name: "unassigned" });
+    expect(parseFilter("assigned: me")).toEqual({ type: "assignee", value: "me" });
+    expect(parseFilter("assigned:me")).toEqual({ type: "assignee", value: "me" });
+    expect(parseFilter("assigned: moi")).toEqual({ type: "assignee", value: "me" });
+    expect(parseFilter("assigned: Sam")).toEqual({ type: "assignee", value: "sam" });
+    expect(parseFilter('assigned: "Sam Lee"')).toEqual({ type: "assignee", value: "sam lee" });
+    expect(parseFilter("assigned: sam@example.com")).toEqual({
+      type: "assignee",
+      value: "sam@example.com",
+    });
+    // Bare `assigned:` is an error, as the Filters page says; a name with a
+    // space has to be quoted.
+    expect(() => parseFilter("assigned:")).toThrow();
+    expect(() => parseFilter("assigned: ")).toThrow();
+    expect(() => parseFilter("assigned: Sam Lee")).toThrow();
+  });
+
+  it("keeps `assigné = Alice` a comparison while `assigné` is a keyword", () => {
+    expect(parseFilter("assigné = Alice")).toEqual({ type: "assignee", value: "alice" });
+    expect(parseFilter("assigned = Alice")).toEqual({ type: "assignee", value: "alice" });
+  });
+
   it("parses estimate filters", () => {
     expect(parseFilter("estimate:30")).toEqual({ type: "estimate", op: "=", minutes: 30 });
     expect(parseFilter("estimate:2h")).toEqual({ type: "estimate", op: "=", minutes: 120 });

@@ -1,4 +1,5 @@
 import type { Task } from "./types";
+import { splitRoots } from "./tasklist";
 
 /**
  * Section grouping of a block's matched tasks. Kept free of Obsidian imports
@@ -15,34 +16,16 @@ export interface TaskGroup {
 }
 
 /**
- * Split the matched tasks into section groups and decide which ones are roots.
- *
- * The rule is the one of the flat list (renderer's renderTaskItems): a subtask
- * is indented under its parent only when that parent is itself a root of the
- * block. Anything else the filter matched - a subtask whose parent did not
- * match, a grandchild - is a root of its own, so a matched task is never
- * dropped (in sections mode it used to vanish).
- *
- * With `subtasks` off (the `subtasks` block option) every task is a root and
- * no subtask is indented.
+ * Split the matched tasks into section groups. Which tasks are roots, and
+ * which subtasks are indented under them, is decided by `splitRoots` - the
+ * same rule as the flat list, so a matched task is never dropped here either
+ * (in sections mode it used to vanish).
  *
  * Groups come in order: the tasks without a section first, then the sections
  * in the order the filter produced them.
  */
 export function groupBySection(tasks: Task[], subtasks: boolean): TaskGroup[] {
-  const rootIds = new Set(tasks.filter((t) => !t.parent_id).map((t) => t.id));
-  const children = new Map<string, Task[]>();
-  const roots: Task[] = [];
-
-  for (const task of tasks) {
-    if (subtasks && task.parent_id && rootIds.has(task.parent_id)) {
-      const list = children.get(task.parent_id) ?? [];
-      list.push(task);
-      children.set(task.parent_id, list);
-    } else {
-      roots.push(task);
-    }
-  }
+  const { roots, children } = splitRoots(tasks, subtasks);
 
   const groups: TaskGroup[] = [];
   const bySection = new Map<string, TaskGroup>();

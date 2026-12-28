@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { parseDueText, buildTaskPatch, type TaskDraft } from "../src/taskeditor";
+import {
+  parseDueText,
+  buildTaskPatch,
+  descriptionTooLong,
+  MAX_DESCRIPTION_BYTES,
+  type TaskDraft,
+} from "../src/taskeditor";
 import { todayStr, addDays } from "../src/dates";
 import { MockSyncEngine, makeTask } from "./helpers";
 
@@ -127,5 +133,24 @@ describe("buildTaskPatch", () => {
   it("ignores a label reorder (same set)", () => {
     const task = makeTask({ title: "Tâche", labels: ["l1", "l2"] });
     expect(buildTaskPatch(task, { ...draftOf(task), labels: ["l2", "l1"] }, engine())).toEqual({});
+  });
+});
+
+// Conformité API 1.32 (28/12/2026) : l'API refuse une description de plus de 64 Ko.
+describe("descriptionTooLong", () => {
+  it("accepts exactly 64 KB and refuses one byte more", () => {
+    expect(descriptionTooLong("a".repeat(MAX_DESCRIPTION_BYTES))).toBe(false);
+    expect(descriptionTooLong("a".repeat(MAX_DESCRIPTION_BYTES + 1))).toBe(true);
+  });
+
+  it("counts UTF-8 bytes, not characters", () => {
+    // 40 000 accented characters: fewer than 65 536 characters, more bytes.
+    const text = "é".repeat(40000);
+    expect(text.length).toBeLessThan(MAX_DESCRIPTION_BYTES);
+    expect(descriptionTooLong(text)).toBe(true);
+  });
+
+  it("lets an empty description through", () => {
+    expect(descriptionTooLong("")).toBe(false);
   });
 });

@@ -80,6 +80,8 @@ export const strings: typeof frStrings = {
   "editor.description": "Beschreibung",
   "editor.save": "Speichern",
   "task-saved": "Aufgabe aktualisiert",
+  "editor.description-too-long": "Beschreibung zu lang: OpenTodo speichert höchstens 64 KB.",
+  "connect-read-token": "Dieses API-Token ist schreibgeschützt: Für die Synchronisierung ist ein Vollzugriffs-Token nötig (Einstellungen → Integrationen → API-Token).",
   "command.not-configured": "OpenTodo: nicht verbunden — Plugin-Einstellungen",
   "builder.title": "Block erstellen",
   "builder.filter": "Filter",
@@ -163,7 +165,7 @@ export const templates: typeof frTemplates = {
   "load-error": (msg) => `Aufgaben konnten nicht geladen werden: ${msg}`,
   "connected": (version) => `Verbunden mit OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
-    `Verbunden mit ${url} als ${user} · OpenTodo ${version}`,
+    version ? `Verbunden mit ${url} als ${user} · OpenTodo ${version}` : `Verbunden mit ${url} als ${user}`,
   "credits.made-by": () => " von ",
   "credits.report-bug": () => ({
     before: "",

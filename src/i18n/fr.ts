@@ -78,6 +78,8 @@ export const strings = {
   "editor.description": "Description",
   "editor.save": "Enregistrer",
   "task-saved": "Tâche modifiée",
+  "editor.description-too-long": "Description trop longue : OpenTodo en garde 64 Ko au maximum.",
+  "connect-read-token": "Ce jeton API est en lecture seule : la synchronisation demande un jeton complet (Réglages → Intégrations → Jetons API).",
   "command.not-configured": "OpenTodo : non connecté — réglages du plugin",
   "builder.title": "Construire un bloc",
   "builder.filter": "Filtre",
@@ -161,7 +163,7 @@ export const templates = {
   "load-error": (msg: string) => `Impossible de charger les tâches : ${msg}`,
   "connected": (version: string) => `Connecté à OpenTodo ${version}`,
   "settings.connected-desc": (url: string, user: string, version: string) =>
-    `Connecté à ${url} en tant que ${user} · OpenTodo ${version}`,
+    version ? `Connecté à ${url} en tant que ${user} · OpenTodo ${version}` : `Connecté à ${url} en tant que ${user}`,
   // Credits: sentences split into segments so links sit on the text itself
   "credits.made-by": () => " par ",
   "credits.report-bug": () => ({

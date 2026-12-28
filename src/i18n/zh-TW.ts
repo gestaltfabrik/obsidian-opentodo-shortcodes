@@ -80,6 +80,8 @@ export const strings: typeof frStrings = {
   "editor.description": "描述",
   "editor.save": "儲存",
   "task-saved": "已更新任務",
+  "editor.description-too-long": "說明太長：OpenTodo 最多儲存 64 KB。",
+  "connect-read-token": "此 API 權杖為唯讀：同步需要完整存取權杖（設定 → 整合 → API 權杖）。",
   "command.not-configured": "OpenTodo：未連線 — 外掛設定",
   "builder.title": "建立區塊",
   "builder.filter": "篩選器",
@@ -163,7 +165,7 @@ export const templates: typeof frTemplates = {
   "load-error": (msg) => `無法載入任務：${msg}`,
   "connected": (version) => `已連線至 OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
-    `已連線至 ${url}，使用者 ${user} · OpenTodo ${version}`,
+    version ? `已連線至 ${url}，使用者 ${user} · OpenTodo ${version}` : `已連線至 ${url}，使用者 ${user}`,
   "credits.made-by": () => " 作者：",
   "credits.report-bug": () => ({
     before: "",

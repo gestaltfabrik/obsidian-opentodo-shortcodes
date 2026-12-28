@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { groupBySection } from "../src/grouping";
+import { splitRoots } from "../src/tasklist";
 import { makeTask } from "./helpers";
 
 const titles = (tasks: { title: string }[]) => tasks.map((t) => t.title);
@@ -55,6 +56,24 @@ describe("groupBySection", () => {
 
     expect(titles(groups[0].roots)).toEqual(["parent", "child"]);
     expect(groups[0].children.size).toBe(0);
+  });
+
+  it("takes the roots and the children from the flat list's rule (splitRoots)", () => {
+    // One implementation for both render paths: the sections cannot drift
+    // away from the flat list again (B9, B27).
+    const parent = makeTask({ title: "parent", section_id: "s1" });
+    const child = makeTask({ title: "child", parent_id: parent.id, section_id: "s1" });
+    const orphan = makeTask({ title: "orphan", parent_id: "gone", section_id: "s1" });
+    const tasks = [parent, child, orphan];
+
+    const { roots, children } = splitRoots(tasks, true);
+    const groups = groupBySection(tasks, true);
+
+    expect(titles(groups[0].roots)).toEqual(titles(roots));
+    expect([...groups[0].children.keys()]).toEqual([...children.keys()]);
+    expect(titles(groups[0].children.get(parent.id) ?? [])).toEqual(
+      titles(children.get(parent.id) ?? []),
+    );
   });
 
   it("groups subtasks under their parent's section, not their own", () => {

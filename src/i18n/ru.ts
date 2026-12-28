@@ -80,6 +80,8 @@ export const strings: typeof frStrings = {
   "editor.description": "Описание",
   "editor.save": "Сохранить",
   "task-saved": "Задача обновлена",
+  "editor.description-too-long": "Описание слишком длинное: OpenTodo хранит не более 64 КБ.",
+  "connect-read-token": "Этот API-токен только для чтения: для синхронизации нужен токен полного доступа (Настройки → Интеграции → API-токены).",
   "command.not-configured": "OpenTodo: не подключено — настройки плагина",
   "builder.title": "Создать блок",
   "builder.filter": "Фильтр",
@@ -172,7 +174,7 @@ export const templates: typeof frTemplates = {
   "load-error": (msg) => `Не удалось загрузить задачи: ${msg}`,
   "connected": (version) => `Подключено к OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
-    `Подключено к ${url} как ${user} · OpenTodo ${version}`,
+    version ? `Подключено к ${url} как ${user} · OpenTodo ${version}` : `Подключено к ${url} как ${user}`,
   "credits.made-by": () => " — автор ",
   "credits.report-bug": () => ({
     before: "",

@@ -80,6 +80,8 @@ export const strings: typeof frStrings = {
   "editor.description": "Descriere",
   "editor.save": "Salvează",
   "task-saved": "Sarcină actualizată",
+  "editor.description-too-long": "Descrierea este prea lungă: OpenTodo păstrează cel mult 64 KB.",
+  "connect-read-token": "Acest token API este doar pentru citire: sincronizarea are nevoie de un token cu acces complet (Setări → Integrări → Tokenuri API).",
   "command.not-configured": "OpenTodo: neconectat — setările pluginului",
   "builder.title": "Creează un bloc",
   "builder.filter": "Filtru",
@@ -169,7 +171,7 @@ export const templates: typeof frTemplates = {
   "load-error": (msg) => `Nu s-au putut încărca sarcinile: ${msg}`,
   "connected": (version) => `Conectat la OpenTodo ${version}`,
   "settings.connected-desc": (url, user, version) =>
-    `Conectat la ${url} ca ${user} · OpenTodo ${version}`,
+    version ? `Conectat la ${url} ca ${user} · OpenTodo ${version}` : `Conectat la ${url} ca ${user}`,
   "credits.made-by": () => " de ",
   "credits.report-bug": () => ({
     before: "",

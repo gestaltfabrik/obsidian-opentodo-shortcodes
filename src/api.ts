@@ -76,12 +76,21 @@ export class OpenTodoAPI {
     return this.request("/api/v1/me");
   }
 
-  async getTasks(params?: { completed_after?: string; completed_before?: string }): Promise<Task[]> {
+  /**
+   * `completed_after` / `completed_before` take a date, a time or unix ms; a
+   * bare date is midnight in `timezone` (an IANA zone name), UTC without it.
+   */
+  async getTasks(params?: {
+    completed_after?: string;
+    completed_before?: string;
+    timezone?: string;
+  }): Promise<Task[]> {
     let qs = "";
     if (params) {
       const parts: string[] = [];
       if (params.completed_after) parts.push(`completed_after=${encodeURIComponent(params.completed_after)}`);
       if (params.completed_before) parts.push(`completed_before=${encodeURIComponent(params.completed_before)}`);
+      if (params.timezone) parts.push(`timezone=${encodeURIComponent(params.timezone)}`);
       if (parts.length) qs = "?" + parts.join("&");
     }
     const resp = await this.request<{ tasks: Task[] }>(`/api/v1/tasks${qs}`);
