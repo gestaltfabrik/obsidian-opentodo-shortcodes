@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Cargando…",
   "empty": "Ninguna tarea coincide con este filtro.",
+  "not-connected": "Sin conexión: indica la dirección del servidor y el token de API en los ajustes del plugin.",
   "retry": "Reintentar",
+  "open-settings": "Conectar",
   "refresh": "Actualizar",
   "edit-task": "Editar tarea…",
   "view-on-server": "Ver en el servidor",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Nombre del proyecto",
   "create-label.placeholder": "Nombre de la etiqueta",
   "name-modal.hint": "Enter para crear · Esc para cerrar",
+  "name-modal.quote": "Un nombre no puede contener comillas",
   "quickadd.title": "Añadir una tarea",
   "quickadd.placeholder": "Título… (#proyecto @etiqueta p1 mañana aceptados)",
   "quickadd.hint": "Enter para crear · Esc para cerrar. Sin #proyecto ni fecha, la tarea va a la bandeja de entrada.",

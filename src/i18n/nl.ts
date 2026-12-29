@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Laden…",
   "empty": "Geen taken komen overeen met dit filter.",
+  "not-connected": "Niet verbonden: vul het serveradres en het API-token in bij de instellingen van de plugin.",
   "retry": "Opnieuw proberen",
+  "open-settings": "Verbinden",
   "refresh": "Vernieuwen",
   "edit-task": "Taak bewerken…",
   "view-on-server": "Bekijken op de server",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Projectnaam",
   "create-label.placeholder": "Labelnaam",
   "name-modal.hint": "Enter om aan te maken · Esc om te sluiten",
+  "name-modal.quote": "Een naam mag geen aanhalingsteken bevatten",
   "quickadd.title": "Taak toevoegen",
   "quickadd.placeholder": "Titel… (#project @label p1 morgen toegestaan)",
   "quickadd.hint": "Enter om aan te maken · Esc om te sluiten. Zonder #project of datum gaat de taak naar de inbox.",

@@ -1,4 +1,4 @@
-import type { Task } from "./types";
+import type { Task, DueDate } from "./types";
 import type { FilterNode } from "./filter/parser";
 import type { SyncStore } from "./sync";
 import type { SortMode } from "./blockoptions";
@@ -129,22 +129,25 @@ export interface Roots {
 }
 
 /**
- * The project a filter pins the block to (`#Work`, `##Work`), as written in
- * the filter, or null.
+ * The project a filter pins the block to (`#Work`), as written in the
+ * filter, or null.
  *
  * A negated project (`!#Work`) leaves every other project in the block, so a
  * `not` pins nothing. An `or` pins only when both sides pin the same project:
  * `#Work | #Perso` and `#Work | today` still show tasks (and so sections) of
  * other projects. An `and` pins as soon as one side does. A wildcard (`#*`,
- * `#Work*`) names several projects and pins none of them (B86).
+ * `#Work*`) names several projects and pins none of them (B86), and so does a
+ * recursive `##Work`: it covers Work and its subprojects, which each keep
+ * their own sections (B99).
  */
 function pinnedProjectName(node: FilterNode): string | null {
   switch (node.type) {
     case "project":
-      // A wildcard covers several projects: the section headers must keep
-      // saying which project they belong to, or two projects with a section
-      // of the same name read as one group (B86).
-      return isWildcardPattern(node.name) ? null : node.name.toLowerCase();
+      // Anything covering more than one project leaves the headers saying
+      // which project their section belongs to, or two projects with a
+      // section of the same name read as one group (B86, B99).
+      if (node.recursive || isWildcardPattern(node.name)) return null;
+      return node.name.toLowerCase();
     case "and":
       return pinnedProjectName(node.left) ?? pinnedProjectName(node.right);
     case "or": {
@@ -277,7 +280,11 @@ export interface Page<T> {
  * "show more" button follows. `limit` wins over `more` when both are set.
  */
 export function pageTasks<T>(items: T[], paging: Paging): Page<T> {
-  if (paging.limit !== null) {
+  // A `limit` of 0 (or less) can no more be honoured than a `more` of 0: the
+  // block counts its tasks in the header, then showed an empty list with no
+  // button and no "no tasks" message (B94). Read as no limit at all, the way
+  // `more: 0` is read as no step (B85).
+  if (paging.limit !== null && paging.limit > 0) {
     const display = items.slice(0, paging.limit);
     return {
       display,
@@ -347,6 +354,31 @@ export function pageRows(
   return { roots: visibleRoots, children: visibleChildren, page };
 }
 
+/**
+ * What a block draws instead of its list when nothing is on screen yet, or
+ * null once there is something to draw (a loaded store, or cached tasks to
+ * read offline).
+ *
+ * "not-connected" comes first on purpose: without credentials no engine is
+ * ever started (a fresh install, or right after "Disconnect"), so the block
+ * used to sit on "Loading…" for good, with no header, no input and no word
+ * about the missing configuration (B96).
+ */
+export type EmptyStage = "not-connected" | "error" | "loading" | null;
+
+export function emptyStage(state: {
+  /** The plugin has a server address and a token. */
+  configured: boolean;
+  loaded: boolean;
+  taskCount: number;
+  loadError: string | null;
+}): EmptyStage {
+  if (state.loaded || state.taskCount > 0) return null;
+  if (!state.configured) return "not-connected";
+  if (state.loadError) return "error";
+  return "loading";
+}
+
 export interface RowOptions {
   /** 0 for a root task, 1 for a subtask shown under its parent. */
   depth?: number;
@@ -355,11 +387,6 @@ export interface RowOptions {
    * drops its own bottom border, the subtask group carries it.
    */
   hasChildren?: boolean;
-  /**
-   * The task's subtasks as counted in the account, listed in the block or
-   * not: the "2/3" badge is shown either way.
-   */
-  subtasks?: SubtaskCount;
   /** Today's local date (YYYY-MM-DD), passed in so the result is testable. */
   today: string;
 }
@@ -373,20 +400,78 @@ export interface RowState {
   pending: boolean;
   /** Unsent changes, creation or edit: the row shows the waiting badge. */
   queued: boolean;
-  /** Whether there is a metadata line to draw (before the display settings). */
-  hasMeta: boolean;
-  /** "done/total" of the task's subtasks, or null when it has none. */
-  subtaskBadge: string | null;
-  /**
-   * Share of the task's subtasks that are done, from 0 to 1, or null when it
-   * has none: the ring drawn next to the badge is filled up to it.
-   */
-  subtaskProgress: number | null;
 }
 
 export interface SubtaskCount {
   done: number;
   total: number;
+}
+
+/**
+ * What the metadata line under a task title prints, decided in one place: the
+ * renderer draws exactly these parts and `hasMetadata` says whether there is
+ * a line at all. The list used to be written twice (the old `hasMeta` of
+ * rowState and `renderMeta` in the renderer), and the two had drifted: a
+ * label whose name the store does not know made `hasMeta` true and drew
+ * nothing, an empty two-pixel line (R26).
+ */
+export interface MetaParts {
+  /** The due date to print, or null. */
+  due: DueDate | null;
+  /** The due date is behind today and the task is still open. */
+  overdue: boolean;
+  /** 1 to 4: only P1 to P3 print a badge. */
+  priority: number;
+  /** The project's name, or null when the task has none the store knows. */
+  project: string | null;
+  /** Labels whose name the store knows, in the task's order. */
+  labels: string[];
+  /** "done/total" of the task's subtasks, or null when it has none. */
+  subtaskBadge: string | null;
+  /** Share of the subtasks that are done, 0 to 1; null without a badge. */
+  subtaskProgress: number | null;
+  recurrence: boolean;
+  habit: boolean;
+}
+
+/**
+ * Read the metadata line of one task. `subtasks` is the task's count in the
+ * account (`subtaskCounts`), listed in the block or not: the "2/3" badge is
+ * shown either way.
+ */
+export function metaParts(
+  task: Task,
+  engine: SyncStore,
+  opts: { subtasks?: SubtaskCount | null; today: string },
+): MetaParts {
+  const count = opts.subtasks && opts.subtasks.total > 0 ? opts.subtasks : null;
+  const labels: string[] = [];
+  for (const id of task.labels ?? []) {
+    const name = engine.getLabelName(id);
+    if (name) labels.push(name);
+  }
+  return {
+    due: task.due ?? null,
+    overdue: Boolean(task.due && !task.completed_at && task.due.date < opts.today),
+    priority: normalPriority(task.priority),
+    project: task.project_id ? engine.getProjectName(task.project_id) : null,
+    labels,
+    subtaskBadge: count ? `${count.done}/${count.total}` : null,
+    subtaskProgress: count ? count.done / count.total : null,
+    recurrence: Boolean(task.recurrence),
+    habit: Boolean(task.habit),
+  };
+}
+
+/** True when the metadata line has something to print. */
+export function hasMetadata(parts: MetaParts): boolean {
+  return parts.due !== null
+    || parts.priority < 4
+    || parts.project !== null
+    || parts.labels.length > 0
+    || parts.subtaskBadge !== null
+    || parts.recurrence
+    || parts.habit;
 }
 
 /**
@@ -419,7 +504,7 @@ export function normalPriority(value: number | undefined): number {
   return value !== undefined && value >= 1 && value <= 4 ? value : 4;
 }
 
-/** How one task row is drawn: its classes, priority, badges and meta line. */
+/** How one task row is drawn: its classes, priority and waiting badge. */
 export function rowState(task: Task, opts: RowOptions): RowState {
   const depth = opts.depth ?? 0;
   const hasChildren = opts.hasChildren === true;
@@ -430,7 +515,6 @@ export function rowState(task: Task, opts: RowOptions): RowState {
   // behind the ones already waiting.
   const queued = pending || task.queued === true;
   const priority = normalPriority(task.priority);
-  const subtasks = opts.subtasks && opts.subtasks.total > 0 ? opts.subtasks : null;
 
   const classes: string[] = [];
   if (depth > 0) classes.push("ot-task--subtask");
@@ -442,17 +526,5 @@ export function rowState(task: Task, opts: RowOptions): RowState {
     else if (task.due.date === opts.today) classes.push("ot-task--due-today");
   }
 
-  const hasMeta = Boolean(task.due) || priority < 4 || Boolean(task.project_id)
-    || (task.labels ?? []).length > 0 || hasChildren || Boolean(subtasks)
-    || Boolean(task.recurrence) || Boolean(task.habit);
-
-  return {
-    classes,
-    priority,
-    pending,
-    queued,
-    hasMeta,
-    subtaskBadge: subtasks ? `${subtasks.done}/${subtasks.total}` : null,
-    subtaskProgress: subtasks ? subtasks.done / subtasks.total : null,
-  };
+  return { classes, priority, pending, queued };
 }

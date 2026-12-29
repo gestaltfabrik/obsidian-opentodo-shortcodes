@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Laden…",
   "empty": "Keine Aufgaben entsprechen diesem Filter.",
+  "not-connected": "Nicht verbunden: Serveradresse und API-Token in den Plugin-Einstellungen eintragen.",
   "retry": "Erneut versuchen",
+  "open-settings": "Verbinden",
   "refresh": "Aktualisieren",
   "edit-task": "Aufgabe bearbeiten…",
   "view-on-server": "Auf dem Server ansehen",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Projektname",
   "create-label.placeholder": "Labelname",
   "name-modal.hint": "Enter zum Erstellen · Esc zum Schließen",
+  "name-modal.quote": "Ein Name darf kein Anführungszeichen enthalten",
   "quickadd.title": "Aufgabe hinzufügen",
   "quickadd.placeholder": "Titel… (#Projekt @Label p1 morgen möglich)",
   "quickadd.hint": "Enter zum Erstellen · Esc zum Schließen. Ohne #Projekt oder Datum landet die Aufgabe im Eingang.",

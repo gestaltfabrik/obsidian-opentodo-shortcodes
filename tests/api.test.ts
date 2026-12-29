@@ -13,7 +13,8 @@ function fakeResponse(status: number, text: string) {
     status,
     text,
     get json(): unknown {
-      return JSON.parse(text);
+      const parsed: unknown = JSON.parse(text);
+      return parsed;
     },
   };
 }

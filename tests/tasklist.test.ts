@@ -4,15 +4,18 @@ import {
   pageTasks,
   pageRows,
   rowState,
+  metaParts,
+  hasMetadata,
   splitRoots,
   subtaskCounts,
   filterPinsProject,
   sectionHeaderText,
+  emptyStage,
   SelectionMemo,
 } from "../src/tasklist";
 import type { SelectionOptions } from "../src/tasklist";
 import { parseFilter } from "../src/filter/parser";
-import { MockSyncEngine, makeTask, makeLabel } from "./helpers";
+import { MockSyncEngine, makeTask, makeLabel, makeProject } from "./helpers";
 import type { Task } from "../src/types";
 
 // Freeze "today" at Saturday 2026-12-05, 12:00 local - fake timers mock
@@ -280,6 +283,17 @@ describe("pageTasks", () => {
     expect(page.remaining).toBe(0);
   });
 
+  it("lit un limit a 0 comme absent, comme more: 0 (B94)", () => {
+    // Le bloc comptait ses taches dans l'en-tete puis n'affichait rien, sans
+    // bouton et sans message de liste vide.
+    const page = pageTasks(items, { limit: 0, more: null, visible: 0 });
+    expect(page.display).toEqual(items);
+    expect(page.showMore).toBe(false);
+    expect(page.remaining).toBe(0);
+    // Meme chose pour une valeur negative.
+    expect(pageTasks(items, { limit: -1, more: null, visible: 0 }).display).toEqual(items);
+  });
+
   it("never asks for a more button when the list is shorter than the step", () => {
     const page = pageTasks(["a", "b"], { limit: null, more: 5, visible: 0 });
     expect(page.display).toEqual(["a", "b"]);
@@ -391,11 +405,18 @@ describe("pageRows (B84)", () => {
 describe("filterPinsProject", () => {
   it("recognises a project that pins the whole filter", () => {
     expect(filterPinsProject(parseFilter("#Work"))).toBe(true);
-    expect(filterPinsProject(parseFilter("##Work"))).toBe(true);
     expect(filterPinsProject(parseFilter("open & #Work"))).toBe(true);
     expect(filterPinsProject(parseFilter("(#Work & p1) | (#Work & p2)"))).toBe(true);
     // Same project twice, whatever the case it was typed in.
     expect(filterPinsProject(parseFilter("#work | #WORK"))).toBe(true);
+  });
+
+  it("ne prend pas un projet recursif pour un projet unique (B99)", () => {
+    // ##Work couvre Work et ses sous-projets, qui gardent leurs propres
+    // sections : deux sous-projets avec une section du meme nom donnaient deux
+    // en-tetes identiques, sans le nom du projet devant.
+    expect(filterPinsProject(parseFilter("##Work"))).toBe(false);
+    expect(filterPinsProject(parseFilter("open & ##Work"))).toBe(false);
   });
 
   it("does not pin when a branch leaves other projects in", () => {
@@ -536,15 +557,12 @@ describe("subtaskCounts", () => {
 });
 
 describe("rowState", () => {
-  it("a plain open task has no class beyond ot-task and no metadata line", () => {
+  it("a plain open task has no class beyond ot-task", () => {
     const state = rowState(makeTask({ title: "plain" }), { today: TODAY });
     expect(state.classes).toEqual([]);
     expect(state.priority).toBe(4);
     expect(state.pending).toBe(false);
     expect(state.queued).toBe(false);
-    expect(state.hasMeta).toBe(false);
-    expect(state.subtaskBadge).toBeNull();
-    expect(state.subtaskProgress).toBeNull();
   });
 
   it("marks a subtask and a task with children", () => {
@@ -553,54 +571,6 @@ describe("rowState", () => {
     expect(rowState(task, { today: TODAY, hasChildren: true }).classes).toEqual([
       "ot-task--has-subtasks",
     ]);
-    expect(rowState(task, { today: TODAY, hasChildren: true }).hasMeta).toBe(true);
-  });
-
-  it("shows the subtask badge even when the subtasks are not listed", () => {
-    // The `subtasks` option is off: no `ot-task--has-subtasks` class (the row
-    // keeps its border, there is no subtask group below it), but the count
-    // comes from the account and the metadata line is drawn for it.
-    const hidden = rowState(makeTask({ title: "parent" }), {
-      today: TODAY,
-      subtasks: { done: 0, total: 3 },
-    });
-    expect(hidden.classes).toEqual([]);
-    expect(hidden.subtaskBadge).toBe("0/3");
-    expect(hidden.subtaskProgress).toBe(0);
-    expect(hidden.hasMeta).toBe(true);
-
-    const listed = rowState(makeTask({ title: "parent" }), {
-      today: TODAY,
-      hasChildren: true,
-      subtasks: { done: 2, total: 3 },
-    });
-    expect(listed.classes).toEqual(["ot-task--has-subtasks"]);
-    expect(listed.subtaskBadge).toBe("2/3");
-    expect(listed.subtaskProgress).toBeCloseTo(2 / 3);
-  });
-
-  it("gives the done share the ring is filled up to", () => {
-    const task = makeTask({ title: "parent" });
-    const shares: Array<[number, number, number]> = [
-      [1, 4, 0.25],
-      [3, 4, 0.75],
-      [4, 4, 1],
-    ];
-    for (const [done, total, expected] of shares) {
-      const state = rowState(task, { today: TODAY, subtasks: { done, total } });
-      expect(state.subtaskBadge).toBe(`${done}/${total}`);
-      expect(state.subtaskProgress).toBeCloseTo(expected);
-    }
-  });
-
-  it("has no badge for an empty count", () => {
-    const state = rowState(makeTask({ title: "t" }), {
-      today: TODAY,
-      subtasks: { done: 0, total: 0 },
-    });
-    expect(state.subtaskBadge).toBeNull();
-    expect(state.subtaskProgress).toBeNull();
-    expect(state.hasMeta).toBe(false);
   });
 
   it("marks a done task, and never as overdue", () => {
@@ -637,39 +607,141 @@ describe("rowState", () => {
     expect(edited.queued).toBe(true);
   });
 
-  it("has a metadata line for a priority, a project, labels or a recurrence", () => {
-    expect(rowState(makeTask({ title: "p1", priority: 1 }), { today: TODAY }).hasMeta).toBe(true);
-    expect(rowState(makeTask({ title: "proj", project_id: "p1" }), { today: TODAY }).hasMeta).toBe(true);
-    expect(rowState(makeTask({ title: "lab", labels: ["l1"] }), { today: TODAY }).hasMeta).toBe(true);
-    expect(rowState(makeTask({ title: "rec", recurrence: { freq: "daily" } as never }), {
-      today: TODAY,
-    }).hasMeta).toBe(true);
-    expect(rowState(makeTask({ title: "habit", habit: true }), { today: TODAY }).hasMeta).toBe(true);
-    expect(rowState(makeTask({ title: "due", due: { date: "2026-12-20" } }), { today: TODAY }).hasMeta).toBe(true);
-  });
-
   it("keeps the priority, defaulting to P4", () => {
     expect(rowState(makeTask({ title: "t", priority: 2 }), { today: TODAY }).priority).toBe(2);
     expect(rowState(makeTask({ title: "t", priority: undefined }), { today: TODAY }).priority).toBe(4);
   });
+});
 
-  it("reads a priority outside 1-4 as the default P4", () => {
-    // A 0 came out as "P0" (a CSS class with no rule at all) and 7 gave an
-    // empty metadata line for a task with nothing else to show.
-    for (const value of [0, 7, -1, 5]) {
-      const state = rowState(makeTask({ title: "t", priority: value }), { today: TODAY });
-      expect(state.priority).toBe(4);
-      expect(state.classes).toEqual([]);
-      expect(state.hasMeta).toBe(false);
+describe("metaParts / hasMetadata", () => {
+  /** An engine holding one project "Work" and one label "urgent". */
+  function withStore() {
+    const engine = new MockSyncEngine();
+    const project = makeProject({ name: "Work" });
+    engine.projects.set(project.id, project);
+    const label = makeLabel({ name: "urgent" });
+    engine.labels.set(label.id, label);
+    return { engine, project, label };
+  }
+
+  it("a plain task has no metadata line", () => {
+    const { engine } = withStore();
+    const parts = metaParts(makeTask({ title: "plain" }), engine, { today: TODAY });
+    expect(hasMetadata(parts)).toBe(false);
+    expect(parts.due).toBeNull();
+    expect(parts.priority).toBe(4);
+    expect(parts.project).toBeNull();
+    expect(parts.labels).toEqual([]);
+    expect(parts.subtaskBadge).toBeNull();
+    expect(parts.subtaskProgress).toBeNull();
+    expect(parts.recurrence).toBe(false);
+    expect(parts.habit).toBe(false);
+  });
+
+  it("shows the subtask badge even when the subtasks are not listed", () => {
+    // The count comes from the account: the badge and its ring are printed
+    // only for it, whatever the block's `subtasks` option says.
+    const { engine } = withStore();
+    const hidden = metaParts(makeTask({ title: "parent" }), engine, {
+      today: TODAY,
+      subtasks: { done: 0, total: 3 },
+    });
+    expect(hidden.subtaskBadge).toBe("0/3");
+    expect(hidden.subtaskProgress).toBe(0);
+    expect(hasMetadata(hidden)).toBe(true);
+  });
+
+  it("gives the done share the ring is filled up to", () => {
+    const { engine } = withStore();
+    const task = makeTask({ title: "parent" });
+    const shares: Array<[number, number, number]> = [
+      [1, 4, 0.25],
+      [3, 4, 0.75],
+      [4, 4, 1],
+    ];
+    for (const [done, total, expected] of shares) {
+      const parts = metaParts(task, engine, { today: TODAY, subtasks: { done, total } });
+      expect(parts.subtaskBadge).toBe(`${done}/${total}`);
+      expect(parts.subtaskProgress).toBeCloseTo(expected);
     }
   });
 
-  it("labels do not need the label entity to be known", () => {
-    const engine = new MockSyncEngine();
-    const label = makeLabel({ name: "urgent" });
-    engine.labels.set(label.id, label);
-    const task = makeTask({ title: "t", labels: [label.id] });
-    expect(rowState(task, { today: TODAY }).hasMeta).toBe(true);
+  it("has no badge for an empty count", () => {
+    const { engine } = withStore();
+    const parts = metaParts(makeTask({ title: "t" }), engine, {
+      today: TODAY,
+      subtasks: { done: 0, total: 0 },
+    });
+    expect(parts.subtaskBadge).toBeNull();
+    expect(parts.subtaskProgress).toBeNull();
+    expect(hasMetadata(parts)).toBe(false);
+  });
+
+  it("has a metadata line for a priority, a project, labels or a recurrence", () => {
+    const { engine, project, label } = withStore();
+    const parts = (over: Partial<Task>) =>
+      metaParts(makeTask({ title: "t", ...over }), engine, { today: TODAY });
+    expect(hasMetadata(parts({ priority: 1 }))).toBe(true);
+    expect(hasMetadata(parts({ project_id: project.id }))).toBe(true);
+    expect(hasMetadata(parts({ labels: [label.id] }))).toBe(true);
+    expect(hasMetadata(parts({ recurrence: { freq: "daily" } as never }))).toBe(true);
+    expect(hasMetadata(parts({ habit: true }))).toBe(true);
+    expect(hasMetadata(parts({ due: { date: "2026-12-20" } }))).toBe(true);
+  });
+
+  it("reads a priority outside 1-4 as the default P4, with no metadata line", () => {
+    // A 0 came out as "P0" (a CSS class with no rule at all) and 7 gave an
+    // empty metadata line for a task with nothing else to show.
+    const { engine } = withStore();
+    for (const value of [0, 7, -1, 5]) {
+      const parts = metaParts(makeTask({ title: "t", priority: value }), engine, { today: TODAY });
+      expect(parts.priority).toBe(4);
+      expect(hasMetadata(parts)).toBe(false);
+    }
+  });
+
+  it("prints the project and label names the store knows", () => {
+    const { engine, project, label } = withStore();
+    const parts = metaParts(
+      makeTask({ title: "t", project_id: project.id, labels: [label.id] }),
+      engine,
+      { today: TODAY },
+    );
+    expect(parts.project).toBe("Work");
+    expect(parts.labels).toEqual(["urgent"]);
+  });
+
+  it("a label or project the store does not know makes no metadata line (R26)", () => {
+    // The drift R26 removed: the old hasMeta counted `labels.length > 0` and
+    // `project_id`, while the renderer skipped a label or a project with no
+    // known name: the line was drawn with nothing in it (2 px of gap).
+    const { engine } = withStore();
+    const parts = metaParts(
+      makeTask({ title: "t", labels: ["ghost"], project_id: "ghost-project" }),
+      engine,
+      { today: TODAY },
+    );
+    expect(parts.labels).toEqual([]);
+    expect(parts.project).toBeNull();
+    expect(hasMetadata(parts)).toBe(false);
+  });
+
+  it("flags an overdue due date, never on a completed task", () => {
+    const { engine } = withStore();
+    const overdue = metaParts(makeTask({ title: "late", due: { date: "2026-12-04" } }), engine, {
+      today: TODAY,
+    });
+    expect(overdue.overdue).toBe(true);
+    const done = metaParts(
+      makeTask({ title: "done", completed_at: Date.now(), due: { date: "2026-12-04" } }),
+      engine,
+      { today: TODAY },
+    );
+    expect(done.overdue).toBe(false);
+    const dueToday = metaParts(makeTask({ title: "now", due: { date: TODAY } }), engine, {
+      today: TODAY,
+    });
+    expect(dueToday.overdue).toBe(false);
   });
 });
 
@@ -729,5 +801,41 @@ describe("SelectionMemo", () => {
     // Coming back to an older version is a change too (the key is compared
     // for equality, not ordered): recomputed, then memoized again.
     expect(c.runs()).toBe(3);
+  });
+});
+
+describe("emptyStage - ce qu'un bloc montre quand rien n'est a l'ecran (B96)", () => {
+  it("dit « non connecte » avant de dire « chargement »", () => {
+    // Sans identifiants aucun moteur ne demarre : le bloc restait sur
+    // « Chargement… » pour toujours, sans en-tete ni champ de saisie.
+    expect(
+      emptyStage({ configured: false, loaded: false, taskCount: 0, loadError: null }),
+    ).toBe("not-connected");
+  });
+
+  it("montre l'erreur de chargement quand le plugin est configure", () => {
+    expect(
+      emptyStage({ configured: true, loaded: false, taskCount: 0, loadError: "offline" }),
+    ).toBe("error");
+  });
+
+  it("montre « chargement » pendant le premier chargement", () => {
+    expect(
+      emptyStage({ configured: true, loaded: false, taskCount: 0, loadError: null }),
+    ).toBe("loading");
+  });
+
+  it("ne dit rien quand il y a des taches en cache ou que le store est charge", () => {
+    // Des taches en cache : le bloc garde son rendu normal et son bandeau.
+    expect(
+      emptyStage({ configured: true, loaded: false, taskCount: 3, loadError: "offline" }),
+    ).toBeNull();
+    expect(
+      emptyStage({ configured: true, loaded: true, taskCount: 0, loadError: null }),
+    ).toBeNull();
+    // Deconnecte mais le store porte encore des taches : on les montre.
+    expect(
+      emptyStage({ configured: false, loaded: true, taskCount: 3, loadError: null }),
+    ).toBeNull();
   });
 });

@@ -205,6 +205,21 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
 }
 
 /**
+ * PATCH payload of the context menu's quick due-date entries ("Today",
+ * "Tomorrow", "Next week"): only `due`, and null when the task already falls
+ * on that day.
+ *
+ * Replanning to the day the task already has keeps the time (and the
+ * timezone) it carries, the way the inline edit does (`buildQuickAddPatch`):
+ * writing a bare date used to drop the hour of a task already due that day
+ * for no change of date at all (B100).
+ */
+export function quickDuePatch(task: Task, date: string): Partial<Task> | null {
+  if (task.due && task.due.date === date) return null;
+  return { due: { date } };
+}
+
+/**
  * PATCH payload for an inline title edit: only the fields the typed text
  * actually changes, compared to the task itself. Comparing the raw text
  * would be wrong — a title that already carries "@label" or "#project" is

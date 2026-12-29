@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { parseQuickAdd, buildQuickAddPatch } from "../src/quickadd";
+import { parseQuickAdd, buildQuickAddPatch, quickDuePatch } from "../src/quickadd";
 import type { Task } from "../src/types";
 import { MockSyncEngine, makeProject, makeLabel } from "./helpers";
 
@@ -386,5 +386,36 @@ describe("buildQuickAddPatch", () => {
     // The title text itself names the day (task created elsewhere, or the
     // date typed in the title): the due date is unchanged, so is the time.
     expect(patchOf(task, "Call today")).toEqual({});
+  });
+});
+
+describe("quickDuePatch (menu des echeances rapides)", () => {
+  const baseTask = (over: Partial<Task> = {}): Task => ({
+    id: "t1",
+    title: "Call",
+    project_id: null,
+    priority: 4,
+    due: null,
+    labels: [],
+    completed_at: null,
+    deleted_at: null,
+    created_at: 1,
+    ...over,
+  });
+
+  it("ecrit la date demandee quand elle change", () => {
+    expect(quickDuePatch(baseTask(), "2026-12-06")).toEqual({ due: { date: "2026-12-06" } });
+    expect(quickDuePatch(baseTask({ due: { date: "2026-12-05" } }), "2026-12-06")).toEqual({
+      due: { date: "2026-12-06" },
+    });
+  });
+
+  it("ne touche a rien quand la tache tombe deja ce jour-la (B100)", () => {
+    // « Aujourd'hui » sur une tache due aujourd'hui a 9h30 : la date ne bouge
+    // pas, l'heure ne doit pas disparaitre pour autant.
+    const task = baseTask({ due: { date: "2026-12-05", time: "09:30" } });
+    expect(quickDuePatch(task, "2026-12-05")).toBeNull();
+    // Sans heure non plus : rien a ecrire, aucune requete inutile.
+    expect(quickDuePatch(baseTask({ due: { date: "2026-12-05" } }), "2026-12-05")).toBeNull();
   });
 });

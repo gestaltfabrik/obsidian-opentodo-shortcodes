@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Yükleniyor…",
   "empty": "Bu filtreyle eşleşen görev yok.",
+  "not-connected": "Bağlı değil: sunucu adresini ve API jetonunu eklenti ayarlarına girin.",
   "retry": "Tekrar dene",
+  "open-settings": "Bağlan",
   "refresh": "Yenile",
   "edit-task": "Görevi düzenle…",
   "view-on-server": "Sunucuda görüntüle",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Proje adı",
   "create-label.placeholder": "Etiket adı",
   "name-modal.hint": "Oluşturmak için Enter · kapatmak için Esc",
+  "name-modal.quote": "Bir ad çift tırnak içeremez",
   "quickadd.title": "Görev ekle",
   "quickadd.placeholder": "Başlık… (#proje @etiket p1 yarın kabul edilir)",
   "quickadd.hint": "Oluşturmak için Enter · kapatmak için Esc. #Proje veya tarih yoksa görev gelen kutusuna gider.",

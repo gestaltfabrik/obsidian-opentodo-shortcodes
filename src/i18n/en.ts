@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Loading…",
   "empty": "No tasks match this filter.",
+  "not-connected": "Not connected: set the server address and API token in the plugin settings.",
   "retry": "Retry",
+  "open-settings": "Connect",
   "refresh": "Refresh",
   "edit-task": "Edit task…",
   "view-on-server": "View on the server",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Project name",
   "create-label.placeholder": "Label name",
   "name-modal.hint": "Enter to create · Esc to close",
+  "name-modal.quote": "A name cannot contain a double quote",
   "quickadd.title": "Add a task",
   "quickadd.placeholder": "Title… (#project @label p1 tomorrow accepted)",
   "quickadd.hint": "Enter to create · Esc to close. Without #project or a date, the task goes to the inbox.",

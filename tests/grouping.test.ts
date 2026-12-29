@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { groupBySection } from "../src/grouping";
+import { sectionOf } from "../src/filter/evaluator";
 import { splitRoots } from "../src/tasklist";
-import { makeTask } from "./helpers";
+import { MockSyncEngine, makeTask } from "./helpers";
 
 const titles = (tasks: { title: string }[]) => tasks.map((t) => t.title);
 
@@ -84,5 +85,34 @@ describe("groupBySection", () => {
 
     expect(groups.map((g) => g.sectionId)).toEqual(["s1"]);
     expect(titles(groups[0].children.get(parent.id) ?? [])).toEqual(["child"]);
+  });
+
+  it("groupe sur la section vivante, comme le filtre (B90)", () => {
+    // Le rendu regroupait sur le section_id brut et affichait donc un en-tete
+    // au nom d'une section supprimee, archivee ou d'un autre projet, alors
+    // que `no section` la compte deja comme sans section.
+    const engine = new MockSyncEngine();
+    engine.projects.set("work", { id: "work", name: "Work", parent_id: null, deleted_at: null });
+    engine.projects.set("home", { id: "home", name: "Home", parent_id: null, deleted_at: null });
+    engine.sections.set("live", { id: "live", name: "Live", project_id: "work", deleted_at: null });
+    engine.sections.set("gone", {
+      id: "gone",
+      name: "Ancienne",
+      project_id: "work",
+      deleted_at: Date.now(),
+    });
+    engine.sections.set("foreign", { id: "foreign", name: "Courses", project_id: "home", deleted_at: null });
+
+    const live = makeTask({ title: "live", project_id: "work", section_id: "live" });
+    const gone = makeTask({ title: "gone", project_id: "work", section_id: "gone" });
+    const foreign = makeTask({ title: "foreign", project_id: "work", section_id: "foreign" });
+    const none = makeTask({ title: "none", project_id: "work" });
+
+    const groups = groupBySection([live, gone, foreign, none], false, (task) =>
+      sectionOf(task, engine)?.id ?? null,
+    );
+    expect(groups.map((g) => g.sectionId)).toEqual([null, "live"]);
+    expect(titles(groups[0].roots)).toEqual(["gone", "foreign", "none"]);
+    expect(titles(groups[1].roots)).toEqual(["live"]);
   });
 });

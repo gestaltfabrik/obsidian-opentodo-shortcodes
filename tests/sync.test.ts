@@ -118,6 +118,102 @@ function apiWithOps(ops: SyncOp[]): OpenTodoAPI {
   } as unknown as OpenTodoAPI;
 }
 
+describe("getProjectAncestors - cycle de projets (B89)", () => {
+  const projectOp = (entityId: string, value: string | null): SyncOp => ({
+    id: `op-${entityId}-parent_id`,
+    entity: "project",
+    entityId,
+    field: "parent_id",
+    value,
+    ts: 1,
+    device: "phone",
+  });
+
+  it("rend la chaine sans boucler sur deux projets qui se parent", async () => {
+    // Le moteur remontait parent_id sans ensemble vu, alors que
+    // descendantIds() s'en protege : le rendu (##Projet) et les champs
+    // personnalises (fieldApplies) bloquaient Obsidian.
+    const engine = new SyncEngine(
+      apiWithOps([projectOp("p1", "p2"), projectOp("p2", "p1")]),
+      { pollInterval: 100000 },
+    );
+    await engine.refresh();
+    expect(engine.getProjectAncestors("p1").sort()).toEqual(["p1", "p2"]);
+    expect(engine.getProjectAncestors("p2").sort()).toEqual(["p1", "p2"]);
+  });
+
+  it("s'arrete aussi sur un projet qui est son propre parent", async () => {
+    const engine = new SyncEngine(apiWithOps([projectOp("p3", "p3")]), {
+      pollInterval: 100000,
+    });
+    await engine.refresh();
+    expect(engine.getProjectAncestors("p3")).toEqual(["p3"]);
+  });
+
+  it("garde la chaine complete quand il n'y a pas de cycle", async () => {
+    const engine = new SyncEngine(
+      apiWithOps([projectOp("child", "middle"), projectOp("middle", "root"), projectOp("root", null)]),
+      { pollInterval: 100000 },
+    );
+    await engine.refresh();
+    expect(engine.getProjectAncestors("child")).toEqual(["child", "middle", "root"]);
+  });
+});
+
+describe("valeurs de champs personnalises par le journal (B97)", () => {
+  const fieldOp = (entityId: string, key: string, value: unknown): SyncOp => ({
+    id: `op-${entityId}-fields-${key}`,
+    entity: "task",
+    entityId,
+    field: `fields.${key}`,
+    value,
+    ts: 1,
+    device: "phone",
+  });
+
+  it("range la valeur dans task.fields, pas dans une propriete « fields.<id> »", async () => {
+    // Le serveur ecrit une operation par cle (`fields.<id>`). Posee comme
+    // propriete plate, elle laissait task.fields intact : un filtre sur le
+    // champ ne voyait la valeur qu'apres un rechargement REST, donc au
+    // redemarrage d'Obsidian (constate sur `paid = true`).
+    const engine = new SyncEngine(apiWithOps([fieldOp("t1", "f3", true)]), {
+      pollInterval: 100000,
+    });
+    await engine.refresh();
+    const task = engine.tasks.get("t1")!;
+    expect(task.fields).toEqual({ f3: true });
+    expect(Object.keys(task)).not.toContain("fields.f3");
+  });
+
+  it("garde les autres cles et note null quand la valeur est effacee", async () => {
+    const engine = new SyncEngine(
+      apiWithOps([
+        fieldOp("t1", "f3", true),
+        fieldOp("t1", "f4", "Acme"),
+        fieldOp("t1", "f3", null),
+      ]),
+      { pollInterval: 100000 },
+    );
+    await engine.refresh();
+    expect(engine.tasks.get("t1")!.fields).toEqual({ f3: null, f4: "Acme" });
+  });
+
+  it("remplace toujours la carte quand l'operation porte l'objet entier", async () => {
+    const whole: SyncOp = {
+      id: "op-whole",
+      entity: "task",
+      entityId: "t1",
+      field: "fields",
+      value: { f3: true },
+      ts: 1,
+      device: "phone",
+    };
+    const engine = new SyncEngine(apiWithOps([whole]), { pollInterval: 100000 });
+    await engine.refresh();
+    expect(engine.tasks.get("t1")!.fields).toEqual({ f3: true });
+  });
+});
+
 describe("sync ops on an unknown entity", () => {
   it("creates a task with the defaults filled in", async () => {
     const engine = new SyncEngine(apiWithOps([op("title", "Milk")]), { pollInterval: 100000 });
@@ -220,7 +316,7 @@ function server(init: Partial<ServerState> & { ops?: SyncOp[] }): { api: OpenTod
   const api = {
     async sync(req: { cursor: number }) {
       state.syncCalls.push(req.cursor);
-      state.syncBodies.push(req as unknown as Record<string, unknown>);
+      state.syncBodies.push(req);
       const from = Math.min(req.cursor, state.ops.length);
       return {
         applied: 0,
@@ -984,7 +1080,7 @@ describe("revue du 28/12 : petits correctifs d'info (B68, B69)", () => {
 
 describe("revue du 29/12 : pagination et generation (B76, B77)", () => {
   it("un rechargement impose par une nouvelle generation est retente apres une panne (B76)", async () => {
-    const { api, state } = server({
+    const { api } = server({
       generation: "g2",
       ops: [op("title", "du nouveau journal", "t-new")],
       restTasks: [task("t-rest", "sur le serveur")],

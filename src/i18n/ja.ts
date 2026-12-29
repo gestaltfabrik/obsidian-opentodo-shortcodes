@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "読み込み中…",
   "empty": "このフィルターに一致するタスクはありません。",
+  "not-connected": "未接続です。プラグインの設定でサーバーアドレスと API トークンを入力してください。",
   "retry": "再試行",
+  "open-settings": "接続する",
   "refresh": "更新",
   "edit-task": "タスクを編集…",
   "view-on-server": "サーバーで表示",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "プロジェクト名",
   "create-label.placeholder": "ラベル名",
   "name-modal.hint": "Enter で作成 · Esc で閉じる",
+  "name-modal.quote": "名前に引用符は使えません",
   "quickadd.title": "タスクを追加",
   "quickadd.placeholder": "タイトル…（#プロジェクト @ラベル p1 明日 入力可）",
   "quickadd.hint": "Enter で作成 · Esc で閉じる。#プロジェクトも日付もない場合、タスクは受信箱に入ります。",

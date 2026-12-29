@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "載入中…",
   "empty": "沒有符合此篩選條件的任務。",
+  "not-connected": "尚未連線：請在此外掛程式的設定中填寫伺服器位址與 API 權杖。",
   "retry": "重試",
+  "open-settings": "連線",
   "refresh": "重新整理",
   "edit-task": "編輯任務…",
   "view-on-server": "在伺服器上檢視",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "專案名稱",
   "create-label.placeholder": "標籤名稱",
   "name-modal.hint": "Enter 建立 · Esc 關閉",
+  "name-modal.quote": "名稱不能包含引號",
   "quickadd.title": "新增任務",
   "quickadd.placeholder": "標題…（可輸入 #專案 @標籤 p1 明天）",
   "quickadd.hint": "Enter 建立 · Esc 關閉。沒有 #專案或日期時，任務會進到收件匣。",

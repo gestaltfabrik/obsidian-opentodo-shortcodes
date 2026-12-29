@@ -99,7 +99,7 @@ describe("evaluateFilter — structure", () => {
 });
 
 describe("evaluateFilter — projects & labels", () => {
-  const { engine, work, personal, deep, urgent, low } = setupEngine();
+  const { engine, work, personal, deep, urgent } = setupEngine();
 
   it("#Project matches exact project", () => {
     const tasks = [
@@ -158,7 +158,7 @@ describe("evaluateFilter — projects & labels", () => {
 });
 
 describe("evaluateFilter — priorities & keywords", () => {
-  const { engine, urgent } = setupEngine();
+  const { engine } = setupEngine();
 
   it("p1–p4 match priority", () => {
     const tasks = [
@@ -389,9 +389,23 @@ describe("evaluateFilter — search & sections", () => {
     expect(filterTasks("search:invoice", engine, tasks).length).toBe(1);
   });
 
+  it("un cycle de projets ne fait pas boucler le filtre recursif (B89)", () => {
+    // Un cycle ne vient pas des routes REST (elles le refusent) mais d'un
+    // state.json restaure ou edite : la remontee de parent_id tournait sans
+    // fin, en bloquant le rendu (##Projet et les champs personnalises).
+    const e = new MockSyncEngine();
+    e.projects.set("a", makeProject({ id: "a", name: "A", parent_id: "b" }));
+    e.projects.set("b", makeProject({ id: "b", name: "B", parent_id: "a" }));
+    const tasks = [makeTask({ title: "inB", project_id: "b" })];
+    expect(filterTasks("##A", e, tasks).map((t) => t.title)).toEqual(["inB"]);
+    expect(e.getProjectAncestors("a").sort()).toEqual(["a", "b"]);
+  });
+
   it("section: matches by name", () => {
     const tasks = [
-      makeTask({ title: "inSec", section_id: inProgress.id }),
+      // The section belongs to the project of the task (a section of another
+      // project is no section at all, see B90).
+      makeTask({ title: "inSec", project_id: inProgress.project_id, section_id: inProgress.id }),
       makeTask({ title: "outSec" }),
     ];
     expect(filterTasks("section:In Progress", engine, tasks).map((t) => t.title)).toEqual([
@@ -614,10 +628,16 @@ describe("evaluateFilter — explicit periods (B2)", () => {
     ]);
   });
 
-  it("a week that does not exist matches nothing, without throwing", () => {
+  it("a week or a month that does not exist is refused at parse time (B93)", () => {
+    // They used to parse and match nothing in silence, so the block showed
+    // "No tasks match this filter." instead of a filter error.
     const tasks = [makeTask({ title: "any", due: { date: "2025-12-29" } })];
-    expect(filterTasks("due = 2025-W53", engine, tasks)).toEqual([]);
-    expect(filterTasks("due = 2026-13", engine, tasks)).toEqual([]);
+    expect(() => filterTasks("due = 2025-W53", engine, tasks)).toThrow();
+    expect(() => filterTasks("due = 2026-13", engine, tasks)).toThrow();
+    expect(() => filterTasks("due = 2026-00", engine, tasks)).toThrow();
+    // The neighbours still parse and still select.
+    expect(filterTasks("due = 2025-W52", engine, tasks)).toEqual([]);
+    expect(filterTasks("due = 2025-12", engine, tasks).map((t) => t.title)).toEqual(["any"]);
   });
 });
 
@@ -1040,6 +1060,11 @@ describe("evaluateFilter - vocabulaire des filtres de l'app (API 1.32)", () => {
       "unknown",
       "none",
     ]);
+    // section: suit la meme regle : une section supprimee, d'un autre projet
+    // ou inconnue n'est pas une section (B90). Elle repondait aux deux filtres.
+    expect(filterTasks("section:Gone", engine, tasks)).toEqual([]);
+    expect(filterTasks("section:Other", engine, tasks)).toEqual([]);
+    expect(filterTasks("section:Live", engine, tasks).map((t) => t.title)).toEqual(["live"]);
   });
 
   it("billable: the task's own flag or its project's", () => {
@@ -1194,9 +1219,29 @@ describe("evaluateFilter - vocabulaire des filtres de l'app (API 1.32)", () => {
     expect(filterTasks("for = Anna", e, tasks).map((t) => t.title)).toEqual(["expensive"]);
     expect(filterTasks("for = Zoe", e, tasks)).toEqual([]);
     expect(filterTasks("no client", e, tasks).map((t) => t.title)).toEqual(["cheap"]);
+    // A checkbox always holds a value (an unset box is unchecked): `no paid`
+    // names none of them, whether the box was never ticked or unticked (B95).
+    expect(filterTasks("no paid", e, tasks)).toEqual([]);
     // A name no project defines is not an error: it matches nothing.
     expect(filterTasks("no budget", e, tasks)).toEqual([]);
     expect(filterTasks("budget > 10", e, tasks)).toEqual([]);
+  });
+
+  it("no <case a cocher> ne distingue plus « jamais renseignee » de false (B95)", () => {
+    const e = vocabEngine();
+    e.fields.set("f3", { id: "f3", name: "paid", type: "checkbox", project_id: "work", deleted_at: null });
+    const tasks = [
+      makeTask({ title: "jamais coche", project_id: "work" }),
+      makeTask({ title: "decoche", project_id: "work", fields: { f3: false } }),
+      makeTask({ title: "coche", project_id: "work", fields: { f3: true } }),
+    ];
+    expect(filterTasks("no paid", e, tasks)).toEqual([]);
+    // La valeur, elle, reste lisible : une case non renseignee est decochee.
+    expect(filterTasks("paid = false", e, tasks).map((t) => t.title)).toEqual([
+      "jamais coche",
+      "decoche",
+    ]);
+    expect(filterTasks("paid = true", e, tasks).map((t) => t.title)).toEqual(["coche"]);
   });
 
   it("custom fields: a text-like value that looks like a number, a boolean or a date (B58)", () => {

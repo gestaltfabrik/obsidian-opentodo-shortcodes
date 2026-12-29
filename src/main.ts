@@ -54,6 +54,12 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
           allowCreate: this.settings.allowCreate,
           showMeta: this.settings.showMeta,
         }),
+        // A function, not the value: connecting or disconnecting changes the
+        // answer without rebuilding the block (B96).
+        () => this.api.configured,
+        // The "not connected" banner offers a link to the plugin's own
+        // settings tab, where the address and the token are entered.
+        () => this.openSettingsTab(),
       );
       ctx.addChild(renderer);
       // Track live blocks so a rebuilt SyncEngine can be handed to them.
@@ -405,6 +411,35 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
 
   serverBaseUrl(): string {
     return normalizeServerUrl(this.settings.serverUrl);
+  }
+
+  /**
+   * Open Obsidian's settings dialog on this plugin's own tab (where the
+   * server address and the token are entered). Called by the "not connected"
+   * banner of the blocks.
+   *
+   * `app.setting` (the dialog behind Settings) is not in the public typings,
+   * but it is what every plugin uses for this and has been stable for years.
+   * The built-in `app:open-settings` command is the fallback (it opens the
+   * dialog on the tab it last showed), and a Notice saying where to look is
+   * the last resort: the link must never be a dead click.
+   */
+  openSettingsTab(): void {
+    const setting = (this.app as unknown as {
+      setting?: { open?: () => void; openTabById?: (id: string) => void };
+    }).setting;
+    if (typeof setting?.open === "function") {
+      setting.open();
+      // Without openTabById the dialog still opens: the user lands on the
+      // tab it last showed and finds the plugin in the list.
+      setting.openTabById?.(this.manifest.id);
+      return;
+    }
+    const commands = (this.app as unknown as {
+      commands?: { executeCommandById?: (id: string) => boolean };
+    }).commands;
+    if (commands?.executeCommandById?.("app:open-settings") === true) return;
+    new Notice(t("not-connected"));
   }
 
   private async createTask(

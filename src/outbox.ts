@@ -177,13 +177,18 @@ export class OutboxQueue {
     return op;
   }
 
-  /** Queue a deletion; the queued edits of that task died with it. */
-  enqueueDelete(taskId: string): OutboxOp {
+  /**
+   * Queue a deletion; the queued edits of that task died with it. The title
+   * rides along in the payload: the row leaves the blocks as soon as the
+   * deletion is queued, so a refusal reported at the next replay would have
+   * no title left to name the task (B101). The DELETE itself sends no body.
+   */
+  enqueueDelete(taskId: string, title = ""): OutboxOp {
     this.removeUpdates(taskId);
     const op: OutboxOp = {
       id: crypto.randomUUID(),
       kind: "delete",
-      payload: {},
+      payload: title ? { title } : {},
       taskId,
       createdAt: Date.now(),
     };

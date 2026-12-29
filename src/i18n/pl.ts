@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Ładowanie…",
   "empty": "Żadne zadanie nie pasuje do tego filtra.",
+  "not-connected": "Brak połączenia: podaj adres serwera i token API w ustawieniach wtyczki.",
   "retry": "Spróbuj ponownie",
+  "open-settings": "Połącz",
   "refresh": "Odśwież",
   "edit-task": "Edytuj zadanie…",
   "view-on-server": "Zobacz na serwerze",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Nazwa projektu",
   "create-label.placeholder": "Nazwa etykiety",
   "name-modal.hint": "Enter, aby utworzyć · Esc, aby zamknąć",
+  "name-modal.quote": "Nazwa nie może zawierać cudzysłowu",
   "quickadd.title": "Dodaj zadanie",
   "quickadd.placeholder": "Tytuł… (#projekt @etykieta p1 jutro dopuszczalne)",
   "quickadd.hint": "Enter, aby utworzyć · Esc, aby zamknąć. Bez #projektu i daty zadanie trafi do skrzynki odbiorczej.",

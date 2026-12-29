@@ -6,6 +6,11 @@ import type { PluginSettings, PluginState, SyncCache } from "../src/types";
 
 const STATE_PATH = ".obsidian/plugins/opentodo-shortcodes/state.json";
 
+/** What a written state.json parses back to. */
+function parseState(text: string): PluginState {
+  return JSON.parse(text) as PluginState;
+}
+
 function cache(tasks: number): SyncCache {
   return {
     savedAt: 1,
@@ -129,7 +134,7 @@ describe("PluginPersistence writes", () => {
     state.syncCursor = 7;
     await persistence.saveState();
     expect(log.state).toHaveLength(2);
-    expect(JSON.parse(log.state[1]).syncCursor).toBe(7);
+    expect(parseState(log.state[1]).syncCursor).toBe(7);
   });
 
   it("markStateRead arms the flag: same state skipped, and data.json drops the state", async () => {
@@ -174,7 +179,7 @@ describe("PluginPersistence writes", () => {
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    const original = files.writeText;
+    const original = files.writeText.bind(files);
     files.writeText = async (path, text) => {
       await gate;
       return original(path, text);
@@ -192,13 +197,13 @@ describe("PluginPersistence writes", () => {
     await Promise.all([first, second, third]);
 
     expect(log.state).toHaveLength(2);
-    expect(JSON.parse(log.state[0]).syncCursor).toBe(1);
-    expect(JSON.parse(log.state[1]).syncCursor).toBe(3);
+    expect(parseState(log.state[0]).syncCursor).toBe(1);
+    expect(parseState(log.state[1]).syncCursor).toBe(3);
   });
 
   it("logs a refused write and tries again on the next save", async () => {
     const { persistence, files, log } = setup();
-    const original = files.writeData;
+    const original = files.writeData.bind(files);
     let refuse = true;
     files.writeData = async (payload) => {
       if (refuse) throw new Error("disk full");
@@ -241,7 +246,7 @@ describe("PluginPersistence debounces", () => {
     persistence.scheduleState();
     await vi.advanceTimersByTimeAsync(400);
     expect(log.state).toHaveLength(1);
-    expect(JSON.parse(log.state[0]).syncCursor).toBe(4);
+    expect(parseState(log.state[0]).syncCursor).toBe(4);
 
     // saveState() while a timer waits: written once, now, and not again later.
     state.syncCursor = 5;
@@ -249,7 +254,7 @@ describe("PluginPersistence debounces", () => {
     await persistence.saveState();
     await vi.advanceTimersByTimeAsync(1000);
     expect(log.state).toHaveLength(2);
-    expect(JSON.parse(log.state[1]).syncCursor).toBe(5);
+    expect(parseState(log.state[1]).syncCursor).toBe(5);
   });
 
   it("drops the pending timers without writing when the plugin disconnects", async () => {
@@ -273,7 +278,7 @@ describe("PluginPersistence cache snapshots", () => {
     expect(log.state).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(2000);
     expect(log.state).toHaveLength(1);
-    expect(JSON.parse(log.state[0]).cache.tasks).toHaveLength(2);
+    expect(parseState(log.state[0]).cache!.tasks).toHaveLength(2);
     expect(state.cache?.tasks).toHaveLength(2);
   });
 
@@ -285,7 +290,7 @@ describe("PluginPersistence cache snapshots", () => {
     persistence.scheduleCacheSnapshot();
     await vi.advanceTimersByTimeAsync(2000);
     expect(log.state).toHaveLength(1);
-    expect(JSON.parse(log.state[0]).cache.tasks).toHaveLength(3);
+    expect(parseState(log.state[0]).cache!.tasks).toHaveLength(3);
   });
 
   it("saveState flushes a pending snapshot instead of losing it", async () => {
@@ -296,7 +301,7 @@ describe("PluginPersistence cache snapshots", () => {
     persistence.scheduleCacheSnapshot();
     await persistence.saveState();
     expect(log.state).toHaveLength(1);
-    expect(JSON.parse(log.state[0]).cache.tasks).toHaveLength(1);
+    expect(parseState(log.state[0]).cache!.tasks).toHaveLength(1);
     // The timer is gone: nothing more is written.
     await vi.advanceTimersByTimeAsync(3000);
     expect(log.state).toHaveLength(1);
@@ -309,14 +314,14 @@ describe("PluginPersistence cache snapshots", () => {
     setSnapshot({ cache: cache(0), authoritative: false });
     persistence.scheduleCacheSnapshot();
     await vi.advanceTimersByTimeAsync(2000);
-    expect(JSON.parse(log.state[0]).cache.tasks).toHaveLength(3);
+    expect(parseState(log.state[0]).cache!.tasks).toHaveLength(3);
 
     // A store that completed its load is authoritative: an emptied account is real.
     setSnapshot({ cache: cache(0), authoritative: true });
     persistence.scheduleCacheSnapshot();
     await vi.advanceTimersByTimeAsync(2000);
     expect(state.cache?.tasks).toHaveLength(0);
-    expect(JSON.parse(log.state[log.state.length - 1]).cache.tasks).toHaveLength(0);
+    expect(parseState(log.state[log.state.length - 1]).cache!.tasks).toHaveLength(0);
   });
 
   it("writes nothing when there is no snapshot to merge", async () => {

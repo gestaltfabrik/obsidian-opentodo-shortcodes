@@ -181,7 +181,7 @@ due = this week
 | `open` | `open` | Open (not completed) tasks |
 | `search:text` | `search:invoice` | Search in title and notes |
 | `notes:text` | `notes:reminder` | Search in the task description only (not in OpenTodo's standalone notes) |
-| `section:name` | `section:In Progress` | Tasks in a section |
+| `section:name` | `section:In Progress` | Tasks in a section (a deleted or archived section, or one of another project, is no section: the task answers to `no section` instead) |
 | `energy:level` | `energy:deep` | Energy level (`deep`, `medium`, `low`) |
 | `assigned`, `unassigned` | `assigned` | Tasks with an assignee, tasks without one (`!assigned` is the same) |
 | `assigned: …` | `assigned: me` | Assigned to you (`me`) or to a member by name or email, ignoring case (`assigned: "Sam Lee"`, `assigned: sam@example.com`). An unknown name matches nothing. The plugin's older `assignee: …` spelling (account id or pattern, `any`, `none`) still works |
@@ -196,7 +196,7 @@ due = this week
 | `sector`, `no sector` | `sector` | Tasks planned for a time sector, and the others |
 | `carried` | `carried` | Tasks whose sector ended before today's week, month or quarter |
 | `sector: value` | `sector: this week` | A sector: `this week`, `next week`, `this month`, `next month`, `this quarter`, `next quarter`, or a period (`2026-W44`, `2026-11`, `2026-Q4`) |
-| `no section` | `no section` | Tasks in no section, or in one that was deleted or belongs to another project |
+| `no section` | `no section` | Tasks in no section, or in one that was deleted, archived or belongs to another project |
 | `billable` | `billable` | Billable tasks, by their own flag or their project's |
 | `request`, `request: status` | `request: new` | Service desk requests (tasks with a requester), and those of one status: `new`, `open`, `waiting`, `resolved`, `closed` (an empty or unknown status reads as `open`) |
 | `area` | `area` | Tasks whose project is an area |
@@ -285,7 +285,7 @@ more: 10
 >
 > With `sections`, `limit` and `more` apply **per section**.
 >
-> `limit` and `more` count tasks, a subtask shown under its parent included, the same way in a flat list and in a `sections` block. A `more: 0` that could never reveal a row is ignored: the list shows everything.
+> `limit` and `more` count tasks, a subtask shown under its parent included, the same way in a flat list and in a `sections` block. A `limit: 0` or `more: 0` that could never reveal a row is ignored: the list shows everything.
 >
 > A block with options only (no filter line, e.g. just `sort: due`) lists every open task. So does the empty block the **Build a block** window produces when no condition is picked.
 >

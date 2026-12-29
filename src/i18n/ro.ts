@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Se încarcă…",
   "empty": "Nicio sarcină nu corespunde acestui filtru.",
+  "not-connected": "Neconectat: completați adresa serverului și tokenul API în setările pluginului.",
   "retry": "Reîncearcă",
+  "open-settings": "Conectează",
   "refresh": "Reîmprospătare",
   "edit-task": "Editează sarcina…",
   "view-on-server": "Vezi pe server",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Numele proiectului",
   "create-label.placeholder": "Numele etichetei",
   "name-modal.hint": "Enter pentru a crea · Esc pentru a închide",
+  "name-modal.quote": "Un nume nu poate conține ghilimele",
   "quickadd.title": "Adaugă o sarcină",
   "quickadd.placeholder": "Titlu… (#proiect @etichetă p1 mâine acceptate)",
   "quickadd.hint": "Enter pentru a crea · Esc pentru a închide. Fără #proiect sau dată, sarcina merge în inbox.",

@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => OpenTodoShortcodesPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian15 = require("obsidian");
+var import_obsidian17 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_SETTINGS = {
@@ -79,6 +79,13 @@ function patchEntity(target, patch) {
     const value = patch[key];
     if (value !== void 0) target[key] = value;
   }
+  return target;
+}
+function patchOp(target, field, value) {
+  const nested = /^fields\.(.+)$/.exec(field);
+  if (!nested) return patchEntity(target, { [field]: value });
+  const holder = target;
+  holder.fields = { ...holder.fields ?? {}, [nested[1]]: value };
   return target;
 }
 function normalizeTask(raw) {
@@ -206,13 +213,18 @@ var OutboxQueue = class {
     this.notify();
     return op;
   }
-  /** Queue a deletion; the queued edits of that task died with it. */
-  enqueueDelete(taskId) {
+  /**
+   * Queue a deletion; the queued edits of that task died with it. The title
+   * rides along in the payload: the row leaves the blocks as soon as the
+   * deletion is queued, so a refusal reported at the next replay would have
+   * no title left to name the task (B101). The DELETE itself sends no body.
+   */
+  enqueueDelete(taskId, title = "") {
     this.removeUpdates(taskId);
     const op = {
       id: crypto.randomUUID(),
       kind: "delete",
-      payload: {},
+      payload: title ? { title } : {},
       taskId,
       createdAt: Date.now()
     };
@@ -606,10 +618,16 @@ var PluginPersistence = class {
 var import_obsidian = require("obsidian");
 
 // src/serverurl.ts
+var SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
 function normalizeServerUrl(raw) {
   let url = raw.trim();
   if (url === "") return "";
-  if (!url.startsWith("http://") && !url.startsWith("https://")) {
+  const scheme = SCHEME.exec(url);
+  if (scheme) {
+    const name = scheme[1].toLowerCase();
+    if (name !== "http" && name !== "https") return "";
+    url = name + "://" + url.slice(scheme[0].length);
+  } else {
     url = "https://" + url;
   }
   url = url.replace(/\/+$/, "");
@@ -931,9 +949,24 @@ var SyncEngine = class {
    * the queued patches applied on top of the tasks they touch (a task
    * created offline then edited shows the edited version), a queued deletion
    * hidden, and the `queued` flag that badges the rows still waiting.
+   *
+   * The only writer of those two flags (R24): every mutation of the queue
+   * calls this instead of editing the row or the flag itself, so the local
+   * view cannot drift from the queue. It also drops a placeholder row whose
+   * creation left the queue (cancelled, or sent: its real task took over).
    */
   materializeOutbox() {
-    for (const task of this.tasks.values()) delete task.queued;
+    const queuedCreates = /* @__PURE__ */ new Set();
+    for (const op of this.outbox.content) {
+      if (op.kind === "create") queuedCreates.add(pendingTaskId(op));
+    }
+    for (const id of [...this.tasks.keys()]) {
+      if (isPendingTaskId(id) && !queuedCreates.has(id)) this.tasks.delete(id);
+    }
+    for (const task of this.tasks.values()) {
+      delete task.queued;
+      if (!isPendingTaskId(task.id)) delete task.pending;
+    }
     for (const op of this.outbox.content) {
       if (op.kind === "create") this.tasks.set(pendingTaskId(op), pendingTaskFromOp(op));
     }
@@ -1385,11 +1418,13 @@ var SyncEngine = class {
   /**
    * One op = one field written on the entity, which is created blank when this
    * device has never seen it. The merge itself lives in entities.ts
-   * (`patchEntity`): this is the only place a dynamic field name is written.
+   * (`patchOp`, which also folds the per-key `fields.<id>` values into the
+   * task's `fields` map): this is the only place a dynamic field name is
+   * written.
    */
   applyEntityOp(map, op, blank) {
     const entity = map.get(op.entityId) ?? blank(op.entityId);
-    map.set(op.entityId, patchEntity(entity, { [op.field]: op.value }));
+    map.set(op.entityId, patchOp(entity, op.field, op.value));
   }
   /** Last failure reported by the exchange loop (see warnExchangeFailure). */
   lastExchangeError = null;
@@ -1553,16 +1588,15 @@ var SyncEngine = class {
   cancelQueuedCreate(pendingId) {
     const doomed = this.outbox.cancelCreate(pendingId);
     if (!doomed) return false;
-    for (const id of doomed) this.tasks.delete(id);
+    this.materializeOutbox();
     return true;
   }
   /** Keep a failed creation in the outbox and show a placeholder right away. */
   queueCreate(payload, key) {
     const op = this.outbox.enqueueCreate(payload, key);
-    const pending = pendingTaskFromOp(op);
-    this.tasks.set(pending.id, pending);
+    this.materializeOutbox();
     this.notifyListeners();
-    return pending;
+    return this.tasks.get(pendingTaskId(op));
   }
   /**
    * Replay the queue in order now that the server answers again: a task
@@ -1711,10 +1745,15 @@ var SyncEngine = class {
     this.removeOutboxItem(op);
     this.tasks.delete(target);
   }
-  /** Task title shown in the notices about a queued op. */
+  /**
+   * Task title shown in the notices about a queued op. A queued deletion
+   * carries its title in the payload: the row leaves the blocks as soon as
+   * the deletion is queued, and a refused deletion whose restore GET also
+   * fails would otherwise be announced with no name at all (B101).
+   */
   opTitle(op) {
     if (op.kind === "create") return op.payload.title ?? "";
-    return (op.taskId ? this.tasks.get(op.taskId)?.title : void 0) ?? op.payload.title ?? "";
+    return (op.taskId ? this.tasks.get(op.taskId)?.title : void 0) || op.payload.title || "";
   }
   async pushCreateTask(task) {
     return this.createOrQueue(task);
@@ -1816,11 +1855,7 @@ var SyncEngine = class {
   /** Keep a change in the outbox (folded into the pending patch) and apply it locally. */
   queueUpdate(taskId, patch) {
     this.outbox.enqueueUpdate(taskId, patch);
-    const task = this.tasks.get(taskId);
-    if (task) {
-      patchEntity(task, patch);
-      task.queued = true;
-    }
+    this.materializeOutbox();
     this.notifyCacheChange();
     this.notifyListeners();
     return "queued";
@@ -1879,8 +1914,8 @@ var SyncEngine = class {
   }
   /** Keep a deletion in the outbox; the row disappears right away. */
   queueDelete(taskId) {
-    this.outbox.enqueueDelete(taskId);
-    this.tasks.delete(taskId);
+    this.outbox.enqueueDelete(taskId, this.tasks.get(taskId)?.title ?? "");
+    this.materializeOutbox();
     this.notifyCacheChange();
     this.notifyListeners();
     return "queued";
@@ -1910,9 +1945,11 @@ var SyncEngine = class {
   }
   getProjectAncestors(projectId) {
     const ids = [projectId];
+    const seen = new Set(ids);
     let current = this.projects.get(projectId);
-    while (current?.parent_id) {
+    while (current?.parent_id && !seen.has(current.parent_id)) {
       ids.push(current.parent_id);
+      seen.add(current.parent_id);
       current = this.projects.get(current.parent_id);
     }
     return ids;
@@ -1932,7 +1969,7 @@ var SyncEngine = class {
 };
 
 // src/renderer.ts
-var import_obsidian11 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 
 // src/blockoptions.ts
 function parseBlockOptions(source) {
@@ -2164,6 +2201,142 @@ function frenchUnit(word) {
   return w === "semaine" ? "week" : w === "mois" ? "month" : "quarter";
 }
 
+// src/filter/datevalue.ts
+function resolveDateValue(value) {
+  switch (value.kind) {
+    case "relative": {
+      const offset = dayWordOffset(value.name);
+      if (offset !== null) return { type: "single", date: addDays(todayStr(), offset) };
+      const dayIndex = weekdayIndex(value.name);
+      if (dayIndex >= 0) return { type: "single", date: nextWeekdayDate(dayIndex, true) };
+      return null;
+    }
+    case "absolute":
+      return { type: "single", date: value.date };
+    case "offset": {
+      const today = todayStr();
+      const days = value.direction === "past" ? -value.days : value.days;
+      return { type: "single", date: addDays(today, days) };
+    }
+    case "period":
+      return resolvePeriod(value.prefix, value.unit);
+    case "month":
+      return resolveMonth(value.year, value.month);
+    case "week":
+      return resolveWeek(value.year, value.week);
+  }
+}
+function resolvePeriod(prefix, unit) {
+  const now = /* @__PURE__ */ new Date();
+  const offset = prefix === "last" ? -1 : prefix === "next" ? 1 : 0;
+  if (unit === "week") {
+    const day = now.getDay();
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - (day + 6) % 7 + offset * 7);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    return { type: "range", start: msToDate(monday.getTime()), end: msToDate(sunday.getTime()) };
+  }
+  if (unit === "month") {
+    const year = now.getFullYear();
+    const month = now.getMonth() + offset;
+    const start = new Date(year, month, 1);
+    const end = new Date(year, month + 1, 0);
+    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  }
+  const quarter = Math.floor(now.getMonth() / 3) + 1 + offset;
+  return resolveQuarter(now.getFullYear(), quarter);
+}
+function resolveQuarter(year, quarter) {
+  const startMonth = (quarter - 1) * 3;
+  const start = new Date(year, startMonth, 1);
+  const end = new Date(year, startMonth + 3, 0);
+  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+}
+function parseStoredSector(period) {
+  const upper = period.trim().toUpperCase();
+  let m = upper.match(/^(\d{4})-W(\d{2})$/);
+  if (m) return { unit: "week", year: Number(m[1]), value: Number(m[2]) };
+  m = upper.match(/^(\d{4})-(\d{2})$/);
+  if (m) return { unit: "month", year: Number(m[1]), value: Number(m[2]) };
+  m = upper.match(/^(\d{4})-Q([1-4])$/);
+  if (m) return { unit: "quarter", year: Number(m[1]), value: Number(m[2]) };
+  return null;
+}
+function resolveSector(period) {
+  const sector = parseStoredSector(period);
+  if (!sector) return null;
+  switch (sector.unit) {
+    case "week":
+      return resolveWeek(sector.year, sector.value);
+    case "month":
+      return resolveMonth(sector.year, sector.value);
+    case "quarter":
+      return resolveQuarter(sector.year, sector.value);
+  }
+}
+function sectorUnit(period) {
+  return parseStoredSector(period)?.unit ?? null;
+}
+function sectorPeriodFor(prefix, unit) {
+  const range = resolvePeriod(prefix, unit);
+  if (range.type !== "range") return null;
+  const start = /* @__PURE__ */ new Date(`${range.start}T00:00:00`);
+  if (unit === "week") {
+    const info = isoWeekInfo(start);
+    return `${info.year}-W${String(info.week).padStart(2, "0")}`;
+  }
+  if (unit === "month") {
+    return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
+  }
+  return `${start.getFullYear()}-Q${Math.floor(start.getMonth() / 3) + 1}`;
+}
+function sectorIsCarried(period) {
+  const range = resolveSector(period);
+  if (!range || range.type !== "range") return false;
+  const unit = sectorUnit(period);
+  if (!unit) return false;
+  const current = resolvePeriod("this", unit);
+  if (current.type !== "range") return false;
+  return range.end < current.start;
+}
+function resolveMonth(year, month) {
+  if (month < 1 || month > 12) return null;
+  const start = new Date(year, month - 1, 1);
+  const end = new Date(year, month, 0);
+  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+}
+function isValidIsoWeek(year, week) {
+  return isoWeekStart(year, week) !== null;
+}
+function resolveWeek(year, week) {
+  const start = isoWeekStart(year, week);
+  if (!start) return null;
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+}
+function isoWeekStart(year, week) {
+  if (week < 1 || week > 53) return null;
+  const jan4 = new Date(year, 0, 4);
+  const jan4Day = jan4.getDay() === 0 ? 7 : jan4.getDay();
+  const monday = new Date(year, 0, 4 - (jan4Day - 1) + (week - 1) * 7);
+  const info = isoWeekInfo(monday);
+  if (info.year !== year || info.week !== week) return null;
+  return monday;
+}
+function isoWeekInfo(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = d.getDay() === 0 ? 7 : d.getDay();
+  d.setDate(d.getDate() + 4 - day);
+  const year = d.getFullYear();
+  const dayOfYear = Math.round(
+    (Date.UTC(year, d.getMonth(), d.getDate()) - Date.UTC(year, 0, 1)) / 864e5
+  ) + 1;
+  const week = Math.ceil(dayOfYear / 7);
+  return { year, week };
+}
+
 // src/i18n/index.ts
 var import_obsidian2 = require("obsidian");
 
@@ -2171,7 +2344,9 @@ var import_obsidian2 = require("obsidian");
 var strings = {
   "loading": "Chargement\u2026",
   "empty": "Aucune t\xE2che ne correspond \xE0 ce filtre.",
+  "not-connected": "Non connect\xE9 : renseignez l'adresse du serveur et le jeton d'API dans les r\xE9glages du plugin.",
   "retry": "R\xE9essayer",
+  "open-settings": "Se connecter",
   "refresh": "Rafra\xEEchir",
   "edit-task": "\xC9diter la t\xE2che\u2026",
   "view-on-server": "Voir sur le serveur",
@@ -2231,6 +2406,7 @@ var strings = {
   "create-project.placeholder": "Nom du projet",
   "create-label.placeholder": "Nom de l'\xE9tiquette",
   "name-modal.hint": "Entr\xE9e pour cr\xE9er \xB7 \xC9chap pour fermer",
+  "name-modal.quote": "Un nom ne peut pas contenir de guillemet",
   "quickadd.title": "Ajouter une t\xE2che",
   "quickadd.placeholder": "Titre\u2026 (#projet @\xE9tiquette p1 demain accept\xE9s)",
   "quickadd.hint": "Entr\xE9e pour cr\xE9er \xB7 \xC9chap pour fermer. Sans #projet ni date, la t\xE2che va dans la bo\xEEte de r\xE9ception.",
@@ -2352,7 +2528,9 @@ var templates = {
 var strings2 = {
   "loading": "Loading\u2026",
   "empty": "No tasks match this filter.",
+  "not-connected": "Not connected: set the server address and API token in the plugin settings.",
   "retry": "Retry",
+  "open-settings": "Connect",
   "refresh": "Refresh",
   "edit-task": "Edit task\u2026",
   "view-on-server": "View on the server",
@@ -2412,6 +2590,7 @@ var strings2 = {
   "create-project.placeholder": "Project name",
   "create-label.placeholder": "Label name",
   "name-modal.hint": "Enter to create \xB7 Esc to close",
+  "name-modal.quote": "A name cannot contain a double quote",
   "quickadd.title": "Add a task",
   "quickadd.placeholder": "Title\u2026 (#project @label p1 tomorrow accepted)",
   "quickadd.hint": "Enter to create \xB7 Esc to close. Without #project or a date, the task goes to the inbox.",
@@ -2532,7 +2711,9 @@ var templates2 = {
 var strings3 = {
   "loading": "Laden\u2026",
   "empty": "Keine Aufgaben entsprechen diesem Filter.",
+  "not-connected": "Nicht verbunden: Serveradresse und API-Token in den Plugin-Einstellungen eintragen.",
   "retry": "Erneut versuchen",
+  "open-settings": "Verbinden",
   "refresh": "Aktualisieren",
   "edit-task": "Aufgabe bearbeiten\u2026",
   "view-on-server": "Auf dem Server ansehen",
@@ -2592,6 +2773,7 @@ var strings3 = {
   "create-project.placeholder": "Projektname",
   "create-label.placeholder": "Labelname",
   "name-modal.hint": "Enter zum Erstellen \xB7 Esc zum Schlie\xDFen",
+  "name-modal.quote": "Ein Name darf kein Anf\xFChrungszeichen enthalten",
   "quickadd.title": "Aufgabe hinzuf\xFCgen",
   "quickadd.placeholder": "Titel\u2026 (#Projekt @Label p1 morgen m\xF6glich)",
   "quickadd.hint": "Enter zum Erstellen \xB7 Esc zum Schlie\xDFen. Ohne #Projekt oder Datum landet die Aufgabe im Eingang.",
@@ -2712,7 +2894,9 @@ var templates3 = {
 var strings4 = {
   "loading": "Cargando\u2026",
   "empty": "Ninguna tarea coincide con este filtro.",
+  "not-connected": "Sin conexi\xF3n: indica la direcci\xF3n del servidor y el token de API en los ajustes del plugin.",
   "retry": "Reintentar",
+  "open-settings": "Conectar",
   "refresh": "Actualizar",
   "edit-task": "Editar tarea\u2026",
   "view-on-server": "Ver en el servidor",
@@ -2772,6 +2956,7 @@ var strings4 = {
   "create-project.placeholder": "Nombre del proyecto",
   "create-label.placeholder": "Nombre de la etiqueta",
   "name-modal.hint": "Enter para crear \xB7 Esc para cerrar",
+  "name-modal.quote": "Un nombre no puede contener comillas",
   "quickadd.title": "A\xF1adir una tarea",
   "quickadd.placeholder": "T\xEDtulo\u2026 (#proyecto @etiqueta p1 ma\xF1ana aceptados)",
   "quickadd.hint": "Enter para crear \xB7 Esc para cerrar. Sin #proyecto ni fecha, la tarea va a la bandeja de entrada.",
@@ -2892,7 +3077,9 @@ var templates4 = {
 var strings5 = {
   "loading": "Caricamento\u2026",
   "empty": "Nessuna attivit\xE0 corrisponde a questo filtro.",
+  "not-connected": "Non connesso: inserisci l'indirizzo del server e il token API nelle impostazioni del plugin.",
   "retry": "Riprova",
+  "open-settings": "Connetti",
   "refresh": "Aggiorna",
   "edit-task": "Modifica attivit\xE0\u2026",
   "view-on-server": "Vedi sul server",
@@ -2952,6 +3139,7 @@ var strings5 = {
   "create-project.placeholder": "Nome del progetto",
   "create-label.placeholder": "Nome dell'etichetta",
   "name-modal.hint": "Invio per creare \xB7 Esc per chiudere",
+  "name-modal.quote": "Un nome non pu\xF2 contenere virgolette",
   "quickadd.title": "Aggiungi un'attivit\xE0",
   "quickadd.placeholder": "Titolo\u2026 (#progetto @etichetta p1 domani accettati)",
   "quickadd.hint": "Invio per creare \xB7 Esc per chiudere. Senza #progetto o data, l'attivit\xE0 va in arrivo.",
@@ -3072,7 +3260,9 @@ var templates5 = {
 var strings6 = {
   "loading": "Laden\u2026",
   "empty": "Geen taken komen overeen met dit filter.",
+  "not-connected": "Niet verbonden: vul het serveradres en het API-token in bij de instellingen van de plugin.",
   "retry": "Opnieuw proberen",
+  "open-settings": "Verbinden",
   "refresh": "Vernieuwen",
   "edit-task": "Taak bewerken\u2026",
   "view-on-server": "Bekijken op de server",
@@ -3132,6 +3322,7 @@ var strings6 = {
   "create-project.placeholder": "Projectnaam",
   "create-label.placeholder": "Labelnaam",
   "name-modal.hint": "Enter om aan te maken \xB7 Esc om te sluiten",
+  "name-modal.quote": "Een naam mag geen aanhalingsteken bevatten",
   "quickadd.title": "Taak toevoegen",
   "quickadd.placeholder": "Titel\u2026 (#project @label p1 morgen toegestaan)",
   "quickadd.hint": "Enter om aan te maken \xB7 Esc om te sluiten. Zonder #project of datum gaat de taak naar de inbox.",
@@ -3252,7 +3443,9 @@ var templates6 = {
 var strings7 = {
   "loading": "\u0141adowanie\u2026",
   "empty": "\u017Badne zadanie nie pasuje do tego filtra.",
+  "not-connected": "Brak po\u0142\u0105czenia: podaj adres serwera i token API w ustawieniach wtyczki.",
   "retry": "Spr\xF3buj ponownie",
+  "open-settings": "Po\u0142\u0105cz",
   "refresh": "Od\u015Bwie\u017C",
   "edit-task": "Edytuj zadanie\u2026",
   "view-on-server": "Zobacz na serwerze",
@@ -3312,6 +3505,7 @@ var strings7 = {
   "create-project.placeholder": "Nazwa projektu",
   "create-label.placeholder": "Nazwa etykiety",
   "name-modal.hint": "Enter, aby utworzy\u0107 \xB7 Esc, aby zamkn\u0105\u0107",
+  "name-modal.quote": "Nazwa nie mo\u017Ce zawiera\u0107 cudzys\u0142owu",
   "quickadd.title": "Dodaj zadanie",
   "quickadd.placeholder": "Tytu\u0142\u2026 (#projekt @etykieta p1 jutro dopuszczalne)",
   "quickadd.hint": "Enter, aby utworzy\u0107 \xB7 Esc, aby zamkn\u0105\u0107. Bez #projektu i daty zadanie trafi do skrzynki odbiorczej.",
@@ -3432,7 +3626,9 @@ var templates7 = {
 var strings8 = {
   "loading": "Carregando\u2026",
   "empty": "Nenhuma tarefa corresponde a este filtro.",
+  "not-connected": "Sem liga\xE7\xE3o: indique o endere\xE7o do servidor e o token de API nas defini\xE7\xF5es do plugin.",
   "retry": "Tentar novamente",
+  "open-settings": "Conectar",
   "refresh": "Atualizar",
   "edit-task": "Editar tarefa\u2026",
   "view-on-server": "Ver no servidor",
@@ -3492,6 +3688,7 @@ var strings8 = {
   "create-project.placeholder": "Nome do projeto",
   "create-label.placeholder": "Nome da etiqueta",
   "name-modal.hint": "Enter para criar \xB7 Esc para fechar",
+  "name-modal.quote": "Um nome n\xE3o pode conter aspas",
   "quickadd.title": "Adicionar uma tarefa",
   "quickadd.placeholder": "T\xEDtulo\u2026 (#projeto @etiqueta p1 amanh\xE3 aceites)",
   "quickadd.hint": "Enter para criar \xB7 Esc para fechar. Sem #projeto nem data, a tarefa vai para a caixa de entrada.",
@@ -3612,7 +3809,9 @@ var templates8 = {
 var strings9 = {
   "loading": "Y\xFCkleniyor\u2026",
   "empty": "Bu filtreyle e\u015Fle\u015Fen g\xF6rev yok.",
+  "not-connected": "Ba\u011Fl\u0131 de\u011Fil: sunucu adresini ve API jetonunu eklenti ayarlar\u0131na girin.",
   "retry": "Tekrar dene",
+  "open-settings": "Ba\u011Flan",
   "refresh": "Yenile",
   "edit-task": "G\xF6revi d\xFCzenle\u2026",
   "view-on-server": "Sunucuda g\xF6r\xFCnt\xFCle",
@@ -3672,6 +3871,7 @@ var strings9 = {
   "create-project.placeholder": "Proje ad\u0131",
   "create-label.placeholder": "Etiket ad\u0131",
   "name-modal.hint": "Olu\u015Fturmak i\xE7in Enter \xB7 kapatmak i\xE7in Esc",
+  "name-modal.quote": "Bir ad \xE7ift t\u0131rnak i\xE7eremez",
   "quickadd.title": "G\xF6rev ekle",
   "quickadd.placeholder": "Ba\u015Fl\u0131k\u2026 (#proje @etiket p1 yar\u0131n kabul edilir)",
   "quickadd.hint": "Olu\u015Fturmak i\xE7in Enter \xB7 kapatmak i\xE7in Esc. #Proje veya tarih yoksa g\xF6rev gelen kutusuna gider.",
@@ -3792,7 +3992,9 @@ var templates9 = {
 var strings10 = {
   "loading": "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
   "empty": "\u041D\u0435\u0442 \u0437\u0430\u0434\u0430\u0447, \u0441\u043E\u043E\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0445 \u044D\u0442\u043E\u043C\u0443 \u0444\u0438\u043B\u044C\u0442\u0440\u0443.",
+  "not-connected": "\u041D\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F: \u0443\u043A\u0430\u0436\u0438\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0438 \u0442\u043E\u043A\u0435\u043D API \u0432 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445 \u043F\u043B\u0430\u0433\u0438\u043D\u0430.",
   "retry": "\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C",
+  "open-settings": "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
   "refresh": "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
   "edit-task": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443\u2026",
   "view-on-server": "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0435",
@@ -3852,6 +4054,7 @@ var strings10 = {
   "create-project.placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u0430",
   "create-label.placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043C\u0435\u0442\u043A\u0438",
   "name-modal.hint": "Enter - \u0441\u043E\u0437\u0434\u0430\u0442\u044C \xB7 Esc - \u0437\u0430\u043A\u0440\u044B\u0442\u044C",
+  "name-modal.quote": "\u0418\u043C\u044F \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u0441\u043E\u0434\u0435\u0440\u0436\u0430\u0442\u044C \u043A\u0430\u0432\u044B\u0447\u043A\u0438",
   "quickadd.title": "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443",
   "quickadd.placeholder": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435\u2026 (#\u043F\u0440\u043E\u0435\u043A\u0442 @\u043C\u0435\u0442\u043A\u0430 p1 \u0437\u0430\u0432\u0442\u0440\u0430 \u0434\u043E\u043F\u0443\u0441\u043A\u0430\u044E\u0442\u0441\u044F)",
   "quickadd.hint": "Enter \u2014 \u0441\u043E\u0437\u0434\u0430\u0442\u044C \xB7 Esc \u2014 \u0437\u0430\u043A\u0440\u044B\u0442\u044C. \u0411\u0435\u0437 #\u043F\u0440\u043E\u0435\u043A\u0442\u0430 \u0438 \u0434\u0430\u0442\u044B \u0437\u0430\u0434\u0430\u0447\u0430 \u043F\u043E\u043F\u0430\u0434\u0451\u0442 \u0432\u043E \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0435.",
@@ -3981,7 +4184,9 @@ var templates10 = {
 var strings11 = {
   "loading": "Se \xEEncarc\u0103\u2026",
   "empty": "Nicio sarcin\u0103 nu corespunde acestui filtru.",
+  "not-connected": "Neconectat: completa\u021Bi adresa serverului \u0219i tokenul API \xEEn set\u0103rile pluginului.",
   "retry": "Re\xEEncearc\u0103",
+  "open-settings": "Conecteaz\u0103",
   "refresh": "Re\xEEmprosp\u0103tare",
   "edit-task": "Editeaz\u0103 sarcina\u2026",
   "view-on-server": "Vezi pe server",
@@ -4041,6 +4246,7 @@ var strings11 = {
   "create-project.placeholder": "Numele proiectului",
   "create-label.placeholder": "Numele etichetei",
   "name-modal.hint": "Enter pentru a crea \xB7 Esc pentru a \xEEnchide",
+  "name-modal.quote": "Un nume nu poate con\u021Bine ghilimele",
   "quickadd.title": "Adaug\u0103 o sarcin\u0103",
   "quickadd.placeholder": "Titlu\u2026 (#proiect @etichet\u0103 p1 m\xE2ine acceptate)",
   "quickadd.hint": "Enter pentru a crea \xB7 Esc pentru a \xEEnchide. F\u0103r\u0103 #proiect sau dat\u0103, sarcina merge \xEEn inbox.",
@@ -4167,7 +4373,9 @@ var templates11 = {
 var strings12 = {
   "loading": "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
   "empty": "\u3053\u306E\u30D5\u30A3\u30EB\u30BF\u30FC\u306B\u4E00\u81F4\u3059\u308B\u30BF\u30B9\u30AF\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  "not-connected": "\u672A\u63A5\u7D9A\u3067\u3059\u3002\u30D7\u30E9\u30B0\u30A4\u30F3\u306E\u8A2D\u5B9A\u3067\u30B5\u30FC\u30D0\u30FC\u30A2\u30C9\u30EC\u30B9\u3068 API \u30C8\u30FC\u30AF\u30F3\u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "retry": "\u518D\u8A66\u884C",
+  "open-settings": "\u63A5\u7D9A\u3059\u308B",
   "refresh": "\u66F4\u65B0",
   "edit-task": "\u30BF\u30B9\u30AF\u3092\u7DE8\u96C6\u2026",
   "view-on-server": "\u30B5\u30FC\u30D0\u30FC\u3067\u8868\u793A",
@@ -4227,6 +4435,7 @@ var strings12 = {
   "create-project.placeholder": "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u540D",
   "create-label.placeholder": "\u30E9\u30D9\u30EB\u540D",
   "name-modal.hint": "Enter \u3067\u4F5C\u6210 \xB7 Esc \u3067\u9589\u3058\u308B",
+  "name-modal.quote": "\u540D\u524D\u306B\u5F15\u7528\u7B26\u306F\u4F7F\u3048\u307E\u305B\u3093",
   "quickadd.title": "\u30BF\u30B9\u30AF\u3092\u8FFD\u52A0",
   "quickadd.placeholder": "\u30BF\u30A4\u30C8\u30EB\u2026\uFF08#\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8 @\u30E9\u30D9\u30EB p1 \u660E\u65E5 \u5165\u529B\u53EF\uFF09",
   "quickadd.hint": "Enter \u3067\u4F5C\u6210 \xB7 Esc \u3067\u9589\u3058\u308B\u3002#\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3082\u65E5\u4ED8\u3082\u306A\u3044\u5834\u5408\u3001\u30BF\u30B9\u30AF\u306F\u53D7\u4FE1\u7BB1\u306B\u5165\u308A\u307E\u3059\u3002",
@@ -4347,7 +4556,9 @@ var templates12 = {
 var strings13 = {
   "loading": "\u8F09\u5165\u4E2D\u2026",
   "empty": "\u6C92\u6709\u7B26\u5408\u6B64\u7BE9\u9078\u689D\u4EF6\u7684\u4EFB\u52D9\u3002",
+  "not-connected": "\u5C1A\u672A\u9023\u7DDA\uFF1A\u8ACB\u5728\u6B64\u5916\u639B\u7A0B\u5F0F\u7684\u8A2D\u5B9A\u4E2D\u586B\u5BEB\u4F3A\u670D\u5668\u4F4D\u5740\u8207 API \u6B0A\u6756\u3002",
   "retry": "\u91CD\u8A66",
+  "open-settings": "\u9023\u7DDA",
   "refresh": "\u91CD\u65B0\u6574\u7406",
   "edit-task": "\u7DE8\u8F2F\u4EFB\u52D9\u2026",
   "view-on-server": "\u5728\u4F3A\u670D\u5668\u4E0A\u6AA2\u8996",
@@ -4407,6 +4618,7 @@ var strings13 = {
   "create-project.placeholder": "\u5C08\u6848\u540D\u7A31",
   "create-label.placeholder": "\u6A19\u7C64\u540D\u7A31",
   "name-modal.hint": "Enter \u5EFA\u7ACB \xB7 Esc \u95DC\u9589",
+  "name-modal.quote": "\u540D\u7A31\u4E0D\u80FD\u5305\u542B\u5F15\u865F",
   "quickadd.title": "\u65B0\u589E\u4EFB\u52D9",
   "quickadd.placeholder": "\u6A19\u984C\u2026\uFF08\u53EF\u8F38\u5165 #\u5C08\u6848 @\u6A19\u7C64 p1 \u660E\u5929\uFF09",
   "quickadd.hint": "Enter \u5EFA\u7ACB \xB7 Esc \u95DC\u9589\u3002\u6C92\u6709 #\u5C08\u6848\u6216\u65E5\u671F\u6642\uFF0C\u4EFB\u52D9\u6703\u9032\u5230\u6536\u4EF6\u5323\u3002",
@@ -4594,7 +4806,8 @@ var KEYWORD_SPELLINGS = {
   area: ["area", "domaine"],
   // `tracked` and `tracked occurrence` are read by their own branch in
   // parseAtom (they take an optional duration): the names live here so
-  // KeywordName carries them and evalKeyword stays exhaustive.
+  // KeywordName carries them and evalKeyword stays exhaustive, and the
+  // branch reads its spellings from this table too (R21).
   tracked: ["tracked", "suivi"],
   "tracked occurrence": ["tracked occurrence"]
 };
@@ -4624,14 +4837,25 @@ var KEYWORD_ENTRIES = [
 var MULTI_WORD_KEYWORDS = KEYWORD_ENTRIES.filter((e) => e.spelling.includes(" ")).sort(
   (a, b) => b.spelling.length - a.spelling.length
 );
+var TRACKED_SPELLINGS = [
+  ...KEYWORD_SPELLINGS["tracked occurrence"].map((spelling) => ({ spelling, occurrence: true })),
+  ...KEYWORD_SPELLINGS.tracked.map((spelling) => ({ spelling, occurrence: false }))
+].sort((a, b) => b.spelling.length - a.spelling.length);
 var SINGLE_WORD_KEYWORDS = KEYWORD_ENTRIES.filter((e) => !e.spelling.includes(" "));
 var COMPARE_FIELDS = /* @__PURE__ */ new Set(["due", "created", "deadline", "start", "completed"]);
+function noFieldValuesFor(fields) {
+  const values = {};
+  for (const field of fields) {
+    for (const spelling of NO_FIELD_SPELLINGS[field]) values[spelling] = field;
+  }
+  return values;
+}
 var NO_FIELD_VALUES = {
-  due: { "no date": "date", "no time": "time", "sans date": "date", "sans heure": "time" },
-  deadline: { "no deadline": "deadline", "sans \xE9ch\xE9ance": "deadline" },
-  start: { "no start": "start" }
+  due: noFieldValuesFor(["date", "time"]),
+  deadline: noFieldValuesFor(["deadline"]),
+  start: noFieldValuesFor(["start"])
 };
-var SOMEDAY_VALUES = ["un de ces jours", "someday", "un jour"];
+var SOMEDAY_VALUES = KEYWORD_SPELLINGS.someday;
 var ParseError = class extends Error {
   constructor(message, position) {
     super(message);
@@ -4801,10 +5025,9 @@ function parseAtom(s) {
   s.skipWhitespace();
   {
     const savedPos = s.pos;
-    const word = s.matchWord("tracked") ? "tracked" : s.matchWord("suivi") ? "suivi" : null;
-    if (word) {
-      let occurrence = false;
-      if (s.matchWord("occurrence")) occurrence = true;
+    const head = TRACKED_SPELLINGS.find((e) => s.matchWord(e.spelling));
+    if (head) {
+      const occurrence = head.occurrence || s.matchWord("occurrence");
       const afterKeyword = s.pos;
       s.skipWhitespace();
       const op = tryReadOp(s);
@@ -4957,11 +5180,25 @@ function sectorNode(s) {
   }
   const raw = s.remaining().match(/^(\d{4}-(?:W\d{2}|\d{2}|Q[1-4]))(?!\d)/i);
   if (raw) {
+    const period2 = raw[1].toUpperCase();
+    if (!sectorPeriodExists(period2)) {
+      throw new ParseError(tp("invalid-sector")(period2), s.pos + 1);
+    }
     s.pos += raw[0].length;
-    return { type: "sector", value: { kind: "raw", period: raw[1].toUpperCase() } };
+    return { type: "sector", value: { kind: "raw", period: period2 } };
   }
   const word = s.remaining().split(/[\s&|!()=<>]/)[0] ?? "";
   throw new ParseError(tp("invalid-sector")(word), s.pos + 1);
+}
+function sectorPeriodExists(period) {
+  const week = period.match(/^(\d{4})-W(\d{2})$/);
+  if (week) return isValidIsoWeek(Number(week[1]), Number(week[2]));
+  const month = period.match(/^(\d{4})-(\d{2})$/);
+  if (month) {
+    const m = Number(month[2]);
+    return m >= 1 && m <= 12;
+  }
+  return true;
 }
 function tryReadNoCustomField(s) {
   const savedPos = s.pos;
@@ -5194,13 +5431,22 @@ function readDateValue(s) {
   }
   const weekMatch = s.remaining().match(/^(\d{4})-W(\d{2})/i);
   if (weekMatch) {
+    const year = Number(weekMatch[1]);
+    const week = Number(weekMatch[2]);
+    if (!isValidIsoWeek(year, week)) {
+      throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
+    }
     s.pos += weekMatch[0].length;
-    return { kind: "week", year: Number(weekMatch[1]), week: Number(weekMatch[2]) };
+    return { kind: "week", year, week };
   }
   const monthMatch = s.remaining().match(/^(\d{4})-(\d{2})(?!\d)/);
   if (monthMatch) {
+    const month = Number(monthMatch[2]);
+    if (month < 1 || month > 12) {
+      throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
+    }
     s.pos += monthMatch[0].length;
-    return { kind: "month", year: Number(monthMatch[1]), month: Number(monthMatch[2]) };
+    return { kind: "month", year: Number(monthMatch[1]), month };
   }
   throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
 }
@@ -5221,173 +5467,6 @@ function readNumber(s) {
     return match[1];
   }
   return null;
-}
-
-// src/filter/datevalue.ts
-function resolveDateValue(value) {
-  switch (value.kind) {
-    case "relative": {
-      const offset = dayWordOffset(value.name);
-      if (offset !== null) return { type: "single", date: addDays(todayStr(), offset) };
-      const dayIndex = weekdayIndex(value.name);
-      if (dayIndex >= 0) return { type: "single", date: nextWeekdayDate(dayIndex, true) };
-      return null;
-    }
-    case "absolute":
-      return { type: "single", date: value.date };
-    case "offset": {
-      const today = todayStr();
-      const days = value.direction === "past" ? -value.days : value.days;
-      return { type: "single", date: addDays(today, days) };
-    }
-    case "period":
-      return resolvePeriod(value.prefix, value.unit);
-    case "month":
-      return resolveMonth(value.year, value.month);
-    case "week":
-      return resolveWeek(value.year, value.week);
-  }
-}
-function resolvePeriod(prefix, unit) {
-  const now = /* @__PURE__ */ new Date();
-  const offset = prefix === "last" ? -1 : prefix === "next" ? 1 : 0;
-  if (unit === "week") {
-    const day = now.getDay();
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - (day + 6) % 7 + offset * 7);
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    return { type: "range", start: msToDate(monday.getTime()), end: msToDate(sunday.getTime()) };
-  }
-  if (unit === "month") {
-    const year2 = now.getFullYear();
-    const month = now.getMonth() + offset;
-    const start2 = new Date(year2, month, 1);
-    const end2 = new Date(year2, month + 1, 0);
-    return { type: "range", start: msToDate(start2.getTime()), end: msToDate(end2.getTime()) };
-  }
-  const currentQuarter = Math.floor(now.getMonth() / 3);
-  const targetQuarter = currentQuarter + offset;
-  const year = now.getFullYear();
-  const startMonth = targetQuarter * 3;
-  const start = new Date(year, startMonth, 1);
-  const end = new Date(year, startMonth + 3, 0);
-  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-}
-function resolveSector(period) {
-  const upper = period.trim().toUpperCase();
-  let m = upper.match(/^(\d{4})-W(\d{2})$/);
-  if (m) return resolveWeek(Number(m[1]), Number(m[2]));
-  m = upper.match(/^(\d{4})-(\d{2})$/);
-  if (m) return resolveMonth(Number(m[1]), Number(m[2]));
-  m = upper.match(/^(\d{4})-Q([1-4])$/);
-  if (m) {
-    const year = Number(m[1]);
-    const quarter = Number(m[2]);
-    const start = new Date(year, (quarter - 1) * 3, 1);
-    const end = new Date(year, (quarter - 1) * 3 + 3, 0);
-    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-  }
-  return null;
-}
-function sectorUnit(period) {
-  const upper = period.trim().toUpperCase();
-  if (/^\d{4}-W\d{2}$/.test(upper)) return "week";
-  if (/^\d{4}-\d{2}$/.test(upper)) return "month";
-  if (/^\d{4}-Q[1-4]$/.test(upper)) return "quarter";
-  return null;
-}
-function sectorPeriodFor(prefix, unit) {
-  const range = resolvePeriod(prefix, unit);
-  if (range.type !== "range") return null;
-  const start = /* @__PURE__ */ new Date(`${range.start}T00:00:00`);
-  if (unit === "week") {
-    const info = isoWeekInfo(start);
-    return `${info.year}-W${String(info.week).padStart(2, "0")}`;
-  }
-  if (unit === "month") {
-    return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
-  }
-  return `${start.getFullYear()}-Q${Math.floor(start.getMonth() / 3) + 1}`;
-}
-function sectorIsCarried(period) {
-  const range = resolveSector(period);
-  if (!range || range.type !== "range") return false;
-  const unit = sectorUnit(period);
-  if (!unit) return false;
-  const current = resolvePeriod("this", unit);
-  if (current.type !== "range") return false;
-  return range.end < current.start;
-}
-function resolveMonth(year, month) {
-  if (month < 1 || month > 12) return null;
-  const start = new Date(year, month - 1, 1);
-  const end = new Date(year, month, 0);
-  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-}
-function resolveWeek(year, week) {
-  const start = isoWeekStart(year, week);
-  if (!start) return null;
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
-  return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
-}
-function isoWeekStart(year, week) {
-  if (week < 1 || week > 53) return null;
-  const jan4 = new Date(year, 0, 4);
-  const jan4Day = jan4.getDay() === 0 ? 7 : jan4.getDay();
-  const monday = new Date(year, 0, 4 - (jan4Day - 1) + (week - 1) * 7);
-  const info = isoWeekInfo(monday);
-  if (info.year !== year || info.week !== week) return null;
-  return monday;
-}
-function isoWeekInfo(date) {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const day = d.getDay() === 0 ? 7 : d.getDay();
-  d.setDate(d.getDate() + 4 - day);
-  const year = d.getFullYear();
-  const dayOfYear = Math.round(
-    (Date.UTC(year, d.getMonth(), d.getDate()) - Date.UTC(year, 0, 1)) / 864e5
-  ) + 1;
-  const week = Math.ceil(dayOfYear / 7);
-  return { year, week };
-}
-
-// src/filter/defaults.ts
-function extractDefaults(node, engine) {
-  const result = { projectId: null, due: null };
-  walk(node, result, engine);
-  return result;
-}
-function walk(node, out, engine) {
-  switch (node.type) {
-    case "project":
-      if (!out.projectId) {
-        const proj = engine.findProjectByName(node.name);
-        if (proj) out.projectId = proj.id;
-      }
-      break;
-    case "comparison":
-      if (node.field === "due" && node.op === "=" && !out.due) {
-        const resolved = resolveDateValue(node.value);
-        if (resolved?.type === "single") out.due = { date: resolved.date };
-      }
-      break;
-    case "keyword":
-      if (node.name === "today" && !out.due) {
-        out.due = { date: todayStr() };
-      } else if (node.name === "tomorrow" && !out.due) {
-        out.due = { date: addDays(todayStr(), 1) };
-      }
-      break;
-    case "and":
-    case "or":
-      walk(node.left, out, engine);
-      walk(node.right, out, engine);
-      break;
-    default:
-      break;
-  }
 }
 
 // src/filter/evaluator.ts
@@ -5617,8 +5696,7 @@ function evalNode(node, task, ctx) {
     case "search":
       return evalSearch(node.field, node.text, task);
     case "section": {
-      if (!task.section_id) return false;
-      const sec = engine.sections.get(task.section_id);
+      const sec = sectionOf(task, engine);
       return sec ? matchWildcard(node.name, sec.name) : false;
     }
     case "energy":
@@ -5762,12 +5840,37 @@ function taskWorkspaceId(task, engine) {
   const project = task.project_id ? engine.projects.get(task.project_id) : void 0;
   return project?.workspace_id ?? task.workspace_id ?? engine.defaultWorkspaceId ?? null;
 }
+function entriesOf(task, ctx) {
+  if (!ctx.entriesByTask) {
+    const index = /* @__PURE__ */ new Map();
+    for (const entry of ctx.engine.timeEntries.values()) {
+      if (!entry.task_id || entry.deleted_at) continue;
+      const list = index.get(entry.task_id);
+      if (list) list.push(entry);
+      else index.set(entry.task_id, [entry]);
+    }
+    ctx.entriesByTask = index;
+  }
+  return ctx.entriesByTask.get(task.id) ?? [];
+}
+function seriesRecordsOf(seriesId, ctx) {
+  if (!ctx.seriesRecords) {
+    const index = /* @__PURE__ */ new Map();
+    for (const task of ctx.byId.values()) {
+      if (!task.series_id) continue;
+      const list = index.get(task.series_id);
+      if (list) list.push(task);
+      else index.set(task.series_id, [task]);
+    }
+    ctx.seriesRecords = index;
+  }
+  return ctx.seriesRecords.get(seriesId) ?? [];
+}
 function trackedMinutes(task, occurrence, ctx) {
   const since = occurrence ? occurrenceStart(task, ctx) : -Infinity;
   const now = Date.now();
   let ms = 0;
-  for (const entry of ctx.engine.timeEntries.values()) {
-    if (entry.task_id !== task.id || entry.deleted_at) continue;
+  for (const entry of entriesOf(task, ctx)) {
     const start = entry.started_at ?? 0;
     if (start < since) continue;
     const end = entry.ended_at ?? now;
@@ -5778,8 +5881,7 @@ function trackedMinutes(task, occurrence, ctx) {
 function occurrenceStart(task, ctx) {
   if (!task.recurrence && !task.series_id) return -Infinity;
   let since = task.completed_at ?? -Infinity;
-  for (const other of ctx.byId.values()) {
-    if (other.series_id !== task.id) continue;
+  for (const other of seriesRecordsOf(task.id, ctx)) {
     if (!other.completed_at && !other.skipped) continue;
     const at = other.completed_at ?? 0;
     if (at > since) since = at;
@@ -5860,6 +5962,7 @@ function evalNoCustomField(name, task, engine) {
   for (const field of engine.fields.values()) {
     if ((field.name ?? "").toLowerCase() !== wanted) continue;
     if (!fieldApplies(field, task, engine)) continue;
+    if (field.type === "checkbox") continue;
     const raw = task.fields?.[field.id];
     if (raw === void 0 || raw === null || raw === "") return true;
   }
@@ -5982,13 +6085,48 @@ function evalNoField(field, task, ctx) {
 }
 function evalSearch(field, text, task) {
   const lower = text.toLowerCase();
-  if (field === "title" || field === "both") {
+  if (field === "both") {
     if ((task.title ?? "").toLowerCase().includes(lower)) return true;
   }
-  if (field === "notes" || field === "both") {
-    if ((task.description ?? "").toLowerCase().includes(lower)) return true;
-  }
+  if ((task.description ?? "").toLowerCase().includes(lower)) return true;
   return false;
+}
+
+// src/filter/defaults.ts
+function extractDefaults(node, engine) {
+  const result = { projectId: null, due: null };
+  walk(node, result, engine);
+  return result;
+}
+function walk(node, out, engine) {
+  switch (node.type) {
+    case "project":
+      if (!out.projectId) {
+        const proj = engine.findProjectByName(node.name);
+        if (proj) out.projectId = proj.id;
+      }
+      break;
+    case "comparison":
+      if (node.field === "due" && node.op === "=" && !out.due) {
+        const resolved = resolveDateValue(node.value);
+        if (resolved?.type === "single") out.due = { date: resolved.date };
+      }
+      break;
+    case "keyword":
+      if (node.name === "today" && !out.due) {
+        out.due = { date: todayStr() };
+      } else if (node.name === "tomorrow" && !out.due) {
+        out.due = { date: addDays(todayStr(), 1) };
+      }
+      break;
+    case "and":
+    case "or":
+      walk(node.left, out, engine);
+      walk(node.right, out, engine);
+      break;
+    default:
+      break;
+  }
 }
 
 // src/tasklist.ts
@@ -6056,7 +6194,8 @@ function selectTasks(allTasks, filter, engine, opts) {
 function pinnedProjectName(node) {
   switch (node.type) {
     case "project":
-      return isWildcardPattern(node.name) ? null : node.name.toLowerCase();
+      if (node.recursive || isWildcardPattern(node.name)) return null;
+      return node.name.toLowerCase();
     case "and":
       return pinnedProjectName(node.left) ?? pinnedProjectName(node.right);
     case "or": {
@@ -6111,7 +6250,7 @@ var SelectionMemo = class {
   }
 };
 function pageTasks(items, paging) {
-  if (paging.limit !== null) {
+  if (paging.limit !== null && paging.limit > 0) {
     const display = items.slice(0, paging.limit);
     return {
       display,
@@ -6152,6 +6291,34 @@ function pageRows(roots, children, paging) {
   }
   return { roots: visibleRoots, children: visibleChildren, page };
 }
+function emptyStage(state) {
+  if (state.loaded || state.taskCount > 0) return null;
+  if (!state.configured) return "not-connected";
+  if (state.loadError) return "error";
+  return "loading";
+}
+function metaParts(task, engine, opts) {
+  const count = opts.subtasks && opts.subtasks.total > 0 ? opts.subtasks : null;
+  const labels = [];
+  for (const id of task.labels ?? []) {
+    const name = engine.getLabelName(id);
+    if (name) labels.push(name);
+  }
+  return {
+    due: task.due ?? null,
+    overdue: Boolean(task.due && !task.completed_at && task.due.date < opts.today),
+    priority: normalPriority(task.priority),
+    project: task.project_id ? engine.getProjectName(task.project_id) : null,
+    labels,
+    subtaskBadge: count ? `${count.done}/${count.total}` : null,
+    subtaskProgress: count ? count.done / count.total : null,
+    recurrence: Boolean(task.recurrence),
+    habit: Boolean(task.habit)
+  };
+}
+function hasMetadata(parts) {
+  return parts.due !== null || parts.priority < 4 || parts.project !== null || parts.labels.length > 0 || parts.subtaskBadge !== null || parts.recurrence || parts.habit;
+}
 function subtaskCounts(tasks) {
   const counts = /* @__PURE__ */ new Map();
   for (const task of tasks) {
@@ -6172,7 +6339,6 @@ function rowState(task, opts) {
   const pending = task.pending === true;
   const queued = pending || task.queued === true;
   const priority = normalPriority(task.priority);
-  const subtasks = opts.subtasks && opts.subtasks.total > 0 ? opts.subtasks : null;
   const classes = [];
   if (depth > 0) classes.push("ot-task--subtask");
   if (hasChildren) classes.push("ot-task--has-subtasks");
@@ -6182,35 +6348,29 @@ function rowState(task, opts) {
     if (task.due.date < opts.today) classes.push("ot-task--overdue");
     else if (task.due.date === opts.today) classes.push("ot-task--due-today");
   }
-  const hasMeta = Boolean(task.due) || priority < 4 || Boolean(task.project_id) || (task.labels ?? []).length > 0 || hasChildren || Boolean(subtasks) || Boolean(task.recurrence) || Boolean(task.habit);
-  return {
-    classes,
-    priority,
-    pending,
-    queued,
-    hasMeta,
-    subtaskBadge: subtasks ? `${subtasks.done}/${subtasks.total}` : null,
-    subtaskProgress: subtasks ? subtasks.done / subtasks.total : null
-  };
+  return { classes, priority, pending, queued };
 }
 
 // src/grouping.ts
-function groupBySection(tasks, subtasks) {
+function groupBySection(tasks, subtasks, resolveSection = (task) => task.section_id ?? null) {
   const { roots, children } = splitRoots(tasks, subtasks);
   const groups = [];
   const bySection = /* @__PURE__ */ new Map();
+  const resolved = /* @__PURE__ */ new Map();
+  for (const task of roots) resolved.set(task.id, resolveSection(task));
   const add = (task) => {
-    const key = task.section_id ?? "";
+    const sectionId = resolved.get(task.id) ?? null;
+    const key = sectionId ?? "";
     let group = bySection.get(key);
     if (!group) {
-      group = { sectionId: task.section_id ?? null, roots: [], children };
+      group = { sectionId, roots: [], children };
       bySection.set(key, group);
       groups.push(group);
     }
     group.roots.push(task);
   };
-  for (const task of roots) if (!task.section_id) add(task);
-  for (const task of roots) if (task.section_id) add(task);
+  for (const task of roots) if (!resolved.get(task.id)) add(task);
+  for (const task of roots) if (resolved.get(task.id)) add(task);
   return groups;
 }
 
@@ -6385,6 +6545,10 @@ function parseQuickAdd(input, engine) {
   }
   return result;
 }
+function quickDuePatch(task, date) {
+  if (task.due && task.due.date === date) return null;
+  return { due: { date } };
+}
 function buildQuickAddPatch(task, qa) {
   const patch = {};
   const titleChanged = Boolean(qa.title) && qa.title !== task.title;
@@ -6456,11 +6620,14 @@ function listNames(engine, prefix) {
 function acceptsPrefix(prefix, prefixes) {
   return !prefixes || prefixes.includes(prefix);
 }
+function nameHasQuote(name) {
+  return name.includes('"');
+}
 function createCandidate(typed, matches) {
   const name = typed.trim();
   if (name.length < 2) return null;
   if (!/\p{L}/u.test(name)) return null;
-  if (name.includes('"')) return null;
+  if (nameHasQuote(name)) return null;
   const lower = name.toLowerCase();
   return matches.some((n) => n.toLowerCase() === lower) ? null : name;
 }
@@ -6661,6 +6828,13 @@ function noticeForFailure(e, key) {
 
 // src/namemodal.ts
 var import_obsidian5 = require("obsidian");
+function nameProblem(name, existing) {
+  const trimmed = name.trim();
+  if (!trimmed) return "empty";
+  if (nameHasQuote(trimmed)) return "quote";
+  const lower = trimmed.toLowerCase();
+  return existing.some((n) => n.toLowerCase() === lower) ? "duplicate" : null;
+}
 var NameModal = class extends import_obsidian5.Modal {
   constructor(app, opts) {
     super(app);
@@ -6679,18 +6853,19 @@ var NameModal = class extends import_obsidian5.Modal {
     const cancelBtn = footer.createEl("button", { cls: "mod-muted", text: t("cancel") });
     const okBtn = footer.createEl("button", { cls: "mod-cta", text: t("create") });
     const trimmed = () => input.value.trim();
-    const duplicate = () => {
-      const name = trimmed().toLowerCase();
-      if (!name) return null;
-      return this.opts.existing().find((n) => n.toLowerCase() === name) ?? null;
-    };
+    const existingMatch = (name) => this.opts.existing().find((n) => n.toLowerCase() === name.toLowerCase()) ?? null;
     const refresh = () => {
       hints.empty();
       const name = trimmed();
-      okBtn.disabled = name.length === 0;
+      const problem = nameProblem(name, this.opts.existing());
+      okBtn.disabled = problem !== null;
       if (!name) return;
-      const dup = duplicate();
-      if (dup) hints.createDiv({ cls: "opentodo-name-exists", text: tf("name-modal.exists")(dup) });
+      if (problem === "quote") {
+        hints.createDiv({ cls: "opentodo-name-exists", text: t("name-modal.quote") });
+      } else if (problem === "duplicate") {
+        const dup = existingMatch(name) ?? name;
+        hints.createDiv({ cls: "opentodo-name-exists", text: tf("name-modal.exists")(dup) });
+      }
       const lower = name.toLowerCase();
       const matches = this.opts.existing().filter((n) => n.toLowerCase().includes(lower));
       if (matches.length > 0) {
@@ -6704,7 +6879,7 @@ var NameModal = class extends import_obsidian5.Modal {
       if (this.busy) return;
       const name = trimmed();
       if (!name) return;
-      if (duplicate()) {
+      if (nameProblem(name, this.opts.existing()) !== null) {
         refresh();
         input.focus();
         return;
@@ -6794,15 +6969,122 @@ function autocompleteCreate(engine) {
   return async (prefix, name) => await createTokenEntity(engine, prefix, name) !== null;
 }
 
+// src/inlineedit.ts
+var import_obsidian7 = require("obsidian");
+var InlineTitleEditor = class {
+  constructor(host) {
+    this.host = host;
+  }
+  /**
+   * The editor open in this block, if any: one at a time. A single boolean
+   * was not enough - two rows could each replace their title with a field,
+   * and the pending save of the first redrew the block and wiped the second
+   * with what had been typed in it (B22).
+   */
+  open = null;
+  /** True while a field is in place: the block postpones its renders. */
+  get isOpen() {
+    return this.open !== null;
+  }
+  /** The editor is gone with the DOM (the block unloaded). */
+  reset() {
+    this.open = null;
+  }
+  /**
+   * Commit the open editor before editing another row. Returns false when the
+   * commit was deferred (a "+ Create" POST is in flight): the caller must
+   * leave the DOM alone.
+   */
+  commitOpen() {
+    if (!this.open) return true;
+    return this.open.commit(true);
+  }
+  /** Replaces the row's title with an input, Enter saves. */
+  edit(task) {
+    if (this.open) {
+      if (this.open.taskId === task.id) return;
+      if (!this.commitOpen()) return;
+    }
+    const container = this.host.container;
+    const titleEl = container.querySelector(
+      `[data-task-id="${CSS.escape(task.id)}"] .ot-title`
+    );
+    if (!titleEl) return;
+    const input = container.ownerDocument.body.createEl("input", {
+      type: "text",
+      cls: "ot-title-input"
+    });
+    input.value = task.title;
+    titleEl.replaceWith(input);
+    input.focus();
+    input.select();
+    const autocomplete = attachAutocomplete(input, this.host.engine, {
+      onCreate: autocompleteCreate(this.host.engine)
+    });
+    this.host.onCleanup(() => autocomplete.destroy());
+    let settled = false;
+    const release = () => {
+      if (this.open?.taskId === task.id) this.open = null;
+    };
+    const save = async () => {
+      if (settled) return;
+      settled = true;
+      release();
+      autocomplete.destroy();
+      const raw = input.value.trim();
+      const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.host.engine)) : {};
+      if (Object.keys(patch).length > 0) {
+        const outcome = await this.host.updateTask(task.id, patch);
+        if (outcome === "sent") new import_obsidian7.Notice(t("title-saved"));
+      }
+      this.host.render();
+    };
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      release();
+      autocomplete.destroy();
+      this.host.render();
+    };
+    const commit = (leaving = false) => {
+      if (settled) return true;
+      if (autocomplete.isBusy()) return false;
+      if (!leaving && autocomplete.isOpen()) return false;
+      void save();
+      return true;
+    };
+    this.open = { taskId: task.id, commit };
+    input.addEventListener("keydown", (e) => {
+      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
+      if (e.key === "Enter") {
+        input.disabled = true;
+        void save();
+      } else if (e.key === "Escape") {
+        cancel();
+      }
+    });
+    input.addEventListener("blur", () => {
+      window.setTimeout(() => {
+        if (settled) return;
+        if (input.ownerDocument.activeElement === input) return;
+        commit();
+      }, 250);
+    });
+  }
+};
+
+// src/taskmenu.ts
+var import_obsidian11 = require("obsidian");
+
 // src/taskeditor.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 
 // src/deletetask.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/confirmmodal.ts
-var import_obsidian7 = require("obsidian");
-var ConfirmModal = class extends import_obsidian7.Modal {
+var import_obsidian8 = require("obsidian");
+var ConfirmModal = class extends import_obsidian8.Modal {
   constructor(app, opts) {
     super(app);
     this.opts = opts;
@@ -6851,7 +7133,7 @@ function confirmDeleteTask(app, engine, task, opts = {}) {
     dimBackground: opts.dimBackground,
     onConfirm: async () => {
       const outcome = await engine.pushDeleteTask(task.id);
-      new import_obsidian8.Notice(outcome === "queued" ? t("change-queued") : t("task-deleted"));
+      new import_obsidian9.Notice(outcome === "queued" ? t("change-queued") : t("task-deleted"));
       opts.onDeleted?.();
     }
   }).open();
@@ -6891,7 +7173,7 @@ function descriptionTooLong(text) {
   return new TextEncoder().encode(text).length > MAX_DESCRIPTION_BYTES;
 }
 var NEW_PROJECT = "__new__";
-var TaskEditorModal = class extends import_obsidian9.Modal {
+var TaskEditorModal = class extends import_obsidian10.Modal {
   constructor(app, engine, task) {
     super(app);
     this.engine = engine;
@@ -6925,7 +7207,7 @@ var TaskEditorModal = class extends import_obsidian9.Modal {
       cls: "opentodo-editor-cal-btn",
       attr: { "aria-label": t("editor.pick-date"), title: t("editor.pick-date") }
     });
-    (0, import_obsidian9.setIcon)(calBtn, "calendar");
+    (0, import_obsidian10.setIcon)(calBtn, "calendar");
     calBtn.addEventListener("click", () => {
       const due = parseDueText(dueInput.value, this.engine);
       datePicker.value = due?.date ?? "";
@@ -7003,7 +7285,7 @@ var TaskEditorModal = class extends import_obsidian9.Modal {
       });
     });
     const projChevron = projWrap.createSpan({ cls: "opentodo-editor-select-chevron" });
-    (0, import_obsidian9.setIcon)(projChevron, "chevron-down");
+    (0, import_obsidian10.setIcon)(projChevron, "chevron-down");
     const labelIds = new Set(this.task.labels ?? []);
     const labelRow = this.field(el, "editor.labels").createDiv({
       cls: "opentodo-editor-labels"
@@ -7053,7 +7335,7 @@ var TaskEditorModal = class extends import_obsidian9.Modal {
     const save = async () => {
       if (this.busy) return;
       if (descInput.value !== (this.task.description ?? "") && descriptionTooLong(descInput.value)) {
-        new import_obsidian9.Notice(t("editor.description-too-long"));
+        new import_obsidian10.Notice(t("editor.description-too-long"));
         return;
       }
       const draft = {
@@ -7074,7 +7356,7 @@ var TaskEditorModal = class extends import_obsidian9.Modal {
       deleteBtn.setAttribute("disabled", "true");
       try {
         const outcome = await this.engine.pushUpdateTask(this.task.id, patch);
-        new import_obsidian9.Notice(outcome === "queued" ? t("change-queued") : t("task-saved"));
+        new import_obsidian10.Notice(outcome === "queued" ? t("change-queued") : t("task-saved"));
         this.close();
       } catch (e) {
         noticeForFailure(e, "update-failed");
@@ -7124,8 +7406,74 @@ var TaskEditorModal = class extends import_obsidian9.Modal {
   }
 };
 
+// src/taskmenu.ts
+var QUICK_DUE = [
+  { key: "due-today", icon: "calendar-check", offset: 0 },
+  { key: "due-tomorrow", icon: "calendar-plus", offset: 1 },
+  { key: "due-next-week", icon: "calendar-clock", offset: 7 }
+];
+function openQueuedMenu(evt, task, host) {
+  const menu = new import_obsidian11.Menu();
+  menu.addItem(
+    (item) => item.setTitle(t("queue.remove")).setIcon("trash").onClick(() => {
+      host.engine.dropOutboxItem(task.id);
+      new import_obsidian11.Notice(tf("queue.removed")(task.title));
+    })
+  );
+  menu.showAtMouseEvent(evt);
+}
+function openTaskMenu(evt, task, host) {
+  const menu = new import_obsidian11.Menu();
+  for (const { key, icon, offset } of QUICK_DUE) {
+    menu.addItem(
+      (item) => item.setTitle(t(key)).setIcon(icon).onClick(async () => {
+        const patch = quickDuePatch(task, addDays(todayStr(), offset));
+        if (!patch) return;
+        await host.updateTask(task.id, patch);
+      })
+    );
+  }
+  if (task.due) {
+    menu.addItem(
+      (item) => item.setTitle(t("clear-due")).setIcon("calendar-x").onClick(async () => {
+        await host.updateTask(task.id, { due: null });
+      })
+    );
+  }
+  menu.addSeparator();
+  for (const p of [1, 2, 3, 4]) {
+    menu.addItem(
+      (item) => item.setTitle(`${t("priority")} P${p}`).onClick(async () => {
+        await host.updateTask(task.id, { priority: p });
+      })
+    );
+  }
+  menu.addSeparator();
+  menu.addItem(
+    (item) => item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
+      new TaskEditorModal(host.app, host.engine, task).open();
+    })
+  );
+  menu.addItem(
+    (item) => item.setTitle(t("view-on-server")).setIcon("external-link").onClick(() => {
+      host.openInApp(task);
+    })
+  );
+  menu.addItem(
+    (item) => item.setTitle(t("add-subtask")).setIcon("git-branch").onClick(() => {
+      host.addSubtask(task);
+    })
+  );
+  menu.addItem(
+    (item) => item.setTitle(t("delete-task")).setIcon("trash-2").onClick(() => {
+      confirmDeleteTask(host.app, host.engine, task);
+    })
+  );
+  menu.showAtMouseEvent(evt);
+}
+
 // src/subtaskmodal.ts
-var import_obsidian10 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 function subtaskDefaults(qa, parent) {
   return {
     projectId: parent.project_id,
@@ -7135,7 +7483,7 @@ function subtaskDefaults(qa, parent) {
     ignoredProject: qa.projectId !== null && qa.projectId !== parent.project_id ? qa.projectId : null
   };
 }
-var SubtaskModal = class extends import_obsidian10.Modal {
+var SubtaskModal = class extends import_obsidian12.Modal {
   constructor(app, engine, parent) {
     super(app);
     this.engine = engine;
@@ -7177,9 +7525,9 @@ var SubtaskModal = class extends import_obsidian10.Modal {
         });
         if (plan.ignoredProject) {
           const name = this.engine.getProjectName(plan.ignoredProject) ?? plan.ignoredProject;
-          new import_obsidian10.Notice(t("subtask-project-ignored").replace("{name}", name));
+          new import_obsidian12.Notice(t("subtask-project-ignored").replace("{name}", name));
         }
-        new import_obsidian10.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
+        new import_obsidian12.Notice(created.pending ? tf("task-queued")(created.title) : tf("task-created")(qa.title));
         this.close();
       } catch (e) {
         noticeForFailure(e, "create-failed");
@@ -7219,11 +7567,6 @@ var PRIORITY_CSS_VARS = {
   3: "var(--ot-p3)",
   4: "var(--ot-p4)"
 };
-var QUICK_DUE = [
-  { key: "due-today", icon: "calendar-check", offset: 0 },
-  { key: "due-tomorrow", icon: "calendar-plus", offset: 1 },
-  { key: "due-next-week", icon: "calendar-clock", offset: 7 }
-];
 function drawSubtaskRing(el, progress) {
   const radius = 6;
   const circumference = 2 * Math.PI * radius;
@@ -7248,8 +7591,8 @@ function drawSubtaskRing(el, progress) {
     }
   });
 }
-var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
-  constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName, app, display) {
+var ShortcodeRenderer = class extends import_obsidian13.MarkdownRenderChild {
+  constructor(containerEl, source, engine, serverUrl, onCreateTask, sourcePath, vaultName, app, display, configured, openSettings) {
     super(containerEl);
     this.source = source;
     this.engine = engine;
@@ -7259,6 +7602,22 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     this.vaultName = vaultName;
     this.app = app;
     this.display = display;
+    this.configured = configured;
+    this.openSettings = openSettings;
+    this.inlineEditor = new InlineTitleEditor({
+      engine: this.engine,
+      container: this.containerEl,
+      updateTask: (id, patch) => this.updateTaskSafe(id, patch),
+      render: () => this.render(),
+      onCleanup: (fn) => this.onunloadCleanup.push(fn)
+    });
+    this.menuHost = {
+      app: this.app,
+      engine: this.engine,
+      updateTask: (id, patch) => this.updateTaskSafe(id, patch),
+      openInApp: (task) => this.openTaskInApp(task),
+      addSubtask: (parent) => this.addSubtaskTo(parent)
+    };
     try {
       const opts = parseBlockOptions(source);
       this.sortMode = opts.sortMode;
@@ -7273,12 +7632,18 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       this.visibleCount = this.more ?? 0;
       const filter = parseFilter(opts.filterSource);
       this.filter = filter;
-      this.pinnedToProject = filterPinsProject(filter);
+      this.pinnedToProject = filterPinsProject(this.filter);
     } catch (e) {
       this.parseError = errorMessage(e);
     }
   }
-  filter = null;
+  /**
+   * The block's filter. A filter that does not parse leaves the empty node
+   * (every open task) and sets `parseError`: render stops on the error before
+   * the filter is ever read, so no guard or non-null assertion is needed
+   * (R25).
+   */
+  filter = { type: "all" };
   parseError = null;
   unsubscribe = null;
   sortMode = null;
@@ -7315,14 +7680,13 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
    */
   newTaskBusy = { creating: false };
   /**
-   * The inline title editor open in this block, if any: one at a time.
-   * Rendering while it is open would destroy the field (blurring it, which
-   * saves the half-typed text), so renders are postponed until it closes. A
-   * single boolean was not enough - two rows could each replace their title
-   * with a field, and the pending save of the first redrew the block and
-   * wiped the second with what had been typed in it (B22).
+   * The inline title editor of this block (src/inlineedit.ts): rendering while
+   * a field is open would destroy it (blurring it, which saves the half-typed
+   * text), so renders are postponed until it closes (B22).
    */
-  inlineEditor = null;
+  inlineEditor;
+  /** What the context menus need from this block (src/taskmenu.ts). */
+  menuHost;
   /** Per-render cleanables (autocomplete popups) — flushed onunload
    * and before each full re-render via `cleanupTransient()`. */
   onunloadCleanup = [];
@@ -7357,10 +7721,10 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     this.unsubscribe?.();
     for (const fn of this.onunloadCleanup) fn();
     this.onunloadCleanup = [];
-    this.inlineEditor = null;
+    this.inlineEditor.reset();
   }
   render() {
-    if (this.inlineEditor) return;
+    if (this.inlineEditor.isOpen) return;
     const el = this.containerEl;
     const hadFocus = this.newTaskInput !== null && el.ownerDocument.activeElement === this.newTaskInput;
     for (const fn of this.onunloadCleanup) fn();
@@ -7389,13 +7753,25 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       el.createDiv({ cls: "opentodo-error", text: tf("filter-error")(this.parseError) });
       return;
     }
-    if (!this.filter) return;
-    if (!this.engine.loaded && this.engine.tasks.size === 0) {
-      if (this.engine.loadError) {
-        const msg = this.engine.loadError;
-        this.renderBanner(el, isOfflineFailure(msg) ? t("load-error-offline") : tf("load-error")(msg));
-        return;
-      }
+    const stage = emptyStage({
+      configured: this.configured(),
+      loaded: this.engine.loaded,
+      taskCount: this.engine.tasks.size,
+      loadError: this.engine.loadError
+    });
+    if (stage === "not-connected") {
+      this.renderBanner(el, t("not-connected"), "settings");
+      return;
+    }
+    if (stage === "error") {
+      const msg = this.engine.loadError ?? "";
+      this.renderBanner(
+        el,
+        isOfflineFailure(msg) ? t("load-error-offline") : tf("load-error")(msg)
+      );
+      return;
+    }
+    if (stage === "loading") {
       el.createDiv({ cls: "ot-loading", text: t("loading") });
       return;
     }
@@ -7410,7 +7786,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     countEl.setText(tf("task-count")(openCount, doneCount));
     header.createSpan({ cls: "ot-header-sep", text: "\xB7" });
     const refreshBtn = header.createEl("button", { cls: "ot-refresh-btn" });
-    (0, import_obsidian11.setIcon)(refreshBtn, "refresh-cw");
+    (0, import_obsidian13.setIcon)(refreshBtn, "refresh-cw");
     refreshBtn.setAttribute("aria-label", t("refresh"));
     refreshBtn.addEventListener("click", () => {
       refreshBtn.setAttribute("disabled", "true");
@@ -7430,20 +7806,31 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     }
   }
   /**
-   * Red banner with a retry, drawn above the block: the load error when there
-   * is nothing to show, the offline line when the cached tasks are on screen.
+   * Red banner drawn in the block: the load error when there is nothing to
+   * show, the offline line when the cached tasks are on screen, the "not
+   * connected" line when the plugin has no credentials at all.
+   *
+   * The action is the link at the end of the sentence: "Retry" for a load
+   * that failed (a new attempt can go through), "settings" for the "not
+   * connected" line (it opens the plugin's own settings tab, where the
+   * address and the token are entered), and none when there is neither.
    */
-  renderBanner(el, text) {
+  renderBanner(el, text, action = "retry") {
     const banner = el.createDiv({ cls: "opentodo-error" });
     banner.createSpan({ text });
+    if (action === "none") return;
     banner.appendText(" ");
-    const retryBtn = banner.createEl("button", {
+    const link = banner.createEl("button", {
       cls: "ot-retry-link",
-      text: t("retry")
+      text: action === "retry" ? t("retry") : t("open-settings")
     });
-    retryBtn.addEventListener("click", () => {
-      retryBtn.setAttribute("disabled", "true");
-      retryBtn.setText(t("loading"));
+    if (action === "settings") {
+      link.addEventListener("click", () => this.openSettings());
+      return;
+    }
+    link.addEventListener("click", () => {
+      link.setAttribute("disabled", "true");
+      link.setText(t("loading"));
       void this.engine.retry();
     });
   }
@@ -7495,7 +7882,11 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     btn.addEventListener("click", grow);
   }
   renderWithSections(el, tasks) {
-    for (const group of groupBySection(tasks, this.showSubtasks)) {
+    for (const group of groupBySection(
+      tasks,
+      this.showSubtasks,
+      (task) => sectionOf(task, this.engine)?.id ?? null
+    )) {
       this.renderSectionBlock(el, group.sectionId, group.roots, group.children);
     }
   }
@@ -7557,9 +7948,12 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     const state = rowState(task, {
       depth,
       // Listed subtasks (the `subtasks` option) drop the row's bottom border;
-      // the badge below counts the task's subtasks either way.
+      // the metadata line below counts the task's subtasks either way.
       hasChildren: (children?.length ?? 0) > 0,
-      subtasks: this.subtaskCounts.get(task.id),
+      today
+    });
+    const meta = metaParts(task, this.engine, {
+      subtasks: this.subtaskCounts.get(task.id) ?? null,
       today
     });
     const row = listEl.createDiv({ cls: "ot-task" });
@@ -7577,7 +7971,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       const checkBtn = checkWrap.createEl("button", { cls: markCls });
       checkBtn.style.setProperty("--ot-prio-color", color);
       checkBtn.setAttribute("aria-label", tf("task-checkbox")(Boolean(task.completed_at)));
-      if (task.completed_at) (0, import_obsidian11.setIcon)(checkBtn, "check");
+      if (task.completed_at) (0, import_obsidian13.setIcon)(checkBtn, "check");
       checkBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         checkBtn.setAttribute("disabled", "true");
@@ -7590,7 +7984,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     } else {
       const checkMark = checkWrap.createDiv({ cls: markCls + " ot-check--static" });
       checkMark.style.setProperty("--ot-prio-color", color);
-      if (task.completed_at) (0, import_obsidian11.setIcon)(checkMark, "check");
+      if (task.completed_at) (0, import_obsidian13.setIcon)(checkMark, "check");
     }
     const body = row.createDiv({ cls: "ot-task-body" });
     const titleRow = body.createDiv({ cls: "ot-title-row" });
@@ -7604,7 +7998,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     }
     if (canEdit) {
       const addSubBtn = titleRow.createEl("button", { cls: "ot-add-subtask-btn" });
-      (0, import_obsidian11.setIcon)(addSubBtn, "plus");
+      (0, import_obsidian13.setIcon)(addSubBtn, "plus");
       addSubBtn.setAttribute("aria-label", t("add-subtask"));
       addSubBtn.setAttribute("title", t("add-subtask"));
       addSubBtn.addEventListener("click", (e) => {
@@ -7618,7 +8012,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
         if (!pending) this.openTaskInApp(task);
         return;
       }
-      if (inlineEdit) this.editTaskTitle(task);
+      if (inlineEdit) this.inlineEditor.edit(task);
       else new TaskEditorModal(this.app, this.engine, task).open();
     };
     titleEl.addEventListener("click", (e) => {
@@ -7640,73 +8034,74 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
     if (pending) {
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        this.openQueuedMenu(e, task);
+        openQueuedMenu(e, task, this.menuHost);
       });
     } else if (canEdit) {
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        this.openTaskMenu(e, task);
+        openTaskMenu(e, task, this.menuHost);
       });
     }
-    if (state.hasMeta && !this.noMeta && this.display().showMeta) {
-      this.renderMeta(body.createDiv({ cls: "ot-meta" }), task, state, today);
+    if (hasMetadata(meta) && !this.noMeta && this.display().showMeta) {
+      this.renderMeta(body.createDiv({ cls: "ot-meta" }), meta);
     }
   }
   /**
-   * The metadata line under a task title: due date, priority, project,
-   * recurrence and habit badges, subtask count with its ring, labels. Which
-   * of them exist at all is `state.hasMeta` (see rowState).
+   * One badge of a metadata line: the span (with its class and optional
+   * tooltip), an icon and a text. The six badges were the same trio of DOM
+   * calls written out six times (R28).
    */
-  renderMeta(meta, task, state, today) {
-    if (task.due) {
-      const dueEl = meta.createSpan({ cls: "ot-due" });
-      if (task.due.date < today && !task.completed_at) {
-        dueEl.addClass("ot-due--overdue");
-      }
-      const icon = dueEl.createSpan({ cls: "ot-due-icon" });
-      (0, import_obsidian11.setIcon)(icon, "calendar");
-      const label = formatDueLabel(task.due.date);
-      dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
+  metaBadge(parent, cls, text, icon, iconCls, title) {
+    const el = parent.createSpan({ cls, attr: title ? { title } : void 0 });
+    (0, import_obsidian13.setIcon)(el.createSpan({ cls: iconCls }), icon);
+    el.createSpan({ text });
+    return el;
+  }
+  /**
+   * The metadata line under a task title: due date, priority, project,
+   * recurrence and habit badges, subtask count with its ring, labels. What
+   * there is to draw comes from `metaParts` (see tasklist.ts), the same object
+   * `hasMetadata` read: the line cannot come out empty (R26).
+   */
+  renderMeta(meta, parts) {
+    if (parts.due) {
+      const label = formatDueLabel(parts.due.date);
+      const dueEl = this.metaBadge(
+        meta,
+        "ot-due",
+        parts.due.time ? `${label} ${parts.due.time}` : label,
+        "calendar",
+        "ot-due-icon"
+      );
+      if (parts.overdue) dueEl.addClass("ot-due--overdue");
     }
-    const prio = state.priority;
+    const prio = parts.priority;
     if (prio < 4) {
-      const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
-      const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
-      (0, import_obsidian11.setIcon)(prioIcon, "bar-chart-2");
-      prioEl.createSpan({ text: `P${prio}` });
+      this.metaBadge(meta, `ot-prio ot-prio--${prio}`, `P${prio}`, "bar-chart-2", "ot-prio-icon");
     }
-    if (task.project_id) {
-      const projName = this.engine.getProjectName(task.project_id);
-      if (projName) {
-        const projEl = meta.createSpan({ cls: "ot-project" });
-        const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
-        (0, import_obsidian11.setIcon)(projIcon, "folder");
-        projEl.createSpan({ text: projName });
-      }
+    if (parts.project) {
+      this.metaBadge(meta, "ot-project", parts.project, "folder", "ot-project-icon");
     }
-    if (task.recurrence) {
-      const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
-      const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
-      (0, import_obsidian11.setIcon)(recIcon, "repeat");
-      recEl.createSpan({ text: t("badge.recurring") });
+    if (parts.recurrence) {
+      this.metaBadge(
+        meta,
+        "ot-recurrence",
+        t("badge.recurring"),
+        "repeat",
+        "ot-badge-icon",
+        t("badge.recurring")
+      );
     }
-    if (task.habit) {
-      const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
-      const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
-      (0, import_obsidian11.setIcon)(habitIcon, "flame");
-      habitEl.createSpan({ text: t("badge.habit") });
+    if (parts.habit) {
+      this.metaBadge(meta, "ot-habit", t("badge.habit"), "flame", "ot-badge-icon", t("badge.habit"));
     }
-    if (state.subtaskBadge) {
+    if (parts.subtaskBadge) {
       const subEl = meta.createSpan({ cls: "ot-subtask-count" });
-      const ringEl = subEl.createSpan({ cls: "ot-subtask-icon" });
-      drawSubtaskRing(ringEl, state.subtaskProgress ?? 0);
-      subEl.createSpan({ text: state.subtaskBadge });
+      drawSubtaskRing(subEl.createSpan({ cls: "ot-subtask-icon" }), parts.subtaskProgress ?? 0);
+      subEl.createSpan({ text: parts.subtaskBadge });
     }
-    for (const lid of task.labels ?? []) {
-      const lname = this.engine.getLabelName(lid);
-      if (lname) {
-        meta.createSpan({ cls: "ot-label", text: lname });
-      }
+    for (const name of parts.labels) {
+      meta.createSpan({ cls: "ot-label", text: name });
     }
   }
   /** Open the task page on the OpenTodo server in a new tab. */
@@ -7717,69 +8112,6 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       "_blank",
       "noopener"
     );
-  }
-  /**
-   * Context menu of a queued creation: it has no server id yet, so there is
-   * no server task to edit or open - only dropping it from the queue (a
-   * mistaken entry). The edits queued behind the creation go with it.
-   */
-  openQueuedMenu(evt, task) {
-    const menu = new import_obsidian11.Menu();
-    menu.addItem(
-      (item) => item.setTitle(t("queue.remove")).setIcon("trash").onClick(() => {
-        this.engine.dropOutboxItem(task.id);
-        new import_obsidian11.Notice(tf("queue.removed")(task.title));
-      })
-    );
-    menu.showAtMouseEvent(evt);
-  }
-  /** Context menu: quick date/priority edits, title, subtask, delete. */
-  openTaskMenu(evt, task) {
-    const menu = new import_obsidian11.Menu();
-    for (const { key, icon, offset } of QUICK_DUE) {
-      menu.addItem(
-        (item) => item.setTitle(t(key)).setIcon(icon).onClick(async () => {
-          await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), offset) } });
-        })
-      );
-    }
-    if (task.due) {
-      menu.addItem(
-        (item) => item.setTitle(t("clear-due")).setIcon("calendar-x").onClick(async () => {
-          await this.updateTaskSafe(task.id, { due: null });
-        })
-      );
-    }
-    menu.addSeparator();
-    for (const p of [1, 2, 3, 4]) {
-      menu.addItem(
-        (item) => item.setTitle(`${t("priority")} P${p}`).onClick(async () => {
-          await this.updateTaskSafe(task.id, { priority: p });
-        })
-      );
-    }
-    menu.addSeparator();
-    menu.addItem(
-      (item) => item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
-        new TaskEditorModal(this.app, this.engine, task).open();
-      })
-    );
-    menu.addItem(
-      (item) => item.setTitle(t("view-on-server")).setIcon("external-link").onClick(() => {
-        this.openTaskInApp(task);
-      })
-    );
-    menu.addItem(
-      (item) => item.setTitle(t("add-subtask")).setIcon("git-branch").onClick(() => {
-        this.addSubtaskTo(task);
-      })
-    );
-    menu.addItem(
-      (item) => item.setTitle(t("delete-task")).setIcon("trash-2").onClick(() => {
-        confirmDeleteTask(this.app, this.engine, task);
-      })
-    );
-    menu.showAtMouseEvent(evt);
   }
   /**
    * PATCH wrapper with error notice. Returns how the write ended (null when
@@ -7798,78 +8130,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
   }
   /** Say that a change was kept in the queue (the server was unreachable). */
   notifyQueued(outcome) {
-    if (outcome === "queued") new import_obsidian11.Notice(t("change-queued"));
-  }
-  /** Inline title edit: replaces the row with an input, Enter saves. */
-  editTaskTitle(task) {
-    if (this.inlineEditor) {
-      if (this.inlineEditor.taskId === task.id) return;
-      if (!this.inlineEditor.commit(true)) return;
-    }
-    const titleEl = this.containerEl.querySelector(
-      `[data-task-id="${CSS.escape(task.id)}"] .ot-title`
-    );
-    if (!titleEl) return;
-    const input = this.containerEl.ownerDocument.body.createEl("input", {
-      type: "text",
-      cls: "ot-title-input"
-    });
-    input.value = task.title;
-    titleEl.replaceWith(input);
-    input.focus();
-    input.select();
-    const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: autocompleteCreate(this.engine)
-    });
-    this.onunloadCleanup.push(() => autocomplete.destroy());
-    let settled = false;
-    const release = () => {
-      if (this.inlineEditor?.taskId === task.id) this.inlineEditor = null;
-    };
-    const save = async () => {
-      if (settled) return;
-      settled = true;
-      release();
-      autocomplete.destroy();
-      const raw = input.value.trim();
-      const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
-      if (Object.keys(patch).length > 0) {
-        const outcome = await this.updateTaskSafe(task.id, patch);
-        if (outcome === "sent") new import_obsidian11.Notice(t("title-saved"));
-      }
-      this.render();
-    };
-    const cancel = () => {
-      if (settled) return;
-      settled = true;
-      release();
-      autocomplete.destroy();
-      this.render();
-    };
-    const commit = (leaving = false) => {
-      if (settled) return true;
-      if (autocomplete.isBusy()) return false;
-      if (!leaving && autocomplete.isOpen()) return false;
-      void save();
-      return true;
-    };
-    this.inlineEditor = { taskId: task.id, commit };
-    input.addEventListener("keydown", (e) => {
-      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
-      if (e.key === "Enter") {
-        input.disabled = true;
-        void save();
-      } else if (e.key === "Escape") {
-        cancel();
-      }
-    });
-    input.addEventListener("blur", () => {
-      window.setTimeout(() => {
-        if (settled) return;
-        if (input.ownerDocument.activeElement === input) return;
-        commit();
-      }, 250);
-    });
+    if (outcome === "queued") new import_obsidian13.Notice(t("change-queued"));
   }
   /**
    * Modal asking for a subtask title, creating it under `parent`.
@@ -7881,7 +8142,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
   renderNewTaskInput(el) {
     const row = el.createDiv({ cls: "ot-new-task" });
     const plusIcon = row.createSpan({ cls: "ot-new-plus" });
-    (0, import_obsidian11.setIcon)(plusIcon, "plus");
+    (0, import_obsidian13.setIcon)(plusIcon, "plus");
     const input = row.createEl("input", {
       type: "text",
       cls: "ot-new-input",
@@ -7912,7 +8173,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
           return;
         }
         input.disabled = true;
-        const filterDefaults = this.filter ? extractDefaults(this.filter, this.engine) : { projectId: null, due: null };
+        const filterDefaults = extractDefaults(this.filter, this.engine);
         const merged = {
           projectId: qa.projectId ?? filterDefaults.projectId,
           due: qa.due ?? filterDefaults.due
@@ -7936,10 +8197,10 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
 };
 
 // src/blockbuilder.ts
-var import_obsidian12 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 var DATE_VALUE_CHOICES = ["today", "tomorrow", "yesterday", "friday", "this week", "next week", "next month"];
 var KEYWORD_CHOICES = ["overdue", "today", "tomorrow", "someday", "blocked", "available", "assigned", "unassigned", "origin", "notes", "sector", "carried", "billable", "area", "tracked", "completed", "no date", "no project", "no labels"];
-var BlockBuilderModal = class extends import_obsidian12.Modal {
+var BlockBuilderModal = class extends import_obsidian14.Modal {
   constructor(app, engine, onInsert, activeEditor) {
     super(app);
     this.engine = engine;
@@ -7991,7 +8252,7 @@ var BlockBuilderModal = class extends import_obsidian12.Modal {
     });
     copyBtn.onclick = async () => {
       await navigator.clipboard.writeText(this.buildCode());
-      new import_obsidian12.Notice(t("builder.copied"));
+      new import_obsidian14.Notice(t("builder.copied"));
     };
     el.appendChild(copyBtn);
     el.createEl("h3", { text: t("builder.task-preview") });
@@ -8195,32 +8456,7 @@ var BlockBuilderModal = class extends import_obsidian12.Modal {
   }
   /* ── Code generation ── */
   buildFilterString() {
-    return this.conditions.map((cond) => {
-      switch (cond.type) {
-        case "due":
-        case "deadline":
-        case "created":
-          return `${cond.type} ${cond.op} ${cond.value}`;
-        case "project":
-          return cond.value ? `#${quoteNameIfNeeded(cond.value)}` : "";
-        case "noproject":
-          return "no project";
-        case "nolabels":
-          return "no labels";
-        case "label":
-          return cond.value ? `@${quoteNameIfNeeded(cond.value)}` : "";
-        case "priority":
-          return cond.value;
-        case "keyword":
-          return cond.value;
-        case "search":
-          return `search:${cond.value || "\u2026"}`;
-        case "energy":
-          return `energy:${cond.value}`;
-        case "section":
-          return `section:${cond.value || "\u2026"}`;
-      }
-    }).filter(Boolean).join(this.connector === "and" ? " & " : " | ");
+    return buildFilterCode(this.conditions, this.connector);
   }
   buildCode() {
     const filter = this.buildFilterString().trim();
@@ -8312,6 +8548,34 @@ var BlockBuilderModal = class extends import_obsidian12.Modal {
     if (info) info.setText(tf("builder.match-count")(count));
   }
 };
+function buildFilterCode(conditions, connector) {
+  return conditions.map((cond) => {
+    switch (cond.type) {
+      case "due":
+      case "deadline":
+      case "created":
+        return `${cond.type} ${cond.op} ${cond.value}`;
+      case "project":
+        return cond.value ? `#${quoteNameIfNeeded(cond.value)}` : "";
+      case "noproject":
+        return "no project";
+      case "nolabels":
+        return "no labels";
+      case "label":
+        return cond.value ? `@${quoteNameIfNeeded(cond.value)}` : "";
+      case "priority":
+        return cond.value;
+      case "keyword":
+        return cond.value;
+      case "search":
+        return `search:${quoteNameIfNeeded(cond.value || "\u2026")}`;
+      case "energy":
+        return `energy:${cond.value}`;
+      case "section":
+        return `section:${quoteNameIfNeeded(cond.value || "\u2026")}`;
+    }
+  }).filter(Boolean).join(connector === "and" ? " & " : " | ");
+}
 function defaultValueFor(type, engine) {
   switch (type) {
     case "due":
@@ -8361,8 +8625,8 @@ function createBuilderSelect(host, options, current, onChange) {
 }
 
 // src/quickaddmodal.ts
-var import_obsidian13 = require("obsidian");
-var QuickAddModal = class extends import_obsidian13.Modal {
+var import_obsidian15 = require("obsidian");
+var QuickAddModal = class extends import_obsidian15.Modal {
   constructor(app, engine, onCreateTask, sourcePath) {
     super(app);
     this.engine = engine;
@@ -8465,7 +8729,7 @@ var QuickAddModal = class extends import_obsidian13.Modal {
 };
 
 // src/settings-tab.ts
-var import_obsidian14 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 var REPO_URL = "https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes";
 function tokenCanSync(me) {
   const auth = me.auth;
@@ -8486,7 +8750,7 @@ function clearRefusedCredentials(settings) {
 function probeIsCurrent(probed, current) {
   return probed.serverUrl === current.serverUrl && probed.token === current.token;
 }
-var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
+var OpenTodoSettingsTab = class extends import_obsidian16.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
     super(app, plugin);
@@ -8669,7 +8933,7 @@ var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
         return;
       }
       if (!tokenCanSync(me)) {
-        new import_obsidian14.Notice(t("connect-read-token"));
+        new import_obsidian16.Notice(t("connect-read-token"));
         clearRefusedCredentials(this.plugin.settings);
         await this.plugin.saveSettings();
         this.update();
@@ -8681,11 +8945,11 @@ var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
       const version = versionLabel(health.version);
       this.plugin.settings.connectedVersion = version;
       await this.plugin.saveSettings();
-      new import_obsidian14.Notice(version ? tf("connected")(version) : t("settings.connected"));
+      new import_obsidian16.Notice(version ? tf("connected")(version) : t("settings.connected"));
       await this.plugin.restartSync({ serverUrl, token });
       this.update();
     } catch (e) {
-      new import_obsidian14.Notice(tf("connect-failed")(errorMessage(e)));
+      new import_obsidian16.Notice(tf("connect-failed")(errorMessage(e)));
     }
   }
   /** Credits: plugin info + support links, rendered into the given element. */
@@ -8733,7 +8997,7 @@ function resolveApiToken(storage, value) {
 }
 
 // src/main.ts
-var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
+var OpenTodoShortcodesPlugin = class extends import_obsidian17.Plugin {
   settings = { ...DEFAULT_SETTINGS };
   /** Sync cursor, disk cache and outbox: state.json, not data.json. */
   state = { ...DEFAULT_STATE, outbox: [] };
@@ -8767,7 +9031,13 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
           inlineEdit: this.settings.inlineEdit,
           allowCreate: this.settings.allowCreate,
           showMeta: this.settings.showMeta
-        })
+        }),
+        // A function, not the value: connecting or disconnecting changes the
+        // answer without rebuilding the block (B96).
+        () => this.api.configured,
+        // The "not connected" banner offers a link to the plugin's own
+        // settings tab, where the address and the token are entered.
+        () => this.openSettingsTab()
       );
       ctx.addChild(renderer);
       this.renderers.add(renderer);
@@ -8780,7 +9050,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
       name: t("command.refresh"),
       callback: async () => {
         if (!this.api.configured) {
-          new import_obsidian15.Notice(t("command.not-configured"));
+          new import_obsidian17.Notice(t("command.not-configured"));
           return;
         }
         try {
@@ -8803,7 +9073,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
       name: t("command.quick-add"),
       callback: () => {
         if (!this.api.configured) {
-          new import_obsidian15.Notice(t("command.not-configured"));
+          new import_obsidian17.Notice(t("command.not-configured"));
           return;
         }
         const file = this.app.workspace.getActiveFile();
@@ -8851,7 +9121,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
     try {
       await this.sync.start();
     } catch (e) {
-      new import_obsidian15.Notice(tf("sync-failed")(errorMessage(e)));
+      new import_obsidian17.Notice(tf("sync-failed")(errorMessage(e)));
       this.started = false;
     }
     if (this.sync.loadError) {
@@ -8893,7 +9163,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
    */
   openCreateModal(prefix) {
     if (!this.api.configured) {
-      new import_obsidian15.Notice(t("command.not-configured"));
+      new import_obsidian17.Notice(t("command.not-configured"));
       return;
     }
     promptCreateToken(this.app, this.sync, prefix);
@@ -8919,11 +9189,11 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
       },
       onOutboxError: (op, msg, title) => {
         if (this.sync !== engine) return;
-        new import_obsidian15.Notice(tf("outbox-dropped")(title, msg));
+        new import_obsidian17.Notice(tf("outbox-dropped")(title, msg));
       },
       onOutboxSent: (count) => {
         if (this.sync !== engine) return;
-        new import_obsidian15.Notice(tf("outbox-flushed")(count));
+        new import_obsidian17.Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
         if (this.sync !== engine) return;
@@ -8952,7 +9222,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
         // Obsidian's saveData()/loadData() only ever handle data.json.
         statePath: () => {
           const dir = this.manifest.dir;
-          return dir ? (0, import_obsidian15.normalizePath)(`${dir}/state.json`) : null;
+          return dir ? (0, import_obsidian17.normalizePath)(`${dir}/state.json`) : null;
         },
         writeData: (payload) => this.saveData(payload),
         readText: async (path) => {
@@ -9034,6 +9304,28 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
   serverBaseUrl() {
     return normalizeServerUrl(this.settings.serverUrl);
   }
+  /**
+   * Open Obsidian's settings dialog on this plugin's own tab (where the
+   * server address and the token are entered). Called by the "not connected"
+   * banner of the blocks.
+   *
+   * `app.setting` (the dialog behind Settings) is not in the public typings,
+   * but it is what every plugin uses for this and has been stable for years.
+   * The built-in `app:open-settings` command is the fallback (it opens the
+   * dialog on the tab it last showed), and a Notice saying where to look is
+   * the last resort: the link must never be a dead click.
+   */
+  openSettingsTab() {
+    const setting = this.app.setting;
+    if (typeof setting?.open === "function") {
+      setting.open();
+      setting.openTabById?.(this.manifest.id);
+      return;
+    }
+    const commands = this.app.commands;
+    if (commands?.executeCommandById?.("app:open-settings") === true) return;
+    new import_obsidian17.Notice(t("not-connected"));
+  }
   async createTask(title, defaults, labels, priority) {
     try {
       const payload = { title };
@@ -9050,7 +9342,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
         };
       }
       const task = await this.sync.pushCreateTask(payload);
-      new import_obsidian15.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
+      new import_obsidian17.Notice(task.pending ? tf("task-queued")(task.title) : tf("task-created")(task.title));
       return task;
     } catch (e) {
       noticeForFailure(e, "create-failed");

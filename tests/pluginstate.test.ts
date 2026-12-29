@@ -102,7 +102,7 @@ describe("normalizeState", () => {
     const state = normalizeState({
       outbox: [
         { id: "a", payload: { title: "old" }, createdAt: 5 } as unknown as OutboxOp,
-        { id: "b", kind: "update", payload: {}, createdAt: 6 } as OutboxOp, // no taskId
+        { id: "b", kind: "update", payload: {}, createdAt: 6 }, // no taskId
         { id: "c", kind: "delete", payload: {}, taskId: "t1", createdAt: 7 },
       ],
     });

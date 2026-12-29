@@ -1,9 +1,10 @@
-import { MarkdownRenderChild, setIcon, Notice, Menu } from "obsidian";
+import { MarkdownRenderChild, setIcon, Notice } from "obsidian";
 import type { App } from "obsidian";
 import type { Task, DueDate } from "./types";
 import type { SyncEngine, WriteOutcome } from "./sync";
 import { parseBlockOptions, type SortMode } from "./blockoptions";
 import { parseFilter, type FilterNode } from "./filter/parser";
+import { sectionOf } from "./filter/evaluator";
 import { extractDefaults } from "./filter/defaults";
 import { groupBySection } from "./grouping";
 import {
@@ -11,23 +12,27 @@ import {
   pageRows,
   pageTasks,
   rowState,
+  metaParts,
+  hasMetadata,
   splitRoots,
   subtaskCounts,
   filterPinsProject,
   sectionHeaderText,
+  emptyStage,
   SelectionMemo,
-  type RowState,
+  type MetaParts,
   type SubtaskCount,
 } from "./tasklist";
 import { formatDueLabel } from "./duelabel";
-import { parseQuickAdd, buildQuickAddPatch } from "./quickadd";
+import { parseQuickAdd } from "./quickadd";
 import { attachAutocomplete } from "./autocomplete";
 import { autocompleteCreate } from "./tokencreate";
+import { InlineTitleEditor } from "./inlineedit";
+import { openQueuedMenu, openTaskMenu, type MenuHost } from "./taskmenu";
 import { t, tf } from "./i18n";
-import { todayStr, addDays } from "./dates";
+import { todayStr } from "./dates";
 import { TaskEditorModal } from "./taskeditor";
 import { SubtaskModal } from "./subtaskmodal";
-import { confirmDeleteTask } from "./deletetask";
 import { noticeForFailure } from "./notices";
 import { errorMessage, isOfflineFailure } from "./neterror";
 
@@ -37,20 +42,6 @@ const PRIORITY_CSS_VARS: Record<number, string> = {
   3: "var(--ot-p3)",
   4: "var(--ot-p4)",
 };
-
-/** Labels the context menu offers for the quick due dates. */
-type QuickDueKey = "due-today" | "due-tomorrow" | "due-next-week";
-
-/**
- * Quick due-date entries of the task menu: the label key, its icon, and the
- * number of days from today the new date lands on. The fourth entry (clear
- * the date) is separate: it only shows on a task that has one.
- */
-const QUICK_DUE: Array<{ key: QuickDueKey; icon: string; offset: number }> = [
-  { key: "due-today", icon: "calendar-check", offset: 0 },
-  { key: "due-tomorrow", icon: "calendar-plus", offset: 1 },
-  { key: "due-next-week", icon: "calendar-clock", offset: 7 },
-];
 
 /**
  * Ring drawn next to the subtask count: an unfilled circle whose outline is
@@ -95,7 +86,13 @@ export interface DisplayOptions {
 }
 
 export class ShortcodeRenderer extends MarkdownRenderChild {
-  private filter: FilterNode | null = null;
+  /**
+   * The block's filter. A filter that does not parse leaves the empty node
+   * (every open task) and sets `parseError`: render stops on the error before
+   * the filter is ever read, so no guard or non-null assertion is needed
+   * (R25).
+   */
+  private filter: FilterNode = { type: "all" };
   private parseError: string | null = null;
   private unsubscribe: (() => void) | null = null;
   private sortMode: SortMode | null = null;
@@ -132,14 +129,13 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
    */
   private newTaskBusy = { creating: false };
   /**
-   * The inline title editor open in this block, if any: one at a time.
-   * Rendering while it is open would destroy the field (blurring it, which
-   * saves the half-typed text), so renders are postponed until it closes. A
-   * single boolean was not enough - two rows could each replace their title
-   * with a field, and the pending save of the first redrew the block and
-   * wiped the second with what had been typed in it (B22).
+   * The inline title editor of this block (src/inlineedit.ts): rendering while
+   * a field is open would destroy it (blurring it, which saves the half-typed
+   * text), so renders are postponed until it closes (B22).
    */
-  private inlineEditor: { taskId: string; commit: (leaving: boolean) => boolean } | null = null;
+  private inlineEditor: InlineTitleEditor;
+  /** What the context menus need from this block (src/taskmenu.ts). */
+  private menuHost: MenuHost;
   /** Per-render cleanables (autocomplete popups) — flushed onunload
    * and before each full re-render via `cleanupTransient()`. */
   private onunloadCleanup: Array<() => void> = [];
@@ -160,8 +156,30 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     private vaultName: string,
     private app: App,
     private display: () => DisplayOptions,
+    /**
+     * Whether the plugin has credentials to sync with (server address and
+     * token). Without them no engine is ever started, so the block must say
+     * so instead of showing "Loading…" for good (B96).
+     */
+    private configured: () => boolean,
+    /** Open the settings dialog on the plugin's own tab (B96 banner link). */
+    private openSettings: () => void,
   ) {
     super(containerEl);
+    this.inlineEditor = new InlineTitleEditor({
+      engine: this.engine,
+      container: this.containerEl,
+      updateTask: (id, patch) => this.updateTaskSafe(id, patch),
+      render: () => this.render(),
+      onCleanup: (fn) => this.onunloadCleanup.push(fn),
+    });
+    this.menuHost = {
+      app: this.app,
+      engine: this.engine,
+      updateTask: (id, patch) => this.updateTaskSafe(id, patch),
+      openInApp: (task) => this.openTaskInApp(task),
+      addSubtask: (parent) => this.addSubtaskTo(parent),
+    };
     try {
       const opts = parseBlockOptions(source);
       this.sortMode = opts.sortMode;
@@ -176,7 +194,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       this.visibleCount = this.more ?? 0;
       const filter = parseFilter(opts.filterSource);
       this.filter = filter;
-      this.pinnedToProject = filterPinsProject(filter);
+      this.pinnedToProject = filterPinsProject(this.filter);
     } catch (e: unknown) {
       this.parseError = errorMessage(e);
     }
@@ -212,9 +230,9 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     this.unsubscribe?.();
     for (const fn of this.onunloadCleanup) fn();
     this.onunloadCleanup = [];
-    // The editor is gone with the DOM. A flag left set would postpone every
+    // The editor is gone with the DOM. A field left open would postpone every
     // render of a block loaded again on the same instance.
-    this.inlineEditor = null;
+    this.inlineEditor.reset();
   }
 
   private render() {
@@ -222,7 +240,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // replace the field and save what is typed so far. Nothing is lost: both
     // ways out of the editor (save and cancel, editTaskTitle) end with a
     // render(), which redraws what was postponed here.
-    if (this.inlineEditor) return;
+    if (this.inlineEditor.isOpen) return;
     const el = this.containerEl;
     const hadFocus = this.newTaskInput !== null
       && el.ownerDocument.activeElement === this.newTaskInput;
@@ -260,18 +278,36 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       return;
     }
 
-    if (!this.filter) return;
-
-    if (!this.engine.loaded && this.engine.tasks.size === 0) {
-      // Nothing on screen yet. With cached tasks the block falls through to
-      // the normal render instead (offline reading and writing, with the
-      // banner above the header); without them, the banner or "loading…" is
-      // all there is to draw.
-      if (this.engine.loadError) {
-        const msg = this.engine.loadError;
-        this.renderBanner(el, isOfflineFailure(msg) ? t("load-error-offline") : tf("load-error")(msg));
-        return;
-      }
+    // Nothing on screen yet. With cached tasks the block falls through to the
+    // normal render (offline reading and writing, with the banner above the
+    // header); without them, "Not connected" (no credentials at all: nothing
+    // will ever load, B96), the load error or "loading…" is all there is to
+    // draw. Which one is decided by the pure helper (emptyStage), so the rule
+    // is unit-tested.
+    const stage = emptyStage({
+      configured: this.configured(),
+      loaded: this.engine.loaded,
+      taskCount: this.engine.tasks.size,
+      loadError: this.engine.loadError,
+    });
+    if (stage === "not-connected") {
+      // The same red banner as the offline line: the block says why it is
+      // empty, where the tasks will appear once the plugin is connected, and
+      // its link opens the plugin's own settings tab (there is nothing to
+      // retry without credentials: the banner goes away when Connect
+      // succeeds).
+      this.renderBanner(el, t("not-connected"), "settings");
+      return;
+    }
+    if (stage === "error") {
+      const msg = this.engine.loadError ?? "";
+      this.renderBanner(
+        el,
+        isOfflineFailure(msg) ? t("load-error-offline") : tf("load-error")(msg),
+      );
+      return;
+    }
+    if (stage === "loading") {
       el.createDiv({ cls: "ot-loading", text: t("loading") });
       return;
     }
@@ -323,22 +359,33 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   }
 
   /**
-   * Red banner with a retry, drawn above the block: the load error when there
-   * is nothing to show, the offline line when the cached tasks are on screen.
+   * Red banner drawn in the block: the load error when there is nothing to
+   * show, the offline line when the cached tasks are on screen, the "not
+   * connected" line when the plugin has no credentials at all.
+   *
+   * The action is the link at the end of the sentence: "Retry" for a load
+   * that failed (a new attempt can go through), "settings" for the "not
+   * connected" line (it opens the plugin's own settings tab, where the
+   * address and the token are entered), and none when there is neither.
    */
-  private renderBanner(el: HTMLElement, text: string) {
+  private renderBanner(el: HTMLElement, text: string, action: "retry" | "settings" | "none" = "retry") {
     const banner = el.createDiv({ cls: "opentodo-error" });
     banner.createSpan({ text });
+    if (action === "none") return;
     // A link at the end of the sentence: the inline flow of the banner puts it
     // right after the text, on the same line when there is room.
     banner.appendText(" ");
-    const retryBtn = banner.createEl("button", {
+    const link = banner.createEl("button", {
       cls: "ot-retry-link",
-      text: t("retry"),
+      text: action === "retry" ? t("retry") : t("open-settings"),
     });
-    retryBtn.addEventListener("click", () => {
-      retryBtn.setAttribute("disabled", "true");
-      retryBtn.setText(t("loading"));
+    if (action === "settings") {
+      link.addEventListener("click", () => this.openSettings());
+      return;
+    }
+    link.addEventListener("click", () => {
+      link.setAttribute("disabled", "true");
+      link.setText(t("loading"));
       // retry() notifies listeners on both success and failure, which
       // re-renders this block, so no explicit render() here.
       void this.engine.retry();
@@ -355,7 +402,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     return this.selection.select(
       { version: this.engine.version, today: todayStr() },
       () =>
-        selectTasks(allTasks, this.filter!, this.engine, {
+        selectTasks(allTasks, this.filter, this.engine, {
           includeCompleted: this.showCompleted,
           subtasks: this.showSubtasks,
           sortMode: this.sortMode,
@@ -402,7 +449,15 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // One grouping rule with the flat list (see groupBySection): a subtask
     // whose parent did not match the filter is a root of its own here too,
     // instead of disappearing from a sections block.
-    for (const group of groupBySection(tasks, this.showSubtasks)) {
+    //
+    // The section of a task follows the filter's own rule (sectionOf): a
+    // deleted, archived or foreign section is no section, so no group header
+    // names one the `section:` filter would refuse (B90).
+    for (const group of groupBySection(
+      tasks,
+      this.showSubtasks,
+      (task) => sectionOf(task, this.engine)?.id ?? null,
+    )) {
       this.renderSectionBlock(el, group.sectionId, group.roots, group.children);
     }
   }
@@ -490,9 +545,14 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     const state = rowState(task, {
       depth,
       // Listed subtasks (the `subtasks` option) drop the row's bottom border;
-      // the badge below counts the task's subtasks either way.
+      // the metadata line below counts the task's subtasks either way.
       hasChildren: (children?.length ?? 0) > 0,
-      subtasks: this.subtaskCounts.get(task.id),
+      today,
+    });
+    // What the metadata line prints, read once: `hasMetadata` and the drawing
+    // itself read the same object, so the line is never empty (R26).
+    const meta = metaParts(task, this.engine, {
+      subtasks: this.subtaskCounts.get(task.id) ?? null,
       today,
     });
 
@@ -586,7 +646,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         if (!pending) this.openTaskInApp(task);
         return;
       }
-      if (inlineEdit) this.editTaskTitle(task);
+      if (inlineEdit) this.inlineEditor.edit(task);
       else new TaskEditorModal(this.app, this.engine, task).open();
     };
 
@@ -624,89 +684,99 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     if (pending) {
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        this.openQueuedMenu(e, task);
+        openQueuedMenu(e, task, this.menuHost);
       });
     } else if (canEdit) {
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        this.openTaskMenu(e, task);
+        openTaskMenu(e, task, this.menuHost);
       });
     }
 
     // Line 2: metadata
     // The `nometa` block option overrides the global "Task metadata" setting.
-    if (state.hasMeta && !this.noMeta && this.display().showMeta) {
-      this.renderMeta(body.createDiv({ cls: "ot-meta" }), task, state, today);
+    if (hasMetadata(meta) && !this.noMeta && this.display().showMeta) {
+      this.renderMeta(body.createDiv({ cls: "ot-meta" }), meta);
     }
   }
 
   /**
-   * The metadata line under a task title: due date, priority, project,
-   * recurrence and habit badges, subtask count with its ring, labels. Which
-   * of them exist at all is `state.hasMeta` (see rowState).
+   * One badge of a metadata line: the span (with its class and optional
+   * tooltip), an icon and a text. The six badges were the same trio of DOM
+   * calls written out six times (R28).
    */
-  private renderMeta(meta: HTMLElement, task: Task, state: RowState, today: string) {
+  private metaBadge(
+    parent: HTMLElement,
+    cls: string,
+    text: string,
+    icon: string,
+    iconCls: string,
+    title?: string,
+  ): HTMLElement {
+    const el = parent.createSpan({ cls, attr: title ? { title } : undefined });
+    setIcon(el.createSpan({ cls: iconCls }), icon);
+    el.createSpan({ text });
+    return el;
+  }
+
+  /**
+   * The metadata line under a task title: due date, priority, project,
+   * recurrence and habit badges, subtask count with its ring, labels. What
+   * there is to draw comes from `metaParts` (see tasklist.ts), the same object
+   * `hasMetadata` read: the line cannot come out empty (R26).
+   */
+  private renderMeta(meta: HTMLElement, parts: MetaParts) {
     // Due date
-    if (task.due) {
-      const dueEl = meta.createSpan({ cls: "ot-due" });
-      if (task.due.date < today && !task.completed_at) {
-        dueEl.addClass("ot-due--overdue");
-      }
-      const icon = dueEl.createSpan({ cls: "ot-due-icon" });
-      setIcon(icon, "calendar");
-      const label = formatDueLabel(task.due.date);
-      dueEl.createSpan({ text: task.due.time ? `${label} ${task.due.time}` : label });
+    if (parts.due) {
+      const label = formatDueLabel(parts.due.date);
+      const dueEl = this.metaBadge(
+        meta,
+        "ot-due",
+        parts.due.time ? `${label} ${parts.due.time}` : label,
+        "calendar",
+        "ot-due-icon",
+      );
+      if (parts.overdue) dueEl.addClass("ot-due--overdue");
     }
 
     // Priority
-    const prio = state.priority;
+    const prio = parts.priority;
     if (prio < 4) {
-      const prioEl = meta.createSpan({ cls: `ot-prio ot-prio--${prio}` });
-      const prioIcon = prioEl.createSpan({ cls: "ot-prio-icon" });
-      setIcon(prioIcon, "bar-chart-2");
-      prioEl.createSpan({ text: `P${prio}` });
+      this.metaBadge(meta, `ot-prio ot-prio--${prio}`, `P${prio}`, "bar-chart-2", "ot-prio-icon");
     }
 
     // Project
-    if (task.project_id) {
-      const projName = this.engine.getProjectName(task.project_id);
-      if (projName) {
-        const projEl = meta.createSpan({ cls: "ot-project" });
-        const projIcon = projEl.createSpan({ cls: "ot-project-icon" });
-        setIcon(projIcon, "folder");
-        projEl.createSpan({ text: projName });
-      }
+    if (parts.project) {
+      this.metaBadge(meta, "ot-project", parts.project, "folder", "ot-project-icon");
     }
 
     // Recurrence / habit badges (synced data, read-only here)
-    if (task.recurrence) {
-      const recEl = meta.createSpan({ cls: "ot-recurrence", attr: { title: t("badge.recurring") } });
-      const recIcon = recEl.createSpan({ cls: "ot-badge-icon" });
-      setIcon(recIcon, "repeat");
-      recEl.createSpan({ text: t("badge.recurring") });
+    if (parts.recurrence) {
+      this.metaBadge(
+        meta,
+        "ot-recurrence",
+        t("badge.recurring"),
+        "repeat",
+        "ot-badge-icon",
+        t("badge.recurring"),
+      );
     }
-    if (task.habit) {
-      const habitEl = meta.createSpan({ cls: "ot-habit", attr: { title: t("badge.habit") } });
-      const habitIcon = habitEl.createSpan({ cls: "ot-badge-icon" });
-      setIcon(habitIcon, "flame");
-      habitEl.createSpan({ text: t("badge.habit") });
+    if (parts.habit) {
+      this.metaBadge(meta, "ot-habit", t("badge.habit"), "flame", "ot-badge-icon", t("badge.habit"));
     }
 
     // Subtask count: counted in the account, so it shows on a task whose
-    // subtasks are not listed in the block (`subtasks` option off).
-    if (state.subtaskBadge) {
+    // subtasks are not listed in the block (`subtasks` option off). Its icon
+    // is the progress ring, drawn first (see drawSubtaskRing).
+    if (parts.subtaskBadge) {
       const subEl = meta.createSpan({ cls: "ot-subtask-count" });
-      const ringEl = subEl.createSpan({ cls: "ot-subtask-icon" });
-      drawSubtaskRing(ringEl, state.subtaskProgress ?? 0);
-      subEl.createSpan({ text: state.subtaskBadge });
+      drawSubtaskRing(subEl.createSpan({ cls: "ot-subtask-icon" }), parts.subtaskProgress ?? 0);
+      subEl.createSpan({ text: parts.subtaskBadge });
     }
 
-    // Labels
-    for (const lid of task.labels ?? []) {
-      const lname = this.engine.getLabelName(lid);
-      if (lname) {
-        meta.createSpan({ cls: "ot-label", text: lname });
-      }
+    // Labels (no icon)
+    for (const name of parts.labels) {
+      meta.createSpan({ cls: "ot-label", text: name });
     }
   }
 
@@ -720,95 +790,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
       "_blank",
       "noopener",
     );
-  }
-
-  /**
-   * Context menu of a queued creation: it has no server id yet, so there is
-   * no server task to edit or open - only dropping it from the queue (a
-   * mistaken entry). The edits queued behind the creation go with it.
-   */
-  private openQueuedMenu(evt: MouseEvent, task: Task) {
-    const menu = new Menu();
-    menu.addItem((item) =>
-      item.setTitle(t("queue.remove")).setIcon("trash").onClick(() => {
-        this.engine.dropOutboxItem(task.id);
-        new Notice(tf("queue.removed")(task.title));
-      }),
-    );
-    menu.showAtMouseEvent(evt);
-  }
-
-  /** Context menu: quick date/priority edits, title, subtask, delete. */
-  private openTaskMenu(evt: MouseEvent, task: Task) {
-    const menu = new Menu();
-
-    // Quick due-date actions (today, tomorrow, next week): one item per entry
-    // of the table above, the date being today plus the entry's offset.
-    for (const { key, icon, offset } of QUICK_DUE) {
-      menu.addItem((item) =>
-        item.setTitle(t(key)).setIcon(icon).onClick(async () => {
-          await this.updateTaskSafe(task.id, { due: { date: addDays(todayStr(), offset) } });
-        }),
-      );
-    }
-    if (task.due) {
-      menu.addItem((item) =>
-        item.setTitle(t("clear-due")).setIcon("calendar-x").onClick(async () => {
-          await this.updateTaskSafe(task.id, { due: null });
-        }),
-      );
-    }
-
-    menu.addSeparator();
-
-    // Priorities (flat list — Obsidian Menu has no submenus)
-    for (const p of [1, 2, 3, 4]) {
-      menu.addItem((item) =>
-        item.setTitle(`${t("priority")} P${p}`).onClick(async () => {
-          await this.updateTaskSafe(task.id, { priority: p });
-        }),
-      );
-    }
-
-    menu.addSeparator();
-
-    // Labels live in the task editor modal now (the menu no longer carries
-    // the toggle list), and "Edit title" is gone too: clicking the title is
-    // the inline edit, and the menu only exists while editing is allowed.
-    menu.addItem((item) =>
-      item.setTitle(t("edit-task")).setIcon("square-pen").onClick(() => {
-        new TaskEditorModal(this.app, this.engine, task).open();
-      }),
-    );
-
-    // The link to the server used to be an icon on the title row; it lives
-    // in the menu now (the row stays clean). A queued creation never reaches
-    // this menu: it only has the reduced one (openQueuedMenu), without a
-    // server id to link to.
-    menu.addItem((item) =>
-      item.setTitle(t("view-on-server")).setIcon("external-link").onClick(() => {
-        this.openTaskInApp(task);
-      }),
-    );
-
-    menu.addItem((item) =>
-      item.setTitle(t("add-subtask")).setIcon("git-branch").onClick(() => {
-        this.addSubtaskTo(task);
-      }),
-    );
-
-    menu.addItem((item) =>
-      item
-        .setTitle(t("delete-task"))
-        .setIcon("trash-2")
-        .onClick(() => {
-          // A real modal asks the question; the old two-item Menu did not
-          // read as a confirmation.
-          confirmDeleteTask(this.app, this.engine, task);
-        }),
-    );
-
-    menu.showAtMouseEvent(evt);
   }
 
   /**
@@ -830,120 +811,6 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
   /** Say that a change was kept in the queue (the server was unreachable). */
   private notifyQueued(outcome: WriteOutcome): void {
     if (outcome === "queued") new Notice(t("change-queued"));
-  }
-
-  /** Inline title edit: replaces the row with an input, Enter saves. */
-  private editTaskTitle(task: Task) {
-    // One editor per block: clicking the title of another task commits the
-    // open one instead of stacking a second field. The click is ignored
-    // while a "+ Create" from the popup is in flight (the token is not
-    // resolved yet: saving now would store it half-typed); an open popup is
-    // simply dismissed, the user is leaving the field. The commit runs
-    // before the lookup below: committing nothing to change redraws the
-    // block right away, so the title element must be read after it.
-    if (this.inlineEditor) {
-      if (this.inlineEditor.taskId === task.id) return;
-      if (!this.inlineEditor.commit(true)) return;
-    }
-
-    const titleEl = this.containerEl.querySelector<HTMLElement>(
-      `[data-task-id="${CSS.escape(task.id)}"] .ot-title`,
-    );
-    if (!titleEl) return;
-
-    const input = this.containerEl.ownerDocument.body.createEl("input", {
-      type: "text",
-      cls: "ot-title-input",
-    });
-    input.value = task.title;
-    titleEl.replaceWith(input);
-    input.focus();
-    input.select();
-
-    // Renders are postponed while the editor is open (see render()): a
-    // store notification — a poll, or the project/label the user is
-    // creating from the popup — must not replace the field mid-edit.
-    const autocomplete = attachAutocomplete(input, this.engine, {
-      onCreate: autocompleteCreate(this.engine),
-    });
-    this.onunloadCleanup.push(() => autocomplete.destroy());
-
-    let settled = false; // guards against double save (Enter + blur) and
-    // against blur fired by DOM removal after Escape cancel
-
-    /** Only the editor that is still the block's own may clear the state. */
-    const release = () => {
-      if (this.inlineEditor?.taskId === task.id) this.inlineEditor = null;
-    };
-
-    const save = async () => {
-      if (settled) return;
-      settled = true;
-      release();
-      autocomplete.destroy();
-      const raw = input.value.trim();
-      // Compare the *fields* the text resolves to, not the raw string: a
-      // title that already carries "@label"/"#project" is unchanged when
-      // the name is picked from the popup, yet the label and project must
-      // still be attached. Unrecognized text stays in the title.
-      const patch = raw ? buildQuickAddPatch(task, parseQuickAdd(raw, this.engine)) : {};
-      if (Object.keys(patch).length > 0) {
-        const outcome = await this.updateTaskSafe(task.id, patch);
-        // Queued offline: updateTaskSafe already said the change is waiting.
-        if (outcome === "sent") new Notice(t("title-saved"));
-      }
-      // Redraw (the update notified the store already, but a failed PATCH
-      // does not: this also restores the row in that case).
-      this.render();
-    };
-
-    const cancel = () => {
-      if (settled) return;
-      settled = true;
-      release();
-      autocomplete.destroy();
-      this.render();
-    };
-
-    /**
-     * End the edit: save, unless the autocomplete still owns the field. A
-     * "+ Create" POST defers it in every case (the token is not resolved
-     * yet); an open popup only defers it when the field was left by a blur,
-     * where the popup closes on its own within the delay (`leaving` marks
-     * the click on another task, which dismisses the popup for good).
-     * Returns false when the commit was deferred (the caller must leave the
-     * editor alone), true when it ran or had already run.
-     */
-    const commit = (leaving = false): boolean => {
-      if (settled) return true;
-      if (autocomplete.isBusy()) return false;
-      if (!leaving && autocomplete.isOpen()) return false;
-      void save();
-      return true;
-    };
-
-    this.inlineEditor = { taskId: task.id, commit };
-
-    input.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (autocomplete.isOpen() || autocomplete.isBusy()) return;
-      if (e.key === "Enter") {
-        input.disabled = true;
-        void save();
-      } else if (e.key === "Escape") {
-        cancel();
-      }
-    });
-    input.addEventListener("blur", () => {
-      // A click on a suggestion keeps the focus in the field (the popup
-      // prevents the focus change) and a "+ Create" runs a POST before
-      // completing the token: give both the time to land before deciding
-      // that the editor was really left.
-      window.setTimeout(() => {
-        if (settled) return;
-        if (input.ownerDocument.activeElement === input) return;
-        commit();
-      }, 250);
-    });
   }
 
   /**
@@ -1000,9 +867,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
         }
         input.disabled = true;
 
-        const filterDefaults = this.filter
-          ? extractDefaults(this.filter, this.engine)
-          : { projectId: null, due: null };
+        const filterDefaults = extractDefaults(this.filter, this.engine);
 
         const merged = {
           projectId: qa.projectId ?? filterDefaults.projectId,

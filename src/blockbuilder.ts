@@ -9,7 +9,7 @@ import { selectTasks, normalPriority } from "./tasklist";
 import type { FilterNode } from "./filter/parser";
 
 /** One filter condition row in the builder. */
-interface BuilderCondition {
+export interface BuilderCondition {
   /** Condition kind — drives the value control and code generation. */
   type:
     | "due" | "deadline" | "created"
@@ -322,25 +322,7 @@ export class BlockBuilderModal extends Modal {
   /* ── Code generation ── */
 
   private buildFilterString(): string {
-    return this.conditions.map((cond) => {
-      switch (cond.type) {
-        case "due":
-        case "deadline":
-        case "created":
-          return `${cond.type} ${cond.op} ${cond.value}`;
-        case "project":
-          return cond.value ? `#${quoteNameIfNeeded(cond.value)}` : "";
-        case "noproject": return "no project";
-        case "nolabels": return "no labels";
-        case "label":
-          return cond.value ? `@${quoteNameIfNeeded(cond.value)}` : "";
-        case "priority": return cond.value;
-        case "keyword": return cond.value;
-        case "search": return `search:${cond.value || "…"}`;
-        case "energy": return `energy:${cond.value}`;
-        case "section": return `section:${cond.value || "…"}`;
-      }
-    }).filter(Boolean).join(this.connector === "and" ? " & " : " | ");
+    return buildFilterCode(this.conditions, this.connector);
   }
 
   buildCode(): string {
@@ -441,6 +423,38 @@ export class BlockBuilderModal extends Modal {
 }
 
 /* ── Helpers ── */
+
+/**
+ * The filter text the builder's conditions stand for, joined by the chosen
+ * connector. Pure, so the code the modal inserts is unit-tested: every value
+ * the parser would cut short is quoted the same way a project or label name
+ * is (`quoteNameIfNeeded`), the text of a search and the name of a section
+ * included (B92: `section:R&D` and `search:a & b` did not parse).
+ */
+export function buildFilterCode(
+  conditions: BuilderCondition[],
+  connector: "and" | "or",
+): string {
+  return conditions.map((cond) => {
+    switch (cond.type) {
+      case "due":
+      case "deadline":
+      case "created":
+        return `${cond.type} ${cond.op} ${cond.value}`;
+      case "project":
+        return cond.value ? `#${quoteNameIfNeeded(cond.value)}` : "";
+      case "noproject": return "no project";
+      case "nolabels": return "no labels";
+      case "label":
+        return cond.value ? `@${quoteNameIfNeeded(cond.value)}` : "";
+      case "priority": return cond.value;
+      case "keyword": return cond.value;
+      case "search": return `search:${quoteNameIfNeeded(cond.value || "…")}`;
+      case "energy": return `energy:${cond.value}`;
+      case "section": return `section:${quoteNameIfNeeded(cond.value || "…")}`;
+    }
+  }).filter(Boolean).join(connector === "and" ? " & " : " | ");
+}
 
 function defaultValueFor(type: BuilderCondition["type"], engine: SyncStore): string {
   switch (type) {

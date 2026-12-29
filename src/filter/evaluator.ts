@@ -6,7 +6,7 @@ import type {
   NoFieldName,
   CustomValue,
 } from "./parser";
-import type { Task, CustomField } from "../types";
+import type { Task, CustomField, TimeEntry } from "../types";
 import type { SyncStore } from "../sync";
 import { todayStr, addDays, msToDate } from "../dates";
 import { resolveDateValue, sectorIsCarried, sectorPeriodFor } from "./datevalue";
@@ -14,7 +14,9 @@ import { resolveDateValue, sectorIsCarried, sectorPeriodFor } from "./datevalue"
 /**
  * What every node of one evaluation reads besides the task itself. Built once
  * per `evaluateFilter` call: the task index, the parent index ("has
- * subtasks"), the blocked set and the waiting set (sequential steps).
+ * subtasks"), the blocked set and the waiting set (sequential steps). The two
+ * indexes of `tracked` are filled on first use, so a filter that never asks
+ * for tracked time pays nothing (R22).
  */
 interface EvalContext {
   engine: SyncStore;
@@ -26,6 +28,10 @@ interface EvalContext {
   blocked: Set<string>;
   /** Tasks waiting behind an earlier step (sequential flow, one at a time). */
   waiting: Set<string>;
+  /** Live tracked-time entries, by task id. */
+  entriesByTask?: Map<string, TimeEntry[]>;
+  /** Occurrence records (tasks carrying a `series_id`), by series id. */
+  seriesRecords?: Map<string, Task[]>;
 }
 
 export function evaluateFilter(
@@ -258,8 +264,14 @@ function computeWaiting(tasks: Task[], engine: SyncStore, byId: Map<string, Task
   return waiting;
 }
 
-/** The section of a task, when it is live and belongs to the task's project. */
-function sectionOf(task: Task, engine: SyncStore) {
+/**
+ * The section of a task, when it is live and belongs to the task's project.
+ * Exported for the sections rendering (grouping.ts / renderer.ts): the groups
+ * and their headers follow the same rule as the `section:` and `no section`
+ * filters, or a block would draw a header for a section the filter denies
+ * (B90).
+ */
+export function sectionOf(task: Task, engine: SyncStore) {
   if (!task.section_id) return undefined;
   const section = engine.sections.get(task.section_id);
   if (!section || section.deleted_at || section.archived_at) return undefined;
@@ -369,8 +381,10 @@ function evalNode(node: FilterNode, task: Task, ctx: EvalContext): boolean {
       return evalSearch(node.field, node.text, task);
 
     case "section": {
-      if (!task.section_id) return false;
-      const sec = engine.sections.get(task.section_id);
+      // The same rule as `no section`: a section that was deleted, archived or
+      // belongs to another project is no section at all. Reading the raw id
+      // made a task answer both to `section: Old` and to `no section` (B90).
+      const sec = sectionOf(task, engine);
       return sec ? matchWildcard(node.name, sec.name) : false;
     }
 
@@ -562,6 +576,45 @@ function taskWorkspaceId(task: Task, engine: SyncStore): string | null {
 }
 
 /**
+ * The live tracked-time entries of a task, from the index built once per
+ * evaluation. Walking `engine.timeEntries` for each task made the filter
+ * O(tasks x entries) on every render (R22).
+ */
+function entriesOf(task: Task, ctx: EvalContext): TimeEntry[] {
+  if (!ctx.entriesByTask) {
+    const index = new Map<string, TimeEntry[]>();
+    for (const entry of ctx.engine.timeEntries.values()) {
+      if (!entry.task_id || entry.deleted_at) continue;
+      const list = index.get(entry.task_id);
+      if (list) list.push(entry);
+      else index.set(entry.task_id, [entry]);
+    }
+    ctx.entriesByTask = index;
+  }
+  return ctx.entriesByTask.get(task.id) ?? [];
+}
+
+/**
+ * The occurrence records of one series (the tasks whose `series_id` is that
+ * task), from an index built once per evaluation: walking every task for each
+ * evaluated task was O(tasks squared) on a filter asking for `tracked
+ * occurrence` (R22).
+ */
+function seriesRecordsOf(seriesId: string, ctx: EvalContext): Task[] {
+  if (!ctx.seriesRecords) {
+    const index = new Map<string, Task[]>();
+    for (const task of ctx.byId.values()) {
+      if (!task.series_id) continue;
+      const list = index.get(task.series_id);
+      if (list) list.push(task);
+      else index.set(task.series_id, [task]);
+    }
+    ctx.seriesRecords = index;
+  }
+  return ctx.seriesRecords.get(seriesId) ?? [];
+}
+
+/**
  * Minutes tracked on a task: (ended_at - started_at) over its live entries, a
  * running entry (ended_at null) counting up to now. With `occurrence`, only
  * the entries of a repeating task's current occurrence: those started after
@@ -572,8 +625,7 @@ function trackedMinutes(task: Task, occurrence: boolean, ctx: EvalContext): numb
   const since = occurrence ? occurrenceStart(task, ctx) : -Infinity;
   const now = Date.now();
   let ms = 0;
-  for (const entry of ctx.engine.timeEntries.values()) {
-    if (entry.task_id !== task.id || entry.deleted_at) continue;
+  for (const entry of entriesOf(task, ctx)) {
     const start = entry.started_at ?? 0;
     if (start < since) continue;
     const end = entry.ended_at ?? now;
@@ -587,8 +639,7 @@ function occurrenceStart(task: Task, ctx: EvalContext): number {
   // A task that does not repeat has one occurrence: every entry counts.
   if (!task.recurrence && !task.series_id) return -Infinity;
   let since = task.completed_at ?? -Infinity;
-  for (const other of ctx.byId.values()) {
-    if (other.series_id !== task.id) continue;
+  for (const other of seriesRecordsOf(task.id, ctx)) {
     if (!other.completed_at && !other.skipped) continue;
     const at = other.completed_at ?? 0;
     if (at > since) since = at;
@@ -705,6 +756,11 @@ function evalNoCustomField(name: string, task: Task, engine: SyncStore): boolean
   for (const field of engine.fields.values()) {
     if ((field.name ?? "").toLowerCase() !== wanted) continue;
     if (!fieldApplies(field, task, engine)) continue;
+    // A checkbox always holds a value: an unset box is unchecked, as the value
+    // comparison reads it (see evalCustomField). Answering "no value" for the
+    // absent field alone made `no paid` depend on whether the box had ever
+    // been ticked (B95).
+    if (field.type === "checkbox") continue;
     const raw = task.fields?.[field.id];
     if (raw === undefined || raw === null || raw === "") return true;
   }
@@ -847,15 +903,16 @@ function evalNoField(field: NoFieldName, task: Task, ctx: EvalContext): boolean 
   }
 }
 
-function evalSearch(field: "title" | "notes" | "both", text: string, task: Task): boolean {
+function evalSearch(field: "notes" | "both", text: string, task: Task): boolean {
   const lower = text.toLowerCase();
   // `?? ""`: a task rebuilt from sync ops may still be missing its title or
   // description; searching it must not throw and take the whole block down.
-  if (field === "title" || field === "both") {
+  // `both` (the `search:` keyword) reads the title; `notes:` reads the
+  // description alone. There is no title-only node: the parser never makes
+  // one (R25).
+  if (field === "both") {
     if ((task.title ?? "").toLowerCase().includes(lower)) return true;
   }
-  if (field === "notes" || field === "both") {
-    if ((task.description ?? "").toLowerCase().includes(lower)) return true;
-  }
+  if ((task.description ?? "").toLowerCase().includes(lower)) return true;
   return false;
 }

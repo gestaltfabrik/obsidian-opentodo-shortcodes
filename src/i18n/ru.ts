@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Загрузка…",
   "empty": "Нет задач, соответствующих этому фильтру.",
+  "not-connected": "Нет подключения: укажите адрес сервера и токен API в настройках плагина.",
   "retry": "Повторить",
+  "open-settings": "Подключить",
   "refresh": "Обновить",
   "edit-task": "Изменить задачу…",
   "view-on-server": "Открыть на сервере",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Название проекта",
   "create-label.placeholder": "Название метки",
   "name-modal.hint": "Enter - создать · Esc - закрыть",
+  "name-modal.quote": "Имя не может содержать кавычки",
   "quickadd.title": "Добавить задачу",
   "quickadd.placeholder": "Название… (#проект @метка p1 завтра допускаются)",
   "quickadd.hint": "Enter — создать · Esc — закрыть. Без #проекта и даты задача попадёт во входящие.",

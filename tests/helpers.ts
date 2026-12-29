@@ -63,9 +63,12 @@ export class MockSyncEngine implements SyncStore {
 
   getProjectAncestors(projectId: string): string[] {
     const ids: string[] = [projectId];
+    // Same guard as SyncEngine (B89): a cycle of parent_id must not loop.
+    const seen = new Set<string>(ids);
     let current = this.projects.get(projectId);
-    while (current?.parent_id) {
+    while (current?.parent_id && !seen.has(current.parent_id)) {
       ids.push(current.parent_id);
+      seen.add(current.parent_id);
       current = this.projects.get(current.parent_id);
     }
     return ids;
@@ -94,7 +97,6 @@ export function makeTask(partial: Partial<Task> & { title: string }): Task {
   taskSeq++;
   return {
     id: partial.id ?? `task-${taskSeq}`,
-    title: partial.title,
     project_id: null,
     priority: 4,
     due: null,
@@ -109,7 +111,6 @@ export function makeTask(partial: Partial<Task> & { title: string }): Task {
 export function makeProject(partial: Partial<Project> & { name: string }): Project {
   return {
     id: partial.id ?? `proj-${partial.name.toLowerCase()}`,
-    name: partial.name,
     parent_id: null,
     deleted_at: null,
     ...partial,
@@ -119,7 +120,6 @@ export function makeProject(partial: Partial<Project> & { name: string }): Proje
 export function makeLabel(partial: Partial<Label> & { name: string }): Label {
   return {
     id: partial.id ?? `label-${partial.name.toLowerCase()}`,
-    name: partial.name,
     deleted_at: null,
     ...partial,
   };
@@ -128,7 +128,6 @@ export function makeLabel(partial: Partial<Label> & { name: string }): Label {
 export function makeSection(partial: Partial<Section> & { name: string }): Section {
   return {
     id: partial.id ?? `section-${partial.name.toLowerCase()}`,
-    name: partial.name,
     project_id: partial.project_id ?? "proj-work",
     deleted_at: null,
     ...partial,
@@ -149,7 +148,6 @@ export function expectToday(dateStr: string) {
 export function withFakeToday(dateISO: string, fn: () => void): void {
   const realNow = Date;
   const fixed = new Date(dateISO).getTime();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const FakeDate = class extends realNow {
     static now() {
       return fixed;

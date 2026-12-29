@@ -68,6 +68,28 @@ export function patchEntity<T extends object>(target: T, patch: Partial<T>): T {
   return target;
 }
 
+/**
+ * Fold one operation's field into an entity, in place.
+ *
+ * A task's custom field values travel one key at a time: the server writes one
+ * operation per key, named `fields.<field id>` (docs, Task fields: "merged into
+ * the existing values, one operation per key"; the sync log's
+ * `task.fields.<id>`). Writing that name as a flat property on the task left
+ * `task.fields` untouched, so a filter on the field kept reading the old value
+ * until a REST reload: ticking the box in the app changed nothing in a block
+ * until Obsidian was restarted (B97). `fields` itself (the whole object, as
+ * REST answers it) still replaces the map through `patchEntity`.
+ */
+export function patchOp<T extends object>(target: T, field: string, value: unknown): T {
+  const nested = /^fields\.(.+)$/.exec(field);
+  if (!nested) return patchEntity(target, { [field]: value } as Partial<T>);
+  const holder = target as { fields?: Record<string, unknown> };
+  // A new object, not a mutation: the store hands out references to the
+  // entity, and a reader may be comparing the map it saw last time.
+  holder.fields = { ...(holder.fields ?? {}), [nested[1]]: value };
+  return target;
+}
+
 /** A complete task: the blank one, with whatever `raw` carries on top. */
 export function normalizeTask(raw: Partial<Task> & { id: string }): Task {
   return patchEntity(blankTask(raw.id), raw);

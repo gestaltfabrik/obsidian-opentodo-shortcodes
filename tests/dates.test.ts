@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { todayStr, addDays, localDateStr, dueEquals, isValidDateStr } from "../src/dates";
+import { addDays, localDateStr, dueEquals, isValidDateStr } from "../src/dates";
+import type { DueDate } from "../src/types";
 
 describe("dates helpers (local timezone)", () => {
   it("localDateStr formats with zero-padding", () => {
@@ -7,9 +8,9 @@ describe("dates helpers (local timezone)", () => {
     expect(localDateStr(new Date(2026, 10, 25))).toBe("2026-11-25");
   });
 
-  it("todayStr uses the LOCAL date, not UTC", () => {
-    // Construct a moment where local and UTC dates differ, regardless of
-    // the machine's timezone: 23:30 local on day D.
+  it("localDateStr reads the LOCAL day, not the UTC one", () => {
+    // The rule todayStr() depends on: built from a moment where local and UTC
+    // dates differ, whatever the machine's timezone is. 23:30 local on day D.
     const d = new Date(2026, 11, 5, 23, 30);
     expect(localDateStr(d)).toBe("2026-12-05");
     // In UTC this instant is already 2026-12-06 (for UTC+ zones) — if
@@ -48,7 +49,12 @@ describe("dueEquals", () => {
   });
 
   it("treats an absent time and an explicit null alike", () => {
-    expect(dueEquals({ date: "2026-12-05" }, { date: "2026-12-05", time: null })).toBe(true);
+    // The API documents `time?` (never null), but a cache written by an older
+    // version or a drifted payload can carry an explicit null: dueEquals reads
+    // it with `?? null`, so both shapes compare equal. The cast stands for
+    // that payload, which the type deliberately does not admit.
+    const explicitNull = { date: "2026-12-05", time: null } as unknown as DueDate;
+    expect(dueEquals({ date: "2026-12-05" }, explicitNull)).toBe(true);
   });
 
   it("only two missing due dates are equal", () => {

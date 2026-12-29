@@ -293,6 +293,40 @@ describe("parseFilter", () => {
       op: "=",
       value: { kind: "month", year: 2026, month: 12 },
     });
+    // 2026 is a long year (53 ISO weeks), 2025 is not.
+    expect(parseFilter("due = 2026-W53")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "week", year: 2026, week: 53 },
+    });
+  });
+
+  it("refuse un mois ou une semaine qui n'existent pas (B93)", () => {
+    // Acceptes puis resolus a null, ces filtres ne matchaient rien en
+    // silence : le bloc disait « Aucune tache ne correspond » au lieu de
+    // montrer une erreur de filtre, contrairement a une date impossible.
+    for (const code of ["2025-W53", "2026-W00", "2026-W54", "2026-13", "2026-00"]) {
+      expect(() => parseFilter(`due = ${code}`), code).toThrow(/date/i);
+      expect(() => parseFilter(`due >= ${code}`), code).toThrow(/date/i);
+    }
+  });
+
+  it("refuse aussi une periode de sector: qui n'existe pas (B98)", () => {
+    // Meme trou que B93, reste ouvert sur `sector:` : la periode etait relue
+    // telle quelle et ne comparait qu'une chaine, donc le filtre ne matchait
+    // rien en silence. Un trimestre, lui, existe toujours.
+    for (const code of ["2025-W53", "2026-W00", "2026-W54", "2026-13", "2026-00"]) {
+      expect(() => parseFilter(`sector: ${code}`), code).toThrow(/sector|secteur/i);
+    }
+    expect(parseFilter("sector: 2026-W53")).toEqual({
+      type: "sector",
+      value: { kind: "raw", period: "2026-W53" },
+    });
+    expect(parseFilter("sector: 2026-12")).toEqual({
+      type: "sector",
+      value: { kind: "raw", period: "2026-12" },
+    });
   });
 
   // ─── Search / section / energy ───

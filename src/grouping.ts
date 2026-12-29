@@ -24,22 +24,37 @@ export interface TaskGroup {
  * Groups come in order: the tasks without a section first, then the sections
  * in the order the filter produced them.
  */
-export function groupBySection(tasks: Task[], subtasks: boolean): TaskGroup[] {
+export function groupBySection(
+  tasks: Task[],
+  subtasks: boolean,
+  /**
+   * The section a task belongs to, as the caller resolves it. The renderer
+   * passes the filter's own rule (`sectionOf` in the evaluator): a section
+   * that was deleted, archived or belongs to another project counts as none,
+   * so the group and its header cannot name a section the filter denies
+   * (B90). Defaults to the raw `section_id`.
+   */
+  resolveSection: (task: Task) => string | null = (task) => task.section_id ?? null,
+): TaskGroup[] {
   const { roots, children } = splitRoots(tasks, subtasks);
 
   const groups: TaskGroup[] = [];
   const bySection = new Map<string, TaskGroup>();
+  // Resolved once per root: both loops below must agree on the answer.
+  const resolved = new Map<string, string | null>();
+  for (const task of roots) resolved.set(task.id, resolveSection(task));
   const add = (task: Task) => {
-    const key = task.section_id ?? "";
+    const sectionId = resolved.get(task.id) ?? null;
+    const key = sectionId ?? "";
     let group = bySection.get(key);
     if (!group) {
-      group = { sectionId: task.section_id ?? null, roots: [], children };
+      group = { sectionId, roots: [], children };
       bySection.set(key, group);
       groups.push(group);
     }
     group.roots.push(task);
   };
-  for (const task of roots) if (!task.section_id) add(task);
-  for (const task of roots) if (task.section_id) add(task);
+  for (const task of roots) if (!resolved.get(task.id)) add(task);
+  for (const task of roots) if (resolved.get(task.id)) add(task);
   return groups;
 }

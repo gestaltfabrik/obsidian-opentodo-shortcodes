@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { quoteNameIfNeeded } from "../src/blockbuilder";
+import { buildFilterCode, quoteNameIfNeeded } from "../src/blockbuilder";
 import { parseFilter } from "../src/filter/parser";
+import type { BuilderCondition } from "../src/blockbuilder";
 
 /**
  * The block builder writes `#project` and `@label` into the filter code. A
@@ -56,5 +57,63 @@ describe("quoteNameIfNeeded", () => {
     });
     // What the builder used to emit: `&` ends the term, `D` is left over.
     expect(() => parseFilter("@R&D & p1")).toThrow();
+  });
+});
+
+/**
+ * The code the modal inserts is generated from the conditions the user
+ * picked. Every value the parser would cut short has to be quoted, the text
+ * of a search and the name of a section included (B92).
+ */
+describe("buildFilterCode", () => {
+  const condition = (type: BuilderCondition["type"], value: string): BuilderCondition => ({
+    type,
+    op: "=",
+    value,
+  });
+  const code = (...conditions: BuilderCondition[]) => buildFilterCode(conditions, "and");
+
+  it("reads back a section name or a search text with grammar characters", () => {
+    // `&` ended the term: `section:R&D` parsed as `section:R` then `D`.
+    for (const value of ["R&D", "a|b", "wow!", "(x)", "a=b", "a<b", "a>b"]) {
+      expect(parseFilter(code(condition("section", value)))).toEqual({
+        type: "section",
+        name: value,
+      });
+      expect(parseFilter(code(condition("search", value)))).toEqual({
+        type: "search",
+        field: "both",
+        text: value,
+      });
+    }
+  });
+
+  it("leaves a plain name and a multi-word text readable as they were", () => {
+    expect(code(condition("section", "In Progress"))).toBe('section:"In Progress"');
+    expect(parseFilter(code(condition("search", "invoice")))).toEqual({
+      type: "search",
+      field: "both",
+      text: "invoice",
+    });
+  });
+
+  it("keeps the whole filter parseable when conditions are combined", () => {
+    const filter = buildFilterCode(
+      [condition("section", "R&D"), condition("priority", "p1")],
+      "or",
+    );
+    expect(parseFilter(filter)).toEqual({
+      type: "or",
+      left: { type: "section", name: "R&D" },
+      right: { type: "priority", value: 1 },
+    });
+  });
+
+  it("still quotes project and label names the same way", () => {
+    expect(code(condition("project", "R&D"), condition("label", "urgent"))).toBe(
+      '#"R&D" & @urgent',
+    );
+    // An empty value contributes nothing to the filter.
+    expect(code(condition("project", ""), condition("keyword", "overdue"))).toBe("overdue");
   });
 });

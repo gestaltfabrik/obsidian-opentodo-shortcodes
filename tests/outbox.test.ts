@@ -9,7 +9,7 @@ import {
   OutboxQueue,
   PENDING_ID_PREFIX,
 } from "../src/outbox";
-import type { OutboxOp, Task } from "../src/types";
+import type { OutboxOp, SyncOp, Task } from "../src/types";
 import { ApiError } from "../src/api";
 import type { OpenTodoAPI } from "../src/api";
 
@@ -219,6 +219,17 @@ describe("OutboxQueue", () => {
     ]);
   });
 
+  it("garde le titre de la tache dans le payload de la suppression (B101)", () => {
+    // La ligne quitte les cartes des la mise en file : le titre doit voyager
+    // avec l'op, sinon une suppression refusee plus tard est annoncee sans
+    // nom. Le DELETE lui-meme n'envoie aucun corps.
+    const queue = new OutboxQueue();
+    const op = queue.enqueueDelete("t1", "Pain de mie");
+    expect(op.payload).toEqual({ title: "Pain de mie" });
+    // Sans titre connu (la tache n'est plus dans le store), le payload reste vide.
+    expect(queue.enqueueDelete("t2").payload).toEqual({});
+  });
+
   it("cancelling a creation takes its queued subtree and the ops pointing at it", () => {
     const queue = new OutboxQueue();
     queue.enqueueCreate({ title: "Parent" }, "p");
@@ -297,7 +308,12 @@ describe("isNetworkError", () => {
 function fakeApi() {
   const state = {
     offline: false,
-    failure: null as ApiError | null,
+    /**
+     * What every call throws. An ApiError for a status, but the API also
+     * throws a plain Error (a 2xx whose body is not JSON, see api.ts), which
+     * classifyError reads from its message.
+     */
+    failure: null as Error | null,
     createCalls: [] as Array<{ payload: Partial<Task> & { title: string }; key?: string }>,
     updateCalls: [] as Array<{ id: string; patch: Partial<Task> }>,
     deleteCalls: [] as string[],
@@ -1108,6 +1124,29 @@ describe("SyncEngine offline outbox: updates and deletes", () => {
     expect(events.errors).toHaveLength(1);
     expect(engine.tasks.get("srv-1")?.title).toBe("Milk");
     expect(engine.tasks.get("srv-1")?.queued).toBeUndefined();
+  });
+
+  it("nomme la tache dans la notice d'une suppression refusee, meme sans GET de restauration (B101)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Pain de mie" });
+    await engine.pushDeleteTask("srv-1");
+    // La ligne a deja quitte les cartes : le titre n'est plus dans le store.
+    expect(engine.tasks.has("srv-1")).toBe(false);
+
+    api.state.offline = false;
+    // Refus definitif de la suppression, et le GET qui devrait rapporter la
+    // tache est refuse lui aussi : le titre ne peut venir que de l'op.
+    api.state.failureFor = (kind) =>
+      kind === "delete" || kind === "get"
+        ? new ApiError(403, "OpenTodo API 403: forbidden", "forbidden")
+        : null;
+    await engine.refresh();
+
+    expect(events.errors).toHaveLength(1);
+    expect(events.errors[0].title).toBe("Pain de mie");
+    expect(engine.pendingCount).toBe(0);
   });
 
   it("keeps a queued deletion when the server only refuses the update token", async () => {

@@ -114,6 +114,16 @@ export function acceptsPrefix(prefix: "#" | "@", prefixes?: Array<"#" | "@">): b
 }
 
 /**
+ * True when a name carries a double quote. The quick-add syntax cannot write
+ * such a name back (the quote opens the quoted form of a token), so it is
+ * refused everywhere a name is created: the popup never offers it
+ * (`createCandidate`, B87) and the create modals refuse it (B102).
+ */
+export function nameHasQuote(name: string): boolean {
+  return name.includes('"');
+}
+
+/**
  * The name the popup may offer to create, or null when it must not be
  * offered: too short (2 characters minimum, trimmed), no letter at all
  * ("#42", "#2024" is a ticket reference, not a project) or an existing name
@@ -126,7 +136,7 @@ export function createCandidate(typed: string, matches: string[]): string | null
   if (!/\p{L}/u.test(name)) return null;
   // A quote cannot be written back in the quick-add syntax (it opens the
   // quoted form), so a name carrying one would be unusable.
-  if (name.includes('"')) return null;
+  if (nameHasQuote(name)) return null;
   const lower = name.toLowerCase();
   return matches.some((n) => n.toLowerCase() === lower) ? null : name;
 }

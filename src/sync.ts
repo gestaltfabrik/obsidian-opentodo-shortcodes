@@ -29,6 +29,7 @@ import {
   normalizeTask,
   normalizeTimeEntry,
   patchEntity,
+  patchOp,
 } from "./entities";
 import { classifyError, errorMessage, isOfflineFailure } from "./neterror";
 import { normalizeCache } from "./pluginstate";
@@ -233,9 +234,25 @@ export class SyncEngine implements SyncStore {
    * the queued patches applied on top of the tasks they touch (a task
    * created offline then edited shows the edited version), a queued deletion
    * hidden, and the `queued` flag that badges the rows still waiting.
+   *
+   * The only writer of those two flags (R24): every mutation of the queue
+   * calls this instead of editing the row or the flag itself, so the local
+   * view cannot drift from the queue. It also drops a placeholder row whose
+   * creation left the queue (cancelled, or sent: its real task took over).
    */
   private materializeOutbox() {
-    for (const task of this.tasks.values()) delete task.queued;
+    const queuedCreates = new Set<string>();
+    for (const op of this.outbox.content) {
+      if (op.kind === "create") queuedCreates.add(pendingTaskId(op));
+    }
+    for (const id of [...this.tasks.keys()]) {
+      if (isPendingTaskId(id) && !queuedCreates.has(id)) this.tasks.delete(id);
+    }
+    for (const task of this.tasks.values()) {
+      delete task.queued;
+      // A real task is never pending: a stray flag (an older cache) goes.
+      if (!isPendingTaskId(task.id)) delete task.pending;
+    }
     for (const op of this.outbox.content) {
       if (op.kind === "create") this.tasks.set(pendingTaskId(op), pendingTaskFromOp(op));
     }
@@ -784,11 +801,13 @@ export class SyncEngine implements SyncStore {
   /**
    * One op = one field written on the entity, which is created blank when this
    * device has never seen it. The merge itself lives in entities.ts
-   * (`patchEntity`): this is the only place a dynamic field name is written.
+   * (`patchOp`, which also folds the per-key `fields.<id>` values into the
+   * task's `fields` map): this is the only place a dynamic field name is
+   * written.
    */
   private applyEntityOp<T extends Entity>(map: Map<string, T>, op: SyncOp, blank: (id: string) => T) {
     const entity = map.get(op.entityId) ?? blank(op.entityId);
-    map.set(op.entityId, patchEntity(entity, { [op.field]: op.value } as Partial<T>));
+    map.set(op.entityId, patchOp(entity, op.field, op.value));
   }
 
   /** Last failure reported by the exchange loop (see warnExchangeFailure). */
@@ -988,17 +1007,19 @@ export class SyncEngine implements SyncStore {
   private cancelQueuedCreate(pendingId: string): boolean {
     const doomed = this.outbox.cancelCreate(pendingId);
     if (!doomed) return false;
-    for (const id of doomed) this.tasks.delete(id);
+    // The rows go with the ops: materializeOutbox drops every placeholder row
+    // that no queued creation backs any more (R24).
+    this.materializeOutbox();
     return true;
   }
 
   /** Keep a failed creation in the outbox and show a placeholder right away. */
   private queueCreate(payload: Partial<Task> & { title: string }, key: string): Task {
     const op = this.outbox.enqueueCreate(payload, key);
-    const pending = pendingTaskFromOp(op);
-    this.tasks.set(pending.id, pending);
+    this.materializeOutbox();
     this.notifyListeners();
-    return pending;
+    // The placeholder row materializeOutbox just laid down for this op.
+    return this.tasks.get(pendingTaskId(op))!;
   }
 
   /**
@@ -1199,10 +1220,15 @@ export class SyncEngine implements SyncStore {
     this.tasks.delete(target);
   }
 
-  /** Task title shown in the notices about a queued op. */
+  /**
+   * Task title shown in the notices about a queued op. A queued deletion
+   * carries its title in the payload: the row leaves the blocks as soon as
+   * the deletion is queued, and a refused deletion whose restore GET also
+   * fails would otherwise be announced with no name at all (B101).
+   */
   private opTitle(op: OutboxOp): string {
     if (op.kind === "create") return op.payload.title ?? "";
-    return (op.taskId ? this.tasks.get(op.taskId)?.title : undefined) ?? op.payload.title ?? "";
+    return (op.taskId ? this.tasks.get(op.taskId)?.title : undefined) || op.payload.title || "";
   }
 
   async pushCreateTask(task: Partial<Task> & { title: string }): Promise<Task> {
@@ -1318,11 +1344,9 @@ export class SyncEngine implements SyncStore {
   /** Keep a change in the outbox (folded into the pending patch) and apply it locally. */
   private queueUpdate(taskId: string, patch: Partial<Task>): WriteOutcome {
     this.outbox.enqueueUpdate(taskId, patch);
-    const task = this.tasks.get(taskId);
-    if (task) {
-      patchEntity(task, patch);
-      task.queued = true;
-    }
+    // The fields and the queued flag come from the queue, through the one
+    // writer (R24): the row reads exactly what the replay will send.
+    this.materializeOutbox();
     this.notifyCacheChange();
     this.notifyListeners();
     return "queued";
@@ -1398,8 +1422,11 @@ export class SyncEngine implements SyncStore {
 
   /** Keep a deletion in the outbox; the row disappears right away. */
   private queueDelete(taskId: string): WriteOutcome {
-    this.outbox.enqueueDelete(taskId);
-    this.tasks.delete(taskId);
+    // The row leaves the blocks here, so the op keeps the title: a refusal
+    // reported at the next replay still names the task (B101).
+    this.outbox.enqueueDelete(taskId, this.tasks.get(taskId)?.title ?? "");
+    // The row goes with the op (materializeOutbox hides a queued deletion).
+    this.materializeOutbox();
     this.notifyCacheChange();
     this.notifyListeners();
     return "queued";
@@ -1443,9 +1470,16 @@ export class SyncEngine implements SyncStore {
 
   getProjectAncestors(projectId: string): string[] {
     const ids: string[] = [projectId];
+    // A walk over local data must end: the REST routes refuse a cycle of
+    // projects, but a state.json restored or edited, or an op log the server
+    // accepted without the tree check, can still hold one, and the recursive
+    // `##Project` filter and the custom-field lookup run this for every task
+    // on the main thread (B89). Same guard as descendantIds().
+    const seen = new Set<string>(ids);
     let current = this.projects.get(projectId);
-    while (current?.parent_id) {
+    while (current?.parent_id && !seen.has(current.parent_id)) {
       ids.push(current.parent_id);
+      seen.add(current.parent_id);
       current = this.projects.get(current.parent_id);
     }
     return ids;

@@ -3,7 +3,9 @@ import type { strings as frStrings, templates as frTemplates } from "./fr";
 export const strings: typeof frStrings = {
   "loading": "Caricamento…",
   "empty": "Nessuna attività corrisponde a questo filtro.",
+  "not-connected": "Non connesso: inserisci l'indirizzo del server e il token API nelle impostazioni del plugin.",
   "retry": "Riprova",
+  "open-settings": "Connetti",
   "refresh": "Aggiorna",
   "edit-task": "Modifica attività…",
   "view-on-server": "Vedi sul server",
@@ -63,6 +65,7 @@ export const strings: typeof frStrings = {
   "create-project.placeholder": "Nome del progetto",
   "create-label.placeholder": "Nome dell'etichetta",
   "name-modal.hint": "Invio per creare · Esc per chiudere",
+  "name-modal.quote": "Un nome non può contenere virgolette",
   "quickadd.title": "Aggiungi un'attività",
   "quickadd.placeholder": "Titolo… (#progetto @etichetta p1 domani accettati)",
   "quickadd.hint": "Invio per creare · Esc per chiudere. Senza #progetto o data, l'attività va in arrivo.",

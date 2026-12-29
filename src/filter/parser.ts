@@ -1,3 +1,4 @@
+import { isValidIsoWeek } from "./datevalue";
 import { matchDatePhrase, matchPeriodWords } from "../localized-dates";
 import type { PeriodPrefix, PeriodUnit } from "../localized-dates";
 import { DAY_WORDS, DAY_WORD_SPELLINGS, WEEKDAY_WORDS, weekdayName } from "../localized-dates";
@@ -14,7 +15,7 @@ export type FilterNode =
   | { type: "priority"; value: number }
   | { type: "comparison"; field: string; op: CompareOp; value: DateValue }
   | { type: "keyword"; name: KeywordName }
-  | { type: "search"; field: "title" | "notes" | "both"; text: string }
+  | { type: "search"; field: "notes" | "both"; text: string }
   | { type: "section"; name: string }
   | { type: "energy"; value: "deep" | "medium" | "low" }
   | { type: "assignee"; value: string }
@@ -101,7 +102,8 @@ const KEYWORD_SPELLINGS = {
   area: ["area", "domaine"],
   // `tracked` and `tracked occurrence` are read by their own branch in
   // parseAtom (they take an optional duration): the names live here so
-  // KeywordName carries them and evalKeyword stays exhaustive.
+  // KeywordName carries them and evalKeyword stays exhaustive, and the
+  // branch reads its spellings from this table too (R21).
   tracked: ["tracked", "suivi"],
   "tracked occurrence": ["tracked occurrence"],
 } as const satisfies Record<string, readonly string[]>;
@@ -150,9 +152,33 @@ const MULTI_WORD_KEYWORDS = KEYWORD_ENTRIES.filter((e) => e.spelling.includes(" 
   (a, b) => b.spelling.length - a.spelling.length,
 );
 
+/**
+ * The spellings that introduce a `tracked` filter, longest first so that
+ * "tracked occurrence" is not eaten by "tracked" alone: read from
+ * KEYWORD_SPELLINGS so adding a spelling to the table extends the branch with
+ * a duration as well (R21).
+ */
+const TRACKED_SPELLINGS: { spelling: string; occurrence: boolean }[] = [
+  ...KEYWORD_SPELLINGS["tracked occurrence"].map((spelling) => ({ spelling, occurrence: true })),
+  ...KEYWORD_SPELLINGS.tracked.map((spelling) => ({ spelling, occurrence: false })),
+].sort((a, b) => b.spelling.length - a.spelling.length);
+
 const SINGLE_WORD_KEYWORDS = KEYWORD_ENTRIES.filter((e) => !e.spelling.includes(" "));
 
 const COMPARE_FIELDS = new Set(["due", "created", "deadline", "start", "completed"]);
+
+/**
+ * The `no …` spellings of the named fields, as the values a date comparison
+ * accepts: derived from NO_FIELD_SPELLINGS, so a spelling added to the table
+ * works bare and after `due =` / `deadline =` / `start =` alike (R27).
+ */
+function noFieldValuesFor(fields: NoFieldName[]): Record<string, NoFieldName> {
+  const values: Record<string, NoFieldName> = {};
+  for (const field of fields) {
+    for (const spelling of NO_FIELD_SPELLINGS[field]) values[spelling] = field;
+  }
+  return values;
+}
 
 /**
  * `due = no date` is how people write the `no date` keyword: for each date
@@ -161,17 +187,18 @@ const COMPARE_FIELDS = new Set(["due", "created", "deadline", "start", "complete
  * no absence to name (a task always has both once it exists).
  */
 const NO_FIELD_VALUES: Record<string, Record<string, NoFieldName>> = {
-  due: { "no date": "date", "no time": "time", "sans date": "date", "sans heure": "time" },
-  deadline: { "no deadline": "deadline", "sans échéance": "deadline" },
-  start: { "no start": "start" },
+  due: noFieldValuesFor(["date", "time"]),
+  deadline: noFieldValuesFor(["deadline"]),
+  start: noFieldValuesFor(["start"]),
 };
 
 /**
  * `start = someday`: the one value of `start` no date can spell. It reads as
  * the `someday` keyword, which is what the evaluator knows. `start = no start`,
- * the other absence, goes through `noField` above.
+ * the other absence, goes through `noField` above. The spellings are the
+ * keyword's own (R27).
  */
-const SOMEDAY_VALUES = ["un de ces jours", "someday", "un jour"];
+const SOMEDAY_VALUES: readonly string[] = KEYWORD_SPELLINGS.someday;
 
 class ParseError extends Error {
   constructor(
@@ -370,15 +397,15 @@ function parseAtom(s: TokenStream): FilterNode {
 
   // `tracked`, `tracked occurrence`, with an optional duration comparison:
   // read before the keywords, because `tracked > 1h` starts with the word
-  // `tracked` (which bare is the keyword "at least one minute"). The position
+  // `tracked` (which bare is the keyword "at least one minute"). The
+  // spellings come from TRACKED_SPELLINGS (the keyword table), the position
   // is restored when no comparison follows, so the keyword table still gets
   // the bare word.
   {
     const savedPos = s.pos;
-    const word = s.matchWord("tracked") ? "tracked" : s.matchWord("suivi") ? "suivi" : null;
-    if (word) {
-      let occurrence = false;
-      if (s.matchWord("occurrence")) occurrence = true;
+    const head = TRACKED_SPELLINGS.find((e) => s.matchWord(e.spelling));
+    if (head) {
+      const occurrence = head.occurrence || s.matchWord("occurrence");
       const afterKeyword = s.pos;
       s.skipWhitespace();
       const op = tryReadOp(s);
@@ -604,11 +631,34 @@ function sectorNode(s: TokenStream): FilterNode {
   }
   const raw = s.remaining().match(/^(\d{4}-(?:W\d{2}|\d{2}|Q[1-4]))(?!\d)/i);
   if (raw) {
+    const period = raw[1].toUpperCase();
+    // A week or a month that does not exist is refused here, like an
+    // impossible month in `due = 2026-13` (B93): let through, it would only
+    // compare a string and match nothing in silence (B98).
+    if (!sectorPeriodExists(period)) {
+      throw new ParseError(tp("invalid-sector")(period), s.pos + 1);
+    }
     s.pos += raw[0].length;
-    return { type: "sector", value: { kind: "raw", period: raw[1].toUpperCase() } };
+    return { type: "sector", value: { kind: "raw", period } };
   }
   const word = s.remaining().split(/[\s&|!()=<>]/)[0] ?? "";
   throw new ParseError(tp("invalid-sector")(word), s.pos + 1);
+}
+
+/**
+ * Whether a stored period names a real week or month: `2026-11` is a month,
+ * `2026-W44` an ISO week that must exist (2025-W53 does not). A quarter
+ * (`2026-Q4`) always exists.
+ */
+function sectorPeriodExists(period: string): boolean {
+  const week = period.match(/^(\d{4})-W(\d{2})$/);
+  if (week) return isValidIsoWeek(Number(week[1]), Number(week[2]));
+  const month = period.match(/^(\d{4})-(\d{2})$/);
+  if (month) {
+    const m = Number(month[2]);
+    return m >= 1 && m <= 12;
+  }
+  return true;
 }
 
 /**
@@ -901,15 +951,27 @@ function readDateValue(s: TokenStream): DateValue {
   // YYYY-Www (week)
   const weekMatch = s.remaining().match(/^(\d{4})-W(\d{2})/i);
   if (weekMatch) {
+    const year = Number(weekMatch[1]);
+    const week = Number(weekMatch[2]);
+    // 2025-W53 names no week (2025 has 52 of them): refused here, like an
+    // impossible day, instead of being accepted and matching nothing (B93).
+    if (!isValidIsoWeek(year, week)) {
+      throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
+    }
     s.pos += weekMatch[0].length;
-    return { kind: "week", year: Number(weekMatch[1]), week: Number(weekMatch[2]) };
+    return { kind: "week", year, week };
   }
 
   // YYYY-MM (month)
   const monthMatch = s.remaining().match(/^(\d{4})-(\d{2})(?!\d)/);
   if (monthMatch) {
+    const month = Number(monthMatch[2]);
+    // 2026-13 and 2026-00 are not months: same reason as above (B93).
+    if (month < 1 || month > 12) {
+      throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);
+    }
     s.pos += monthMatch[0].length;
-    return { kind: "month", year: Number(monthMatch[1]), month: Number(monthMatch[2]) };
+    return { kind: "month", year: Number(monthMatch[1]), month };
   }
 
   throw new ParseError(tp("expected-date")(s.pos + 1), s.pos + 1);

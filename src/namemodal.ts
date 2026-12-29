@@ -1,11 +1,34 @@
 import { App, Modal } from "obsidian";
 import { t, tf } from "./i18n";
+import { nameHasQuote } from "./autocomplete";
+
+/**
+ * Why a name cannot be created, or null when it can (trimmed name, `existing`
+ * being the names of the same kind already on the server).
+ *
+ * Two rules: a name holding a double quote is refused, because the quick-add
+ * syntax could not write it back (it opens the quoted form), so the project
+ * or label would be unusable in a block (B102, the rule `createCandidate`
+ * already applied to the popup); and an exact match ignoring case is refused,
+ * so a look-alike is not created by mistake. Pure function, unit-tested.
+ */
+export function nameProblem(
+  name: string,
+  existing: string[],
+): "empty" | "quote" | "duplicate" | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "empty";
+  if (nameHasQuote(trimmed)) return "quote";
+  const lower = trimmed.toLowerCase();
+  return existing.some((n) => n.toLowerCase() === lower) ? "duplicate" : null;
+}
 
 /**
  * One-field modal asking for a name: the "Create a project" and "Create a
  * label" commands. While typing, the existing names of that kind that
- * contain the text are listed, and an exact match (ignoring case) is
- * refused, so a look-alike is not created by mistake.
+ * contain the text are listed; a name the plugin could not use (a double
+ * quote, B102) or an exact match ignoring case is refused (`nameProblem`),
+ * so a look-alike is not created by mistake.
  */
 export class NameModal extends Modal {
   private busy = false;
@@ -42,19 +65,23 @@ export class NameModal extends Modal {
     const trimmed = () => input.value.trim();
 
     /** The existing name that already is what was typed, ignoring case. */
-    const duplicate = (): string | null => {
-      const name = trimmed().toLowerCase();
-      if (!name) return null;
-      return this.opts.existing().find((n) => n.toLowerCase() === name) ?? null;
-    };
+    const existingMatch = (name: string): string | null =>
+      this.opts.existing().find((n) => n.toLowerCase() === name.toLowerCase()) ?? null;
 
     const refresh = () => {
       hints.empty();
       const name = trimmed();
-      okBtn.disabled = name.length === 0;
+      const problem = nameProblem(name, this.opts.existing());
+      okBtn.disabled = problem !== null;
       if (!name) return;
-      const dup = duplicate();
-      if (dup) hints.createDiv({ cls: "opentodo-name-exists", text: tf("name-modal.exists")(dup) });
+      if (problem === "quote") {
+        // Refused here, not only on submit: a name with a double quote cannot
+        // be typed back in a block's quick-add field (B102).
+        hints.createDiv({ cls: "opentodo-name-exists", text: t("name-modal.quote") });
+      } else if (problem === "duplicate") {
+        const dup = existingMatch(name) ?? name;
+        hints.createDiv({ cls: "opentodo-name-exists", text: tf("name-modal.exists")(dup) });
+      }
       const lower = name.toLowerCase();
       const matches = this.opts.existing().filter((n) => n.toLowerCase().includes(lower));
       if (matches.length > 0) {
@@ -69,7 +96,7 @@ export class NameModal extends Modal {
       if (this.busy) return;
       const name = trimmed();
       if (!name) return;
-      if (duplicate()) {
+      if (nameProblem(name, this.opts.existing()) !== null) {
         refresh();
         input.focus();
         return;

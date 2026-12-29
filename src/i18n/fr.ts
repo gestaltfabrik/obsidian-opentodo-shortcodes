@@ -1,7 +1,9 @@
 export const strings = {
   "loading": "Chargement…",
   "empty": "Aucune tâche ne correspond à ce filtre.",
+  "not-connected": "Non connecté : renseignez l'adresse du serveur et le jeton d'API dans les réglages du plugin.",
   "retry": "Réessayer",
+  "open-settings": "Se connecter",
   "refresh": "Rafraîchir",
   "edit-task": "Éditer la tâche…",
   "view-on-server": "Voir sur le serveur",
@@ -61,6 +63,7 @@ export const strings = {
   "create-project.placeholder": "Nom du projet",
   "create-label.placeholder": "Nom de l'étiquette",
   "name-modal.hint": "Entrée pour créer · Échap pour fermer",
+  "name-modal.quote": "Un nom ne peut pas contenir de guillemet",
   "quickadd.title": "Ajouter une tâche",
   "quickadd.placeholder": "Titre… (#projet @étiquette p1 demain acceptés)",
   "quickadd.hint": "Entrée pour créer · Échap pour fermer. Sans #projet ni date, la tâche va dans la boîte de réception.",

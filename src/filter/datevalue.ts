@@ -71,13 +71,44 @@ function resolvePeriod(prefix: PeriodPrefix, unit: PeriodUnit): ResolvedDate {
     return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
   }
 
-  const currentQuarter = Math.floor(now.getMonth() / 3);
-  const targetQuarter = currentQuarter + offset;
-  const year = now.getFullYear();
-  const startMonth = targetQuarter * 3;
+  // Quarters are numbered 1 to 4 here; the sum can leave that range (next
+  // quarter of Q4, last quarter of Q1): Date() rolls the month over into the
+  // neighbouring year.
+  const quarter = Math.floor(now.getMonth() / 3) + 1 + offset;
+  return resolveQuarter(now.getFullYear(), quarter);
+}
+
+/** The date range of a quarter (1 to 4) of a year, from its first to its last day. */
+function resolveQuarter(year: number, quarter: number): ResolvedDate {
+  const startMonth = (quarter - 1) * 3;
   const start = new Date(year, startMonth, 1);
   const end = new Date(year, startMonth + 3, 0);
   return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+}
+
+/** A stored sector period, read once: "2026-W44", "2026-11" or "2026-Q4". */
+interface StoredSector {
+  unit: PeriodUnit;
+  year: number;
+  /** Week, month (1 to 12) or quarter (1 to 4), by unit. */
+  value: number;
+}
+
+/**
+ * Reads the three stored forms a `sector:` value may take, or null when the
+ * string names none. The one parse both the range (`resolveSector`) and the
+ * unit comparison (`sectorUnit`) read (R23): three regexes served one caller
+ * each, so adding a form meant three coordinated edits.
+ */
+function parseStoredSector(period: string): StoredSector | null {
+  const upper = period.trim().toUpperCase();
+  let m = upper.match(/^(\d{4})-W(\d{2})$/);
+  if (m) return { unit: "week", year: Number(m[1]), value: Number(m[2]) };
+  m = upper.match(/^(\d{4})-(\d{2})$/);
+  if (m) return { unit: "month", year: Number(m[1]), value: Number(m[2]) };
+  m = upper.match(/^(\d{4})-Q([1-4])$/);
+  if (m) return { unit: "quarter", year: Number(m[1]), value: Number(m[2]) };
+  return null;
 }
 
 /**
@@ -85,29 +116,21 @@ function resolvePeriod(prefix: PeriodPrefix, unit: PeriodUnit): ResolvedDate {
  * (month) or "2026-Q4" (quarter), or null when the string names none.
  */
 export function resolveSector(period: string): ResolvedDate | null {
-  const upper = period.trim().toUpperCase();
-  let m = upper.match(/^(\d{4})-W(\d{2})$/);
-  if (m) return resolveWeek(Number(m[1]), Number(m[2]));
-  m = upper.match(/^(\d{4})-(\d{2})$/);
-  if (m) return resolveMonth(Number(m[1]), Number(m[2]));
-  m = upper.match(/^(\d{4})-Q([1-4])$/);
-  if (m) {
-    const year = Number(m[1]);
-    const quarter = Number(m[2]);
-    const start = new Date(year, (quarter - 1) * 3, 1);
-    const end = new Date(year, (quarter - 1) * 3 + 3, 0);
-    return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+  const sector = parseStoredSector(period);
+  if (!sector) return null;
+  switch (sector.unit) {
+    case "week":
+      return resolveWeek(sector.year, sector.value);
+    case "month":
+      return resolveMonth(sector.year, sector.value);
+    case "quarter":
+      return resolveQuarter(sector.year, sector.value);
   }
-  return null;
 }
 
 /** The kind of period a stored sector names, or null. */
 function sectorUnit(period: string): PeriodUnit | null {
-  const upper = period.trim().toUpperCase();
-  if (/^\d{4}-W\d{2}$/.test(upper)) return "week";
-  if (/^\d{4}-\d{2}$/.test(upper)) return "month";
-  if (/^\d{4}-Q[1-4]$/.test(upper)) return "quarter";
-  return null;
+  return parseStoredSector(period)?.unit ?? null;
 }
 
 /**
@@ -150,6 +173,15 @@ function resolveMonth(year: number, month: number): ResolvedDate | null {
   const start = new Date(year, month - 1, 1);
   const end = new Date(year, month, 0);
   return { type: "range", start: msToDate(start.getTime()), end: msToDate(end.getTime()) };
+}
+
+/**
+ * Whether YYYY-Www names a real ISO week: 1 to 52, or 53 in a long year. The
+ * filter parser refuses the others at parse time, like an impossible date
+ * (B93), instead of accepting them and matching nothing in silence.
+ */
+export function isValidIsoWeek(year: number, week: number): boolean {
+  return isoWeekStart(year, week) !== null;
 }
 
 /** An explicit ISO week YYYY-Www (Monday to Sunday), or null when it does not exist. */
