@@ -20,7 +20,7 @@ jobs:
       pull-requests: write
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # No floating v5 tag upstream (checked 29/12/2026): pin the release tag.
       - name: Review dependencies
