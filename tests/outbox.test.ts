@@ -306,6 +306,8 @@ function fakeApi() {
     tasks: new Map<string, Task>(),
     /** Fail one specific call (kind, task id) instead of every one. */
     failureFor: null as null | ((kind: string, id?: string) => ApiError | null),
+    /** Ops the next exchange reports (empty by default). */
+    ops: [] as SyncOp[],
   };
   const fails = (kind: "create" | "update" | "delete" | "get", id?: string) => {
     if (state.offline) throw new Error("net::ERR_INTERNET_DISCONNECTED");
@@ -318,7 +320,7 @@ function fakeApi() {
     sync: async () => ({
       applied: 0,
       duplicates: 0,
-      ops: [],
+      ops: state.ops,
       cursor: 7,
       hasMore: false,
       serverTime: 1,
@@ -341,7 +343,9 @@ function fakeApi() {
       return { ...created };
     },
     updateTask: async (id: string, patch: Partial<Task>): Promise<Task> => {
-      state.updateCalls.push({ id, patch });
+      // Copie : le payload d'une op en file est mute apres coup (une edition
+      // qui se glisse dedans), ce qui fausserait ce qui a vraiment ete envoye.
+      state.updateCalls.push({ id, patch: { ...patch } });
       fails("update", id);
       const current = state.tasks.get(id) ?? {
         id,
@@ -1298,5 +1302,126 @@ describe("OutboxQueue.dropTask", () => {
     const after = seen.length;
     expect(queue.dropTask("srv-1")).toBe(false);
     expect(seen.length).toBe(after);
+  });
+});
+
+describe("file hors ligne : cas limites (revue du 28/12)", () => {
+  it("une creation refusee emporte la sous-tache en file derriere elle (B61)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+
+    const parent = await engine.pushCreateTask({ title: "Parent" });
+    const child = await engine.pushCreateSubtask(parent.id, "Enfant", {
+      projectId: null,
+      due: null,
+    });
+    expect(engine.pendingCount).toBe(2);
+
+    api.state.offline = false;
+    api.state.failure = new ApiError(400, "OpenTodo API 400: refus");
+    await engine.refresh();
+
+    // Une seule notice (le parent refuse), et la sous-tache ne part pas
+    // pointer sur un pending: mort.
+    expect(events.errors).toHaveLength(1);
+    expect(events.errors[0].item.payload.title).toBe("Parent");
+    expect(engine.pendingCount).toBe(0);
+    expect(engine.tasks.has(parent.id)).toBe(false);
+    expect(engine.tasks.has(child.id)).toBe(false);
+  });
+
+  it("une suppression rejouee qui repond 404 n'est pas annoncee comme un echec (B62)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1" });
+    await engine.pushDeleteTask("srv-1");
+
+    api.state.offline = false;
+    api.state.failureFor = (kind, id) =>
+      kind === "delete" && id === "srv-1" ? new ApiError(404, "OpenTodo API 404: not found") : null;
+    await engine.refresh();
+
+    // Comme deleteOne : deja supprimee la-bas, la suppression est faite.
+    expect(events.errors).toHaveLength(0);
+    expect(events.sent).toEqual([1]);
+    expect(engine.pendingCount).toBe(0);
+    expect(engine.tasks.has("srv-1")).toBe(false);
+  });
+
+  it("une op arrivee apres une suppression en file ne laisse pas de ligne vide (B60)", async () => {
+    const api = fakeApi();
+    const { engine } = makeEngine(api, [
+      { id: "d1", kind: "delete", taskId: "srv-1", payload: {}, createdAt: 1 },
+    ]);
+    // La suppression ne part pas encore (reseau), et une op pour la meme
+    // tache arrive par la synchro (autre appareil).
+    api.state.failureFor = (kind) =>
+      kind === "delete" ? new ApiError(0, "net::ERR_INTERNET_DISCONNECTED") : null;
+    api.state.ops = [
+      { id: "o1", entity: "task", entityId: "srv-1", field: "title", value: "revenu", ts: 2, device: "phone" },
+    ];
+
+    await engine.refresh();
+
+    expect(engine.tasks.has("srv-1")).toBe(false);
+  });
+
+  it("une edition faite pendant le rejeu d'une mise a jour n'est pas perdue (B53)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Titre" });
+    await engine.pushUpdateTask("srv-1", { title: "Premier" });
+    api.state.offline = false;
+    // L'essai hors ligne a deja ete compte : on ne garde que le rejeu.
+    api.state.updateCalls.length = 0;
+
+    // Le serveur retient sa reponse au premier PATCH le temps qu'une seconde
+    // edition arrive.
+    const realUpdate = api.updateTask;
+    let started!: () => void;
+    let release!: () => void;
+    const startedP = new Promise<void>((r) => { started = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    api.updateTask = async (id: string, patch: Partial<Task>) => {
+      const out = await realUpdate(id, patch);
+      if (patch.title === "Premier") {
+        started();
+        await gate;
+      }
+      return out;
+    };
+
+    const flush = engine.refresh();
+    await startedP;
+    // Pendant le vol, la seconde edition se glisse dans l'op en cours
+    // (OutboxQueue.enqueueUpdate fusionne dans le payload en attente).
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+    release();
+    await flush;
+
+    // Elle part dans un second PATCH au lieu de disparaitre avec l'op.
+    expect(api.state.updateCalls.map((c) => c.patch)).toEqual([
+      { title: "Premier" },
+      { priority: 1 },
+    ]);
+    expect(engine.pendingCount).toBe(0);
+    expect(engine.tasks.get("srv-1")!.title).toBe("Premier");
+    expect(engine.tasks.get("srv-1")!.priority).toBe(1);
+  });
+
+  it("envoie la priorite tapee dans le titre d'une sous-tache (B56)", async () => {
+    const api = fakeApi();
+    const { engine } = makeEngine(api);
+
+    await engine.pushCreateSubtask("parent-1", "Sub", {
+      projectId: "p1",
+      due: null,
+      priority: 1,
+    });
+
+    expect(api.state.createCalls[0].payload.priority).toBe(1);
   });
 });

@@ -726,31 +726,31 @@ describe("parseFilter - vocabulaire de l'app", () => {
       type: "customField",
       name: "cost",
       op: ">",
-      value: { kind: "number", value: 100 },
+      value: { kind: "number", value: 100, raw: "100" },
     });
     expect(parseFilter("cost <= 99.5")).toEqual({
       type: "customField",
       name: "cost",
       op: "<=",
-      value: { kind: "number", value: 99.5 },
+      value: { kind: "number", value: 99.5, raw: "99.5" },
     });
     expect(parseFilter('"Order date" <= friday')).toEqual({
       type: "customField",
       name: "Order date",
       op: "<=",
-      value: { kind: "date", value: { kind: "relative", name: "friday" } },
+      value: { kind: "date", value: { kind: "relative", name: "friday" }, raw: "friday" },
     });
     expect(parseFilter("paid = true")).toEqual({
       type: "customField",
       name: "paid",
       op: "=",
-      value: { kind: "bool", value: true },
+      value: { kind: "bool", value: true, raw: "true" },
     });
     expect(parseFilter('client = "Acme"')).toEqual({
       type: "customField",
       name: "client",
       op: "=",
-      value: { kind: "text", value: "Acme" },
+      value: { kind: "text", value: "Acme", raw: "Acme" },
     });
     expect(parseFilter("no client")).toEqual({ type: "noCustomField", name: "client" });
     // A grammar word is reached only quoted; bare it keeps its own meaning.
@@ -759,7 +759,22 @@ describe("parseFilter - vocabulaire de l'app", () => {
       type: "customField",
       name: "due",
       op: "<=",
-      value: { kind: "date", value: { kind: "relative", name: "tomorrow" } },
+      value: { kind: "date", value: { kind: "relative", name: "tomorrow" }, raw: "tomorrow" },
+    });
+    // `raw` garde le litteral tel quel : une valeur de champ texte qui
+    // ressemble a une date ou un nombre (`when = today`, `ref = 12345`) est
+    // lue comme une date ou un nombre, mais le texte tape reste disponible.
+    expect(parseFilter("when = today")).toEqual({
+      type: "customField",
+      name: "when",
+      op: "=",
+      value: { kind: "date", value: { kind: "relative", name: "today" }, raw: "today" },
+    });
+    expect(parseFilter("ref = 12345")).toEqual({
+      type: "customField",
+      name: "ref",
+      op: "=",
+      value: { kind: "number", value: 12345, raw: "12345" },
     });
     expect(() => parseFilter("no due")).toThrow();
     expect(() => parseFilter("budget")).toThrow();

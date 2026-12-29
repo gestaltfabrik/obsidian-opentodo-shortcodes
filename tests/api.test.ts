@@ -188,3 +188,13 @@ describe("OpenTodoAPI custom fields and tracked time", () => {
     expect(page.nextCursor).toBeUndefined();
   });
 });
+
+describe("listes REST sans cle (B64)", () => {
+  it("rend une liste vide quand la reponse 200 n'a pas la cle", async () => {
+    requestUrlStub.respond = () => fakeResponse(200, "{}");
+    await expect(api().getTasks()).resolves.toEqual([]);
+    await expect(api().getProjects()).resolves.toEqual([]);
+    await expect(api().getLabels()).resolves.toEqual([]);
+    await expect(api().getSections()).resolves.toEqual([]);
+  });
+});

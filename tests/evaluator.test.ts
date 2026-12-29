@@ -1155,6 +1155,26 @@ describe("evaluateFilter - vocabulaire des filtres de l'app (API 1.32)", () => {
     expect(filterTasks("budget > 10", e, tasks)).toEqual([]);
   });
 
+  it("custom fields: a text-like value that looks like a number, a boolean or a date (B58)", () => {
+    const e = vocabEngine();
+    e.fields.set("f1", { id: "f1", name: "when", type: "choice", project_id: "work", deleted_at: null });
+    e.fields.set("f2", { id: "f2", name: "ref", type: "text", project_id: "work", deleted_at: null });
+    e.fields.set("f4", { id: "f4", name: "for", type: "choices", project_id: "work", deleted_at: null });
+    const tasks = [
+      makeTask({
+        title: "values",
+        project_id: "work",
+        fields: { f1: "Today", f2: "2026-01-01", f4: "1\n2" },
+      }),
+    ];
+    // La valeur est lue comme une date, mais le champ choix compare le texte
+    // tape : « today » trouve l'option « Today ».
+    expect(filterTasks("when = today", e, tasks).map((t) => t.title)).toEqual(["values"]);
+    expect(filterTasks("ref = 2026-01-01", e, tasks).map((t) => t.title)).toEqual(["values"]);
+    expect(filterTasks("for = 1", e, tasks).map((t) => t.title)).toEqual(["values"]);
+    expect(filterTasks("when = tomorrow", e, tasks)).toEqual([]);
+  });
+
   it("custom fields: workspace, global and parent-project definitions", () => {
     const e = vocabEngine();
     // A workspace field of w1 (Home), not the default workspace (w2).

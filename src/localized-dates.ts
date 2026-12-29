@@ -198,17 +198,27 @@ export function matchPeriodWords(
   // French: (cette|ce|cet) (semaine|mois|trimestre) → this
   m = trimmed.match(/^(?:cette|ce|cet)\s+(semaine|mois|trimestre)(?![\p{L}\d])/iu);
   if (m) {
-    const unit = m[1] === "semaine" ? "week" : m[1] === "mois" ? "month" : "quarter";
-    return { prefix: "this", unit, length: m[0].length + leading };
+    return { prefix: "this", unit: frenchUnit(m[1]), length: m[0].length + leading };
   }
 
-  // French: (la|le) (semaine|mois|trimestre) (dernière|dernier|prochaine|prochain)
-  m = trimmed.match(/^(?:la|le)\s+(semaine|mois|trimestre)\s+(dernière?|prochaine?)(?![\p{L}\d])/iu);
+  // French: (la|le) (semaine|mois|trimestre) (dernier|dernière|prochain|prochaine)
+  m = trimmed.match(
+    /^(?:la|le)\s+(semaine|mois|trimestre)\s+(derni(?:er|ère)|prochain(?:e)?)(?![\p{L}\d])/iu,
+  );
   if (m) {
-    const unit = m[1] === "semaine" ? "week" : m[1] === "mois" ? "month" : "quarter";
-    const prefix = m[2].startsWith("derni") ? "last" : "next";
-    return { prefix, unit, length: m[0].length + leading };
+    const prefix = m[2].toLowerCase().startsWith("derni") ? "last" : "next";
+    return { prefix, unit: frenchUnit(m[1]), length: m[0].length + leading };
   }
 
   return null;
+}
+
+/**
+ * The unit of a French period phrase. The regexes match case-insensitively,
+ * so the captured word has to be lowercased here too: "Cette Semaine" used
+ * to fall through the "semaine" test and read as a quarter.
+ */
+function frenchUnit(word: string): PeriodUnit {
+  const w = word.toLowerCase();
+  return w === "semaine" ? "week" : w === "mois" ? "month" : "quarter";
 }

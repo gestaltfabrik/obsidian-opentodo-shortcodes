@@ -574,6 +574,29 @@ describe("purge markers", () => {
     expect([...engine.tasks.keys()]).toEqual(["t2"]);
   });
 
+  it("removes a purged custom field definition (B59)", async () => {
+    const { api } = server({ purged: [{ entity: "field", entityId: "f1" }] });
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCache: {
+        savedAt: 0,
+        tasks: [],
+        projects: [],
+        labels: [],
+        sections: [],
+        fields: [
+          { id: "f1", name: "cost", type: "number", deleted_at: null },
+          { id: "f2", name: "paid", type: "checkbox", deleted_at: null },
+        ],
+      },
+    });
+
+    await engine.refresh();
+
+    expect(engine.fields.has("f1")).toBe(false);
+    expect(engine.fields.has("f2")).toBe(true);
+  });
+
   it("ignores the markers of entities this client does not keep", async () => {
     const { api } = server({
       purged: [
@@ -853,5 +876,45 @@ describe("custom fields, time entries and workspaces", () => {
     await engine.refresh();
 
     expect([...engine.timeEntries.keys()]).toEqual(["e2"]);
+  });
+});
+
+describe("chargement initial : appels concurrents (B65)", () => {
+  it("retry() rejoint le chargement en cours au lieu d'en lancer un second", async () => {
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const api = {
+      getTasks: async () => {
+        calls++;
+        await gate;
+        return [task("t1", "Milk")];
+      },
+      getProjects: async () => [],
+      getLabels: async () => [],
+      getSections: async () => [],
+      sync: async () => ({
+        applied: 0,
+        duplicates: 0,
+        ops: [],
+        cursor: 1,
+        hasMore: false,
+        serverTime: 1,
+      }),
+    } as unknown as OpenTodoAPI;
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    try {
+      const engine = new SyncEngine(api, { pollInterval: 100000 });
+      const first = engine.start();
+      const second = engine.retry();
+      release();
+      await Promise.all([first, second]);
+      engine.stop();
+
+      expect(calls).toBe(1);
+      expect(engine.tasks.has("t1")).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

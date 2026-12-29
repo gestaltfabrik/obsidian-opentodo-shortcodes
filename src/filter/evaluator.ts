@@ -51,36 +51,47 @@ export function evaluateFilter(
     blocked: computeBlocked(tasks, byId),
     waiting: computeWaiting(tasks, engine, byId),
   };
-  return tasks.filter((task) => {
-    if (task.deleted_at) return false;
-    // A skipped habit day writes an occurrence record (with completed_at)
-    // that is not a completion: OpenTodo returns it in lists like any task,
-    // the app hides it from Completed and from every filter.
-    if (task.skipped) return false;
-    // A graduated habit is in no list, projection or Today limit; its
-    // records stay, the series itself leaves every view.
-    if (task.habit_graduated_at) return false;
-    if (!includeCompleted && task.completed_at) return false;
-    // A task whose project is archived, trashed or simply unknown is hidden,
-    // as the OpenTodo apps do: deleting a project leaves its tasks' project_id
-    // alone and the server stops listing the project, so the project row is
-    // missing here until it is restored or purged.
-    if (task.project_id) {
-      const proj = engine.projects.get(task.project_id);
-      if (!proj || proj.deleted_at || proj.archived) return false;
-    }
-    // An archived section and its tasks leave the project's list and board
-    // for its folded "Archived sections" group: hidden here too, the same
-    // rule as an archived project.
-    if (task.section_id) {
-      const sec = engine.sections.get(task.section_id);
-      if (sec?.archived_at) return false;
-    }
-    return evalNode(filter, task, ctx);
-  });
+  return tasks.filter(
+    (task) => isVisibleTask(task, engine, includeCompleted) && evalNode(filter, task, ctx),
+  );
 }
 
-function filterMentionsCompleted(node: FilterNode): boolean {
+/**
+ * Whether a row is visible at all, whatever the filter says. The block
+ * option `subtasks` adds the children of a matched task without asking the
+ * filter (see `selectTasks`), so it asks this rule instead: the two used to
+ * disagree (a graduated habit, a task of an archived section or project, a
+ * completed subtask were listed by the option and hidden by the filter).
+ */
+export function isVisibleTask(task: Task, engine: SyncStore, includeCompleted: boolean): boolean {
+  if (task.deleted_at) return false;
+  // A skipped habit day writes an occurrence record (with completed_at)
+  // that is not a completion: OpenTodo returns it in lists like any task,
+  // the app hides it from Completed and from every filter.
+  if (task.skipped) return false;
+  // A graduated habit is in no list, projection or Today limit; its
+  // records stay, the series itself leaves every view.
+  if (task.habit_graduated_at) return false;
+  if (!includeCompleted && task.completed_at) return false;
+  // A task whose project is archived, trashed or simply unknown is hidden,
+  // as the OpenTodo apps do: deleting a project leaves its tasks' project_id
+  // alone and the server stops listing the project, so the project row is
+  // missing here until it is restored or purged.
+  if (task.project_id) {
+    const proj = engine.projects.get(task.project_id);
+    if (!proj || proj.deleted_at || proj.archived) return false;
+  }
+  // An archived section and its tasks leave the project's list and board
+  // for its folded "Archived sections" group: hidden here too, the same
+  // rule as an archived project.
+  if (task.section_id) {
+    const sec = engine.sections.get(task.section_id);
+    if (sec?.archived_at) return false;
+  }
+  return true;
+}
+
+export function filterMentionsCompleted(node: FilterNode): boolean {
   switch (node.type) {
     case "keyword":
       return node.name === "completed" || node.name === "open";
@@ -604,6 +615,20 @@ function evalCustomField(
   return false;
 }
 
+/** The literal of a text-like comparison, as typed (see CustomValue.raw). */
+function customText(value: CustomValue): string {
+  if (value.raw !== undefined) return value.raw;
+  switch (value.kind) {
+    case "text":
+      return value.value;
+    case "number":
+    case "bool":
+      return String(value.value);
+    case "date":
+      return "";
+  }
+}
+
 function compareCustomValue(
   field: CustomField,
   op: CompareOp,
@@ -632,18 +657,20 @@ function compareCustomValue(
       return compareNumber(cmp, op, 0);
     }
     case "choices": {
-      // A multiple choice value is its chosen options, one per line.
-      if (value.kind !== "text") return false;
+      // A multiple choice value is its chosen options, one per line. The
+      // literal is compared as typed: an option may read "1", "Today" or
+      // "true" without forcing the user to quote it.
       if (op !== "=") return false;
-      const wanted = value.value.toLowerCase();
+      const wanted = customText(value).toLowerCase();
       return String(raw)
         .split("\n")
         .some((line) => line.trim().toLowerCase() === wanted);
     }
     default: {
-      // text, link, choice: equality only, ignoring case.
-      if (op !== "=" || value.kind !== "text") return false;
-      return String(raw).toLowerCase() === value.value.toLowerCase();
+      // text, link, choice: equality only, ignoring case, against the
+      // literal as typed (`when = today` on a choice "Today").
+      if (op !== "=") return false;
+      return String(raw).toLowerCase() === customText(value).toLowerCase();
     }
   }
 }

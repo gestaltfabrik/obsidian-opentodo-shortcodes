@@ -2,7 +2,7 @@ import type { Task } from "./types";
 import type { FilterNode } from "./filter/parser";
 import type { SyncStore } from "./sync";
 import type { SortMode } from "./blockoptions";
-import { evaluateFilter } from "./filter/evaluator";
+import { evaluateFilter, filterMentionsCompleted, isVisibleTask } from "./filter/evaluator";
 
 /**
  * What a block shows: which tasks its filter selects, in which order, how
@@ -60,18 +60,21 @@ export function selectTasks(
 
   if (opts.subtasks) {
     const matchedIds = new Set(matched.map((t) => t.id));
+    // The expansion reads the whole account without asking the filter, so it
+    // asks the rule the filter would have applied (`isVisibleTask`): a
+    // deleted row, a skipped habit record, a graduated habit, a task of an
+    // archived section or project, and a completed subtask unless the filter
+    // or `show: completed` asks for completed rows, stay hidden.
+    const includeCompleted = opts.includeCompleted || filterMentionsCompleted(filter);
     // A subtask the filter already kept (a filter naming `subtask`, or one
     // matching both a parent and its child) must not be added a second time:
     // the block would list it twice and count it twice.
-    // `!t.skipped`: a skipped habit record is hidden like a deleted row (the
-    // filter drops it, this expansion adds subtasks without asking it).
     const subtasks = allTasks.filter(
       (t) =>
         t.parent_id
         && matchedIds.has(t.parent_id)
-        && !t.deleted_at
-        && !t.skipped
-        && !matchedIds.has(t.id),
+        && !matchedIds.has(t.id)
+        && isVisibleTask(t, engine, includeCompleted),
     );
     matched = [...matched, ...subtasks];
   }
@@ -96,8 +99,8 @@ export function selectTasks(
         break;
       case "priority":
       default:
-        if ((a.priority ?? 4) !== (b.priority ?? 4)) {
-          cmp = (a.priority ?? 4) - (b.priority ?? 4);
+        if (normalPriority(a.priority) !== normalPriority(b.priority)) {
+          cmp = normalPriority(a.priority) - normalPriority(b.priority);
         } else if (a.due && b.due) {
           cmp = a.due.date.localeCompare(b.due.date);
         } else if (a.due && !b.due) {
@@ -358,7 +361,7 @@ export function subtaskCounts(tasks: Task[]): Map<string, SubtaskCount> {
  * a 0 coming from the server (out-of-range value) used to be drawn as "P0",
  * with a CSS class that has no rule, and 7 added an empty metadata line.
  */
-function normalPriority(value: number | undefined): number {
+export function normalPriority(value: number | undefined): number {
   return value !== undefined && value >= 1 && value <= 4 ? value : 4;
 }
 

@@ -12,6 +12,8 @@ export interface SubtaskPlan {
   projectId: string | null;
   due: DueDate | null;
   labels: string[];
+  /** Priority typed in the title (`p1`-`p4`), or null when there is none. */
+  priority: number | null;
   /**
    * Id of a project the typed title named that cannot be honoured: the
    * server refuses a subtask outside its parent's project (`parent must be
@@ -24,13 +26,14 @@ export interface SubtaskPlan {
  * What a subtask takes from its parent: the project (always, whatever the
  * title says), its due date unless the title gives one (a subtask with no
  * date would drop out of date-filtered blocks such as "due = today"), and
- * the @labels typed in the title.
+ * the @labels and priority typed in the title.
  */
 export function subtaskDefaults(qa: QuickAddResult, parent: Task): SubtaskPlan {
   return {
     projectId: parent.project_id,
     due: qa.due ?? parent.due,
     labels: qa.labels,
+    priority: qa.priority,
     ignoredProject:
       qa.projectId !== null && qa.projectId !== parent.project_id ? qa.projectId : null,
   };
@@ -95,6 +98,7 @@ export class SubtaskModal extends Modal {
           projectId: plan.projectId,
           due: plan.due,
           labels: plan.labels,
+          priority: plan.priority,
         });
         if (plan.ignoredProject) {
           // A subtask stays in its parent's project: say so rather than let

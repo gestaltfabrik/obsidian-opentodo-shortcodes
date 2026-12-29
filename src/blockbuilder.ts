@@ -5,7 +5,7 @@ import type { SyncStore } from "./sync";
 import type { Task } from "./types";
 import { parseFilter } from "./filter/parser";
 import { errorMessage } from "./neterror";
-import { evaluateFilter } from "./filter/evaluator";
+import { selectTasks, normalPriority } from "./tasklist";
 import type { FilterNode } from "./filter/parser";
 
 /** One filter condition row in the builder. */
@@ -381,8 +381,9 @@ export class BlockBuilderModal extends Modal {
     const max = 8;
     tasks.slice(0, max).forEach((task) => {
       const row = host.createDiv({ cls: "opentodo-builder-task" });
-      const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${task.priority ?? 4}` });
-      badge.style.color = `var(--ot-p${task.priority ?? 4})`;
+      const prio = normalPriority(task.priority);
+      const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${prio}` });
+      badge.style.color = `var(--ot-p${prio})`;
       row.createSpan({ text: task.title });
       const meta = row.createSpan({ cls: "opentodo-builder-meta" });
       const parts: string[] = [];
@@ -401,16 +402,21 @@ export class BlockBuilderModal extends Modal {
   }
 
   /**
-   * An empty filter is an `all` node: the evaluator applies the same
-   * visibility rules as a rendered block (deleted, completed, archived or
-   * trashed project), so the preview cannot promise tasks the block hides.
-   * A filter that does not parse comes back as an error, not as an empty
-   * list.
+   * An empty filter is an `all` node: `selectTasks` applies the same rules
+   * as a rendered block (visibility, root tasks unless the filter targets
+   * subtasks, the `subtasks` expansion, `show: completed`, the chosen sort),
+   * so the preview and its counter cannot promise rows the block hides. A
+   * filter that does not parse comes back as an error, not as an empty list.
    */
   private matchingTasks(): { tasks: Task[]; error: string | null } {
     try {
       const node: FilterNode = parseFilter(this.buildFilterString());
-      const tasks = evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
+      const tasks = selectTasks([...this.engine.tasks.values()], node, this.engine, {
+        includeCompleted: this.opts.showCompleted,
+        subtasks: this.opts.subtasks,
+        sortMode: this.opts.sort === "" ? null : this.opts.sort,
+        sortDesc: this.opts.sortDesc,
+      });
       return { tasks, error: null };
     } catch (e: unknown) {
       return { tasks: [], error: errorMessage(e) };

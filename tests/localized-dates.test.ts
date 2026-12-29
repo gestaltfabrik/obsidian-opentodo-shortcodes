@@ -57,6 +57,31 @@ describe("matchPeriodWords", () => {
     expect(matchPeriodWords("week")).toBeNull();
     expect(matchPeriodWords("cette")).toBeNull();
   });
+
+  it("reads the masculine French forms (le mois dernier, le trimestre dernier) (B54)", () => {
+    expect(matchPeriodWords("le mois dernier")).toEqual({ prefix: "last", unit: "month", length: 15 });
+    expect(matchPeriodWords("le trimestre dernier")).toEqual({
+      prefix: "last",
+      unit: "quarter",
+      length: 20,
+    });
+    expect(matchPeriodWords("le semaine dernier")).toEqual({ prefix: "last", unit: "week", length: 18 });
+  });
+
+  it("ignores the case of the French words (B55)", () => {
+    // La regex est insensible a la casse : les comparaisons doivent l'etre aussi.
+    expect(matchPeriodWords("Cette Semaine")).toEqual({ prefix: "this", unit: "week", length: 13 });
+    expect(matchPeriodWords("la semaine Dernière")).toEqual({
+      prefix: "last",
+      unit: "week",
+      length: 19,
+    });
+    expect(matchPeriodWords("Le Mois Prochain")).toEqual({
+      prefix: "next",
+      unit: "month",
+      length: 16,
+    });
+  });
 });
 
 describe("weekdayIndex", () => {

@@ -102,6 +102,75 @@ describe("selectTasks", () => {
     expect(titles(select([parent, other, child], "p1", { subtasks: true }))).toEqual(["parent"]);
   });
 
+  it("sorts an out-of-range priority with P4, the way it is drawn (B57)", () => {
+    const tasks = [
+      makeTask({ title: "zero", priority: 0 }),
+      makeTask({ title: "one", priority: 1 }),
+      makeTask({ title: "nine", priority: 9 }),
+    ];
+    expect(titles(select(tasks, "open"))).toEqual(["one", "zero", "nine"]);
+  });
+
+  it("the subtasks option hides the rows the filter would hide (B63)", () => {
+    const engine = new MockSyncEngine();
+    engine.projects.set("p1", { id: "p1", name: "Work", parent_id: null, deleted_at: null });
+    engine.projects.set("p2", {
+      id: "p2",
+      name: "Old",
+      parent_id: null,
+      deleted_at: null,
+      archived: true,
+    });
+    engine.sections.set("s1", {
+      id: "s1",
+      name: "Old section",
+      project_id: "p1",
+      deleted_at: null,
+      archived_at: 1,
+    });
+    const parent = makeTask({ title: "parent", project_id: "p1", priority: 1 });
+    const open = makeTask({ title: "open child", parent_id: parent.id, project_id: "p1" });
+    const done = makeTask({
+      title: "done child",
+      parent_id: parent.id,
+      project_id: "p1",
+      completed_at: 1,
+    });
+    const graduated = makeTask({
+      title: "graduated child",
+      parent_id: parent.id,
+      project_id: "p1",
+      habit: true,
+      habit_graduated_at: 1,
+    });
+    const archivedSection = makeTask({
+      title: "archived section child",
+      parent_id: parent.id,
+      project_id: "p1",
+      section_id: "s1",
+    });
+    const archivedProject = makeTask({
+      title: "archived project child",
+      parent_id: parent.id,
+      project_id: "p2",
+    });
+    const tasks = [parent, open, done, graduated, archivedSection, archivedProject];
+    for (const t of tasks) engine.tasks.set(t.id, t);
+
+    const withSubtasks = { ...baseOpts, subtasks: true };
+    expect(titles(selectTasks(tasks, parseFilter("p1"), engine, withSubtasks))).toEqual([
+      "parent",
+      "open child",
+    ]);
+    // `show: completed` les fait revenir ; les autres restent caches.
+    const withDone = { ...baseOpts, subtasks: true, includeCompleted: true };
+    expect(titles(selectTasks(tasks, parseFilter("p1"), engine, withDone))).toEqual([
+      "parent",
+      "open child",
+      "done child",
+    ]);
+  });
+
   it("sorts by priority, then due date, by default", () => {
     const tasks = [
       makeTask({ title: "p3", priority: 3 }),

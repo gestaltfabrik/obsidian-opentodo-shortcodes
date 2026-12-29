@@ -102,7 +102,7 @@ export class OpenTodoAPI {
       if (parts.length) qs = "?" + parts.join("&");
     }
     const resp = await this.request<{ tasks: Task[] }>(`/api/v1/tasks${qs}`);
-    return resp.tasks;
+    return resp.tasks ?? [];
   }
 
   /** GET /api/v1/tasks/{id} - the task as the server holds it (404 when gone). */
@@ -112,17 +112,17 @@ export class OpenTodoAPI {
 
   async getProjects(): Promise<Project[]> {
     const resp = await this.request<{ projects: Project[] }>("/api/v1/projects");
-    return resp.projects;
+    return resp.projects ?? [];
   }
 
   async getLabels(): Promise<Label[]> {
     const resp = await this.request<{ labels: Label[] }>("/api/v1/labels");
-    return resp.labels;
+    return resp.labels ?? [];
   }
 
   async getSections(): Promise<Section[]> {
     const resp = await this.request<{ sections: Section[] }>("/api/v1/sections");
-    return resp.sections;
+    return resp.sections ?? [];
   }
 
   /** GET /api/v1/fields - the custom field definitions of the account. */

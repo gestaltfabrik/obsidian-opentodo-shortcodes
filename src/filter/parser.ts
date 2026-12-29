@@ -40,12 +40,18 @@ export type SectorValue =
   | { kind: "period"; prefix: PeriodPrefix; unit: PeriodUnit }
   | { kind: "raw"; period: string };
 
-/** Right-hand side of a custom field comparison, by the field's type. */
+/**
+ * Right-hand side of a custom field comparison. `kind` is guessed from the
+ * literal (`42`, `true`, `today`) to pick the comparison for numeric, checkbox
+ * and date fields; `raw` keeps the literal as typed, so a text, link or
+ * choice field can still be compared with a value that happens to look like
+ * one of those (`when = today` on a choice "Today", `client = 12345`).
+ */
 export type CustomValue =
-  | { kind: "number"; value: number }
-  | { kind: "bool"; value: boolean }
-  | { kind: "date"; value: DateValue }
-  | { kind: "text"; value: string };
+  | { kind: "number"; value: number; raw?: string }
+  | { kind: "bool"; value: boolean; raw?: string }
+  | { kind: "date"; value: DateValue; raw?: string }
+  | { kind: "text"; value: string; raw?: string };
 
 export type CompareOp = "<" | "<=" | "=" | ">=" | ">" | "before" | "after";
 
@@ -689,7 +695,8 @@ function readCustomValue(s: TokenStream): CustomValue | null {
   s.skipWhitespace();
   if (s.peek() === '"') {
     try {
-      return { kind: "text", value: s.readName() };
+      const quoted = s.readName();
+      return { kind: "text", value: quoted, raw: quoted };
     } catch {
       s.pos = savedPos;
       return null;
@@ -699,25 +706,28 @@ function readCustomValue(s: TokenStream): CustomValue | null {
   const lower = word.toLowerCase();
   if (lower === "true" || lower === "false") {
     s.pos += word.length;
-    return { kind: "bool", value: lower === "true" };
+    return { kind: "bool", value: lower === "true", raw: word };
   }
   if (/^-?\d+(\.\d+)?$/.test(word)) {
     s.pos += word.length;
-    return { kind: "number", value: Number(word) };
+    return { kind: "number", value: Number(word), raw: word };
   }
   // A date (friday, this week, 2026-12-05, 3 days…): readDateValue throws on
   // anything else, and the position goes back for the text reading below.
+  const restBefore = s.remaining();
   try {
     const date = readDateValue(s);
-    return { kind: "date", value: date };
+    const consumed = restBefore.slice(0, restBefore.length - s.remaining().length).trim();
+    return { kind: "date", value: date, raw: consumed };
   } catch {
     s.pos = savedPos;
   }
   const text = s.remaining().match(/^[^\s"&|!()=<>]+/)?.[0] ?? "";
   if (!text) return null;
   s.pos += text.length;
-  return { kind: "text", value: text };
+  return { kind: "text", value: text, raw: text };
 }
+
 
 /** `assignee:` / `assignee =` value: none, any, or an account id or pattern. */
 function assigneeNode(value: string): FilterNode {

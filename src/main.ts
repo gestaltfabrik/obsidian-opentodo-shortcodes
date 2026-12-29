@@ -71,7 +71,11 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
           return;
         }
         try {
-          await this.sync.refresh();
+          // A startup load that failed left `loaded` false: a plain refresh()
+          // only runs a sync exchange, which leaves the error banner up and
+          // the polling stopped. Retry, as the block's own refresh button
+          // does.
+          await (this.sync.loaded ? this.sync.refresh() : this.sync.retry());
         } catch { /* rendered state unchanged */ }
       },
     });

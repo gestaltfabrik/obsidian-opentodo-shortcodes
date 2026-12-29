@@ -121,7 +121,7 @@ export class SyncEngine implements SyncStore {
   private storeVersion = 0;
   private api: OpenTodoAPI;
   private pollIntervalMs: number;
-  private startPromise: Promise<void> | null = null;
+  private loadPromise: Promise<void> | null = null;
   private stopped = false;
   private syncInFlight: Promise<void> | null = null;
   private onSyncStateChange: ((state: { cursor: number; generation: string | null }) => void) | null = null;
@@ -289,27 +289,7 @@ export class SyncEngine implements SyncStore {
   }
 
   async start() {
-    if (this.startPromise) return this.startPromise;
-    this.stopped = false;
-    this.startPromise = (async () => {
-      try {
-        await this.initialLoad();
-        this.loadError = null;
-        this.loadErrorFromStartup = false;
-      } catch (e: unknown) {
-        this.loadError = errorMessage(e);
-        this.loadErrorFromStartup = true;
-        this.notifyListeners();
-        return;
-      }
-      if (this.stopped) return;
-      this.schedulePoll();
-    })();
-    try {
-      await this.startPromise;
-    } finally {
-      this.startPromise = null;
-    }
+    await this.joinInitialLoad(true);
   }
 
   stop() {
@@ -476,9 +456,12 @@ export class SyncEngine implements SyncStore {
         case "time_entry":
           if (this.timeEntries.delete(entityId)) removed++;
           break;
+        case "field":
+          if (this.fields.delete(entityId)) removed++;
+          break;
         default:
-          // Notes, comments, reminders, time entries: entities this client
-          // does not keep.
+          // Notes, comments, reminders, views: entities this client does
+          // not keep.
           break;
       }
     }
@@ -669,6 +652,11 @@ export class SyncEngine implements SyncStore {
     // Persisted on every pass, ops or not: the generation of a quiet log must
     // be remembered too (it is what detects a restore later).
     this.persistSyncState();
+    // The ops just applied can touch rows the queue already changed: an op
+    // for a task queued for deletion recreates it blank (applyEntityOp), and
+    // a queued patch must stay on top of the server's version. Rebuilding the
+    // queue's view once keeps both.
+    this.materializeOutbox();
     return { applied, generationChanged };
   }
 
@@ -778,20 +766,40 @@ export class SyncEngine implements SyncStore {
   /** Retry the initial load after a failure (e.g. retry button). */
   async retry(): Promise<void> {
     if (this.loaded) return;
+    // Manual retry: `fromStartup` false, so the failure does not set
+    // loadErrorFromStartup and the retry-on-focus handler stays out of the
+    // user's way.
+    await this.joinInitialLoad(false);
+  }
+
+  /**
+   * Run the initial load once, or join the one already in flight: `start()`
+   * (startup, reconnect) and `retry()` (retry button, focus) could otherwise
+   * run two loads side by side, each clearing the maps and refilling them
+   * from its own REST answer.
+   */
+  private async joinInitialLoad(fromStartup: boolean): Promise<void> {
+    if (this.loadPromise) return this.loadPromise;
     this.stopped = false;
+    this.loadPromise = (async () => {
+      try {
+        await this.initialLoad();
+        this.loadError = null;
+        this.loadErrorFromStartup = false;
+      } catch (e: unknown) {
+        this.loadError = errorMessage(e);
+        this.loadErrorFromStartup = fromStartup;
+        this.notifyListeners();
+        return;
+      }
+      if (this.stopped) return;
+      this.schedulePoll();
+    })();
     try {
-      await this.initialLoad();
-      this.loadError = null;
-      this.loadErrorFromStartup = false;
-    } catch (e: unknown) {
-      this.loadError = errorMessage(e);
-      // Manual retry failure: do NOT set loadErrorFromStartup, so the
-      // retry-on-focus handler stays out of the user's way.
-      this.notifyListeners();
-      return;
+      await this.loadPromise;
+    } finally {
+      this.loadPromise = null;
     }
-    if (this.stopped) return;
-    this.schedulePoll();
   }
 
   private schedulePoll() {
@@ -921,7 +929,14 @@ export class SyncEngine implements SyncStore {
           const kind = classifyError(e);
           if (kind === "retry" || kind === "credentials") break;
           // Permanent refusal of this op (400, 404, 409, 422…): drop it, report it.
-          this.removeOutboxItem(op);
+          if (op.kind === "create") {
+            // Take the queued subtree with the refused creation: an op left
+            // behind would point at a pending id that no longer exists and
+            // be refused in turn (OutboxQueue's invariant).
+            this.cancelQueuedCreate(pendingTaskId(op));
+          } else {
+            this.removeOutboxItem(op);
+          }
           dropped = true;
           // The local task still carries the refused change (the outbox was
           // replayed onto it): take the server's version back. A dropped
@@ -996,12 +1011,33 @@ export class SyncEngine implements SyncStore {
       throw new ApiError(404, `OpenTodo API 404: task ${target} was never created`);
     }
     if (op.kind === "update") {
+      // An edit made while the PATCH is in flight is folded into this very op
+      // (OutboxQueue.enqueueUpdate patches the pending payload): the body sent
+      // is the one below, so anything that changed since has to survive the
+      // removal of the op, or it would disappear from the server and the
+      // screen.
+      const sent = JSON.stringify(op.payload);
       const updated = normalizeTask(await this.api.updateTask(target, op.payload));
+      const sentFields = JSON.parse(sent) as Record<string, unknown>;
+      const changed: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(op.payload as Record<string, unknown>)) {
+        if (JSON.stringify(value) !== JSON.stringify(sentFields[key])) changed[key] = value;
+      }
       this.removeOutboxItem(op);
+      if (Object.keys(changed).length > 0) {
+        this.outbox.enqueueUpdate(target, changed);
+      }
       this.tasks.set(updated.id, updated);
       return;
     }
-    await this.api.deleteTask(target);
+    try {
+      await this.api.deleteTask(target);
+    } catch (e: unknown) {
+      // Already gone on the server (deleted elsewhere): the deletion is
+      // done, as `deleteOne` reads the same 404. Dropping the op is not a
+      // failure to report.
+      if (classifyError(e) !== "gone") throw e;
+    }
     this.removeOutboxItem(op);
     this.tasks.delete(target);
   }
@@ -1215,13 +1251,21 @@ export class SyncEngine implements SyncStore {
   async pushCreateSubtask(
     parentId: string,
     title: string,
-    defaults: { projectId: string | null; due: DueDate | null; labels?: string[] },
+    defaults: {
+      projectId: string | null;
+      due: DueDate | null;
+      labels?: string[];
+      priority?: number | null;
+    },
   ): Promise<Task> {
     const payload: Partial<Task> & { title: string } = { title };
     payload.parent_id = parentId;
     if (defaults.projectId) payload.project_id = defaults.projectId;
     if (defaults.due) payload.due = defaults.due;
     if (defaults.labels && defaults.labels.length > 0) payload.labels = defaults.labels;
+    if (defaults.priority !== undefined && defaults.priority !== null) {
+      payload.priority = defaults.priority;
+    }
     return this.createOrQueue(payload);
   }
 

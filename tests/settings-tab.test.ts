@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { tokenCanSync, versionLabel } from "../src/settings-tab";
+import { tokenCanSync, versionLabel, clearRefusedCredentials } from "../src/settings-tab";
+import { DEFAULT_SETTINGS, type PluginSettings } from "../src/types";
 
 /**
  * Connection checks of the settings tab (conformité API 1.32, 28/12/2026) :
@@ -41,5 +42,24 @@ describe("versionLabel", () => {
     expect(versionLabel("   ")).toBeNull();
     expect(versionLabel(undefined)).toBeNull();
     expect(versionLabel(null)).toBeNull();
+  });
+});
+
+describe("clearRefusedCredentials (B51)", () => {
+  it("efface ce que la saisie avait deja enregistre quand le jeton est refuse", () => {
+    const settings: PluginSettings = {
+      ...DEFAULT_SETTINGS,
+      serverUrl: "to2.bocan.me",
+      apiToken: "api-opentodo",
+      connectedUser: "Andrei",
+      connectedVersion: "v1.32.0",
+    };
+    clearRefusedCredentials(settings);
+    expect(settings.serverUrl).toBe("");
+    expect(settings.apiToken).toBe("");
+    expect(settings.connectedUser).toBeNull();
+    expect(settings.connectedVersion).toBeNull();
+    // Les autres reglages ne sont pas touches.
+    expect(settings.pollInterval).toBe(DEFAULT_SETTINGS.pollInterval);
   });
 });

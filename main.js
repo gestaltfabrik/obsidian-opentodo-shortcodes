@@ -711,7 +711,7 @@ var OpenTodoAPI = class {
       if (parts.length) qs = "?" + parts.join("&");
     }
     const resp = await this.request(`/api/v1/tasks${qs}`);
-    return resp.tasks;
+    return resp.tasks ?? [];
   }
   /** GET /api/v1/tasks/{id} - the task as the server holds it (404 when gone). */
   async getTask(id) {
@@ -719,15 +719,15 @@ var OpenTodoAPI = class {
   }
   async getProjects() {
     const resp = await this.request("/api/v1/projects");
-    return resp.projects;
+    return resp.projects ?? [];
   }
   async getLabels() {
     const resp = await this.request("/api/v1/labels");
-    return resp.labels;
+    return resp.labels ?? [];
   }
   async getSections() {
     const resp = await this.request("/api/v1/sections");
-    return resp.sections;
+    return resp.sections ?? [];
   }
   /** GET /api/v1/fields - the custom field definitions of the account. */
   async getFields() {
@@ -839,7 +839,7 @@ var SyncEngine = class {
   storeVersion = 0;
   api;
   pollIntervalMs;
-  startPromise = null;
+  loadPromise = null;
   stopped = false;
   syncInFlight = null;
   onSyncStateChange = null;
@@ -957,27 +957,7 @@ var SyncEngine = class {
     return this.storeVersion;
   }
   async start() {
-    if (this.startPromise) return this.startPromise;
-    this.stopped = false;
-    this.startPromise = (async () => {
-      try {
-        await this.initialLoad();
-        this.loadError = null;
-        this.loadErrorFromStartup = false;
-      } catch (e) {
-        this.loadError = errorMessage(e);
-        this.loadErrorFromStartup = true;
-        this.notifyListeners();
-        return;
-      }
-      if (this.stopped) return;
-      this.schedulePoll();
-    })();
-    try {
-      await this.startPromise;
-    } finally {
-      this.startPromise = null;
-    }
+    await this.joinInitialLoad(true);
   }
   stop() {
     this.stopped = true;
@@ -1108,6 +1088,9 @@ var SyncEngine = class {
           break;
         case "time_entry":
           if (this.timeEntries.delete(entityId)) removed++;
+          break;
+        case "field":
+          if (this.fields.delete(entityId)) removed++;
           break;
         default:
           break;
@@ -1277,6 +1260,7 @@ var SyncEngine = class {
       }
     }
     this.persistSyncState();
+    this.materializeOutbox();
     return { applied, generationChanged };
   }
   applyOp(op) {
@@ -1369,18 +1353,36 @@ var SyncEngine = class {
   /** Retry the initial load after a failure (e.g. retry button). */
   async retry() {
     if (this.loaded) return;
+    await this.joinInitialLoad(false);
+  }
+  /**
+   * Run the initial load once, or join the one already in flight: `start()`
+   * (startup, reconnect) and `retry()` (retry button, focus) could otherwise
+   * run two loads side by side, each clearing the maps and refilling them
+   * from its own REST answer.
+   */
+  async joinInitialLoad(fromStartup) {
+    if (this.loadPromise) return this.loadPromise;
     this.stopped = false;
+    this.loadPromise = (async () => {
+      try {
+        await this.initialLoad();
+        this.loadError = null;
+        this.loadErrorFromStartup = false;
+      } catch (e) {
+        this.loadError = errorMessage(e);
+        this.loadErrorFromStartup = fromStartup;
+        this.notifyListeners();
+        return;
+      }
+      if (this.stopped) return;
+      this.schedulePoll();
+    })();
     try {
-      await this.initialLoad();
-      this.loadError = null;
-      this.loadErrorFromStartup = false;
-    } catch (e) {
-      this.loadError = errorMessage(e);
-      this.notifyListeners();
-      return;
+      await this.loadPromise;
+    } finally {
+      this.loadPromise = null;
     }
-    if (this.stopped) return;
-    this.schedulePoll();
   }
   schedulePoll() {
     if (this.stopped) return;
@@ -1492,7 +1494,11 @@ var SyncEngine = class {
         } catch (e) {
           const kind = classifyError(e);
           if (kind === "retry" || kind === "credentials") break;
-          this.removeOutboxItem(op);
+          if (op.kind === "create") {
+            this.cancelQueuedCreate(pendingTaskId(op));
+          } else {
+            this.removeOutboxItem(op);
+          }
           dropped = true;
           if (op.kind !== "create" && op.taskId && !isPendingTaskId(op.taskId)) {
             await this.refreshTaskFromServer(op.taskId);
@@ -1553,12 +1559,25 @@ var SyncEngine = class {
       throw new ApiError(404, `OpenTodo API 404: task ${target} was never created`);
     }
     if (op.kind === "update") {
+      const sent = JSON.stringify(op.payload);
       const updated = normalizeTask(await this.api.updateTask(target, op.payload));
+      const sentFields = JSON.parse(sent);
+      const changed = {};
+      for (const [key, value] of Object.entries(op.payload)) {
+        if (JSON.stringify(value) !== JSON.stringify(sentFields[key])) changed[key] = value;
+      }
       this.removeOutboxItem(op);
+      if (Object.keys(changed).length > 0) {
+        this.outbox.enqueueUpdate(target, changed);
+      }
       this.tasks.set(updated.id, updated);
       return;
     }
-    await this.api.deleteTask(target);
+    try {
+      await this.api.deleteTask(target);
+    } catch (e) {
+      if (classifyError(e) !== "gone") throw e;
+    }
     this.removeOutboxItem(op);
     this.tasks.delete(target);
   }
@@ -1742,6 +1761,9 @@ var SyncEngine = class {
     if (defaults.projectId) payload.project_id = defaults.projectId;
     if (defaults.due) payload.due = defaults.due;
     if (defaults.labels && defaults.labels.length > 0) payload.labels = defaults.labels;
+    if (defaults.priority !== void 0 && defaults.priority !== null) {
+      payload.priority = defaults.priority;
+    }
     return this.createOrQueue(payload);
   }
   // Helpers for filter evaluation
@@ -1999,16 +2021,20 @@ function matchPeriodWords(text) {
   }
   m = trimmed.match(/^(?:cette|ce|cet)\s+(semaine|mois|trimestre)(?![\p{L}\d])/iu);
   if (m) {
-    const unit = m[1] === "semaine" ? "week" : m[1] === "mois" ? "month" : "quarter";
-    return { prefix: "this", unit, length: m[0].length + leading };
+    return { prefix: "this", unit: frenchUnit(m[1]), length: m[0].length + leading };
   }
-  m = trimmed.match(/^(?:la|le)\s+(semaine|mois|trimestre)\s+(dernière?|prochaine?)(?![\p{L}\d])/iu);
+  m = trimmed.match(
+    /^(?:la|le)\s+(semaine|mois|trimestre)\s+(derni(?:er|ère)|prochain(?:e)?)(?![\p{L}\d])/iu
+  );
   if (m) {
-    const unit = m[1] === "semaine" ? "week" : m[1] === "mois" ? "month" : "quarter";
-    const prefix = m[2].startsWith("derni") ? "last" : "next";
-    return { prefix, unit, length: m[0].length + leading };
+    const prefix = m[2].toLowerCase().startsWith("derni") ? "last" : "next";
+    return { prefix, unit: frenchUnit(m[1]), length: m[0].length + leading };
   }
   return null;
+}
+function frenchUnit(word) {
+  const w = word.toLowerCase();
+  return w === "semaine" ? "week" : w === "mois" ? "month" : "quarter";
 }
 
 // src/i18n/index.ts
@@ -4894,7 +4920,8 @@ function readCustomValue(s) {
   s.skipWhitespace();
   if (s.peek() === '"') {
     try {
-      return { kind: "text", value: s.readName() };
+      const quoted = s.readName();
+      return { kind: "text", value: quoted, raw: quoted };
     } catch {
       s.pos = savedPos;
       return null;
@@ -4904,22 +4931,24 @@ function readCustomValue(s) {
   const lower = word.toLowerCase();
   if (lower === "true" || lower === "false") {
     s.pos += word.length;
-    return { kind: "bool", value: lower === "true" };
+    return { kind: "bool", value: lower === "true", raw: word };
   }
   if (/^-?\d+(\.\d+)?$/.test(word)) {
     s.pos += word.length;
-    return { kind: "number", value: Number(word) };
+    return { kind: "number", value: Number(word), raw: word };
   }
+  const restBefore = s.remaining();
   try {
     const date = readDateValue(s);
-    return { kind: "date", value: date };
+    const consumed = restBefore.slice(0, restBefore.length - s.remaining().length).trim();
+    return { kind: "date", value: date, raw: consumed };
   } catch {
     s.pos = savedPos;
   }
   const text = s.remaining().match(/^[^\s"&|!()=<>]+/)?.[0] ?? "";
   if (!text) return null;
   s.pos += text.length;
-  return { kind: "text", value: text };
+  return { kind: "text", value: text, raw: text };
 }
 function assigneeNode(value) {
   if (value === "none" || value === "aucun" || value === "personne") {
@@ -5245,21 +5274,24 @@ function evaluateFilter(filter, tasks, engine, opts) {
     blocked: computeBlocked(tasks, byId),
     waiting: computeWaiting(tasks, engine, byId)
   };
-  return tasks.filter((task) => {
-    if (task.deleted_at) return false;
-    if (task.skipped) return false;
-    if (task.habit_graduated_at) return false;
-    if (!includeCompleted && task.completed_at) return false;
-    if (task.project_id) {
-      const proj = engine.projects.get(task.project_id);
-      if (!proj || proj.deleted_at || proj.archived) return false;
-    }
-    if (task.section_id) {
-      const sec = engine.sections.get(task.section_id);
-      if (sec?.archived_at) return false;
-    }
-    return evalNode(filter, task, ctx);
-  });
+  return tasks.filter(
+    (task) => isVisibleTask(task, engine, includeCompleted) && evalNode(filter, task, ctx)
+  );
+}
+function isVisibleTask(task, engine, includeCompleted) {
+  if (task.deleted_at) return false;
+  if (task.skipped) return false;
+  if (task.habit_graduated_at) return false;
+  if (!includeCompleted && task.completed_at) return false;
+  if (task.project_id) {
+    const proj = engine.projects.get(task.project_id);
+    if (!proj || proj.deleted_at || proj.archived) return false;
+  }
+  if (task.section_id) {
+    const sec = engine.sections.get(task.section_id);
+    if (sec?.archived_at) return false;
+  }
+  return true;
 }
 function filterMentionsCompleted(node) {
   switch (node.type) {
@@ -5638,6 +5670,18 @@ function evalCustomField(name, op, value, task, engine) {
   }
   return false;
 }
+function customText(value) {
+  if (value.raw !== void 0) return value.raw;
+  switch (value.kind) {
+    case "text":
+      return value.value;
+    case "number":
+    case "bool":
+      return String(value.value);
+    case "date":
+      return "";
+  }
+}
 function compareCustomValue(field, op, value, raw) {
   switch (field.type) {
     case "number": {
@@ -5661,14 +5705,13 @@ function compareCustomValue(field, op, value, raw) {
       return compareNumber(cmp, op, 0);
     }
     case "choices": {
-      if (value.kind !== "text") return false;
       if (op !== "=") return false;
-      const wanted = value.value.toLowerCase();
+      const wanted = customText(value).toLowerCase();
       return String(raw).split("\n").some((line) => line.trim().toLowerCase() === wanted);
     }
     default: {
-      if (op !== "=" || value.kind !== "text") return false;
-      return String(raw).toLowerCase() === value.value.toLowerCase();
+      if (op !== "=") return false;
+      return String(raw).toLowerCase() === customText(value).toLowerCase();
     }
   }
 }
@@ -5831,8 +5874,9 @@ function selectTasks(allTasks, filter, engine, opts) {
   }
   if (opts.subtasks) {
     const matchedIds = new Set(matched.map((t2) => t2.id));
+    const includeCompleted = opts.includeCompleted || filterMentionsCompleted(filter);
     const subtasks = allTasks.filter(
-      (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !t2.deleted_at && !t2.skipped && !matchedIds.has(t2.id)
+      (t2) => t2.parent_id && matchedIds.has(t2.parent_id) && !matchedIds.has(t2.id) && isVisibleTask(t2, engine, includeCompleted)
     );
     matched = [...matched, ...subtasks];
   }
@@ -5854,8 +5898,8 @@ function selectTasks(allTasks, filter, engine, opts) {
         break;
       case "priority":
       default:
-        if ((a.priority ?? 4) !== (b.priority ?? 4)) {
-          cmp = (a.priority ?? 4) - (b.priority ?? 4);
+        if (normalPriority(a.priority) !== normalPriority(b.priority)) {
+          cmp = normalPriority(a.priority) - normalPriority(b.priority);
         } else if (a.due && b.due) {
           cmp = a.due.date.localeCompare(b.due.date);
         } else if (a.due && !b.due) {
@@ -6929,6 +6973,7 @@ function subtaskDefaults(qa, parent) {
     projectId: parent.project_id,
     due: qa.due ?? parent.due,
     labels: qa.labels,
+    priority: qa.priority,
     ignoredProject: qa.projectId !== null && qa.projectId !== parent.project_id ? qa.projectId : null
   };
 }
@@ -6969,7 +7014,8 @@ var SubtaskModal = class extends import_obsidian10.Modal {
         const created = await this.engine.pushCreateSubtask(this.parent.id, qa.title, {
           projectId: plan.projectId,
           due: plan.due,
-          labels: plan.labels
+          labels: plan.labels,
+          priority: plan.priority
         });
         if (plan.ignoredProject) {
           const name = this.engine.getProjectName(plan.ignoredProject) ?? plan.ignoredProject;
@@ -8048,8 +8094,9 @@ var BlockBuilderModal = class extends import_obsidian12.Modal {
     const max = 8;
     tasks.slice(0, max).forEach((task) => {
       const row = host.createDiv({ cls: "opentodo-builder-task" });
-      const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${task.priority ?? 4}` });
-      badge.style.color = `var(--ot-p${task.priority ?? 4})`;
+      const prio = normalPriority(task.priority);
+      const badge = row.createSpan({ cls: "opentodo-builder-prio", text: `p${prio}` });
+      badge.style.color = `var(--ot-p${prio})`;
       row.createSpan({ text: task.title });
       const meta = row.createSpan({ cls: "opentodo-builder-meta" });
       const parts = [];
@@ -8067,16 +8114,21 @@ var BlockBuilderModal = class extends import_obsidian12.Modal {
     return tasks.length;
   }
   /**
-   * An empty filter is an `all` node: the evaluator applies the same
-   * visibility rules as a rendered block (deleted, completed, archived or
-   * trashed project), so the preview cannot promise tasks the block hides.
-   * A filter that does not parse comes back as an error, not as an empty
-   * list.
+   * An empty filter is an `all` node: `selectTasks` applies the same rules
+   * as a rendered block (visibility, root tasks unless the filter targets
+   * subtasks, the `subtasks` expansion, `show: completed`, the chosen sort),
+   * so the preview and its counter cannot promise rows the block hides. A
+   * filter that does not parse comes back as an error, not as an empty list.
    */
   matchingTasks() {
     try {
       const node = parseFilter(this.buildFilterString());
-      const tasks = evaluateFilter(node, [...this.engine.tasks.values()], this.engine);
+      const tasks = selectTasks([...this.engine.tasks.values()], node, this.engine, {
+        includeCompleted: this.opts.showCompleted,
+        subtasks: this.opts.subtasks,
+        sortMode: this.opts.sort === "" ? null : this.opts.sort,
+        sortDesc: this.opts.sortDesc
+      });
       return { tasks, error: null };
     } catch (e) {
       return { tasks: [], error: errorMessage(e) };
@@ -8263,6 +8315,12 @@ function versionLabel(raw) {
   if (!text) return null;
   return text.startsWith("v") ? text : `v${text}`;
 }
+function clearRefusedCredentials(settings) {
+  settings.serverUrl = "";
+  settings.apiToken = "";
+  settings.connectedUser = null;
+  settings.connectedVersion = null;
+}
 var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
@@ -8438,6 +8496,9 @@ var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
       const [health, me] = await Promise.all([probe.healthz(), probe.me()]);
       if (!tokenCanSync(me)) {
         new import_obsidian14.Notice(t("connect-read-token"));
+        clearRefusedCredentials(this.plugin.settings);
+        await this.plugin.saveSettings();
+        this.update();
         return;
       }
       const meUser = me.user;
@@ -8547,7 +8608,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
           return;
         }
         try {
-          await this.sync.refresh();
+          await (this.sync.loaded ? this.sync.refresh() : this.sync.retry());
         } catch {
         }
       }

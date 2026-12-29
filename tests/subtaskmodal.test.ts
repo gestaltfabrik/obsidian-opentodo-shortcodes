@@ -20,6 +20,7 @@ describe("subtaskDefaults", () => {
       projectId: "proj-1",
       due: { date: "2026-12-27" },
       labels: [],
+      priority: null,
       ignoredProject: null,
     });
   });
@@ -32,6 +33,7 @@ describe("subtaskDefaults", () => {
       projectId: "proj-1",
       due: { date: "2026-12-27" },
       labels: [],
+      priority: null,
       ignoredProject: "proj-2",
     });
   });
@@ -58,6 +60,7 @@ describe("subtaskDefaults", () => {
       projectId: null,
       due: null,
       labels: [],
+      priority: null,
       ignoredProject: null,
     });
     // A project typed on a parent that has none cannot be honoured either.
@@ -66,6 +69,7 @@ describe("subtaskDefaults", () => {
       projectId: null,
       due: null,
       labels: [],
+      priority: null,
       ignoredProject: "proj-9",
     });
   });
@@ -97,6 +101,7 @@ describe("subtaskDefaults after the real quick-add parser", () => {
       projectId: "proj-1",
       due: { date: "2026-12-28" },
       labels: [urgent.id],
+      priority: null,
       ignoredProject: work.id,
     });
   });
@@ -111,7 +116,18 @@ describe("subtaskDefaults after the real quick-add parser", () => {
       projectId: "proj-1",
       due: { date: "2026-12-20" },
       labels: [],
+      priority: null,
       ignoredProject: null,
     });
+  });
+
+  it("keeps the priority typed in the title (p1 a p4)", () => {
+    // B56 : le placeholder annonce « p1 accepted », le parseur l'extrait, et
+    // le plan le perdait avant d'arriver au POST.
+    const engine = new MockSyncEngine();
+    const parent = makeTask({ title: "Parent", project_id: "proj-1" });
+    const qa = parseQuickAdd("Rappeler le client p1", engine);
+    expect(qa.title).toBe("Rappeler le client");
+    expect(subtaskDefaults(qa, parent).priority).toBe(1);
   });
 });

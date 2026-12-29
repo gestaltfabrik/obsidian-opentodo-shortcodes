@@ -39,6 +39,19 @@ export function versionLabel(raw: unknown): string | null {
   return text.startsWith("v") ? text : `v${text}`;
 }
 
+/**
+ * Wipe the credentials a refused Connect had already put on disk. The fields
+ * save as you type, so a read-only token was written into data.json before
+ * `connect()` could refuse it, and the next launch would start syncing with
+ * it (403 on every poll). Called with the plugin's settings.
+ */
+export function clearRefusedCredentials(settings: PluginSettings): void {
+  settings.serverUrl = "";
+  settings.apiToken = "";
+  settings.connectedUser = null;
+  settings.connectedVersion = null;
+}
+
 export class OpenTodoSettingsTab extends PluginSettingTab {
   plugin: OpenTodoShortcodesPlugin;
 
@@ -257,10 +270,14 @@ export class OpenTodoSettingsTab extends PluginSettingTab {
     try {
       const [health, me] = await Promise.all([probe.healthz(), probe.me()]);
       // A read-only token reads everything and is refused on the sync route:
-      // said here, before anything is saved, instead of a sync that fails in
-      // silence on every poll.
+      // said here instead of a sync that fails in silence on every poll. The
+      // fields already saved it as it was typed, so clear it: nothing is
+      // kept, and the next launch does not sync with a refused token.
       if (!tokenCanSync(me)) {
         new Notice(t("connect-read-token"));
+        clearRefusedCredentials(this.plugin.settings);
+        await this.plugin.saveSettings();
+        this.update();
         return;
       }
       const meUser = me.user as Record<string, unknown> | undefined;
