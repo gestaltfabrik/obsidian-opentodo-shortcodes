@@ -1,0 +1,6 @@
+name: OpenTodo Shortcodes CodeQL config
+
+paths-ignore:
+  # Build output: esbuild writes the bundle Obsidian loads. Its source is in
+  # src/, which the analysis reads directly.
+  - main.js
