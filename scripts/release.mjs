@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Release helper — automates VERSIONING.md:
+ * Release helper - automates VERSIONING.md:
  *   node scripts/release.mjs 0.3.0
  *
  * Steps:
@@ -14,7 +14,7 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 
 const version = process.argv[2];
 
@@ -23,8 +23,22 @@ if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
   process.exit(1);
 }
 
-function run(cmd, opts = {}) {
-  return execSync(cmd, { stdio: "inherit", ...opts });
+/** `npm` is a shell script on the Mac and a .cmd on Windows. */
+const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
+
+/**
+ * Run a program with its arguments as an array: no shell is involved, so no
+ * character of an argument can be read as shell syntax (CodeQL
+ * js/indirect-command-line-injection). `stdio: "inherit"` keeps the output of
+ * the build and the tests on this terminal.
+ */
+function run(cmd, args = []) {
+  return execFileSync(cmd, args, { stdio: "inherit" });
+}
+
+/** Same, with stdout captured as text, for the two queries below. */
+function out(cmd, args = []) {
+  return execFileSync(cmd, args).toString();
 }
 
 function fail(msg) {
@@ -33,13 +47,13 @@ function fail(msg) {
 }
 
 // 1. Clean tree
-const status = execSync("git status --porcelain").toString().trim();
+const status = out("git", ["status", "--porcelain"]).trim();
 if (status) {
   fail(`Working tree is not clean:\n${status}\n\nCommit or stash first.`);
 }
 
 // 2. Never release below the latest published tag
-const tags = execSync("git tag -l").toString().trim().split("\n").filter(Boolean);
+const tags = out("git", ["tag", "-l"]).trim().split("\n").filter(Boolean);
 const latest = tags
   .filter((t) => /^\d+\.\d+\.\d+$/.test(t))
   .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
@@ -69,19 +83,19 @@ console.log(`✓ Bumped manifest.json, package.json, versions.json to ${version}
 
 // 4. Build + tests
 try {
-  run("npm run build");
-  run("npm test");
+  run(NPM, ["run", "build"]);
+  run(NPM, ["test"]);
 } catch {
-  fail("Build or tests failed — release aborted, bump not committed.");
+  fail("Build or tests failed - release aborted, bump not committed.");
 }
 
 // 5. Commit + tag + push
-run(`git add manifest.json package.json versions.json main.js`);
-run(`git commit -m "release: ${version}"`);
-run(`git tag ${version}`);
-run("git push");
-run(`git push origin ${version}`);
+run("git", ["add", "manifest.json", "package.json", "versions.json", "main.js"]);
+run("git", ["commit", "-m", `release: ${version}`]);
+run("git", ["tag", version]);
+run("git", ["push"]);
+run("git", ["push", "origin", version]);
 
 console.log(`\n✓ Released ${version}.`);
-console.log("  GitHub Actions is building the release — edit its notes at:");
+console.log("  GitHub Actions is building the release - edit its notes at:");
 console.log(`  https://github.com/gestaltfabrik/obsidian-opentodo-shortcodes/releases`);
