@@ -19,9 +19,12 @@
     "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "^1.8.7",
     "typescript": "^5.7.0",
-    "vitest": "^3.2.0"
+    "vitest": "^4.1.12"
   },
   "allowScripts": {
     "esbuild@0.25.12": true
+  },
+  "overrides": {
+    "eslint-plugin-n": "^17.24.0"
   }
 }
