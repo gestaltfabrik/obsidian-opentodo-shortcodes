@@ -73,7 +73,7 @@ export class MockSyncEngine implements SyncStore {
 
   findProjectByName(name: string): Project | undefined {
     for (const p of this.projects.values()) {
-      if (p.name.toLowerCase() === name.toLowerCase() && !p.deleted_at) return p;
+      if (p.name.toLowerCase() === name.toLowerCase() && !p.deleted_at && !p.archived) return p;
     }
     return undefined;
   }

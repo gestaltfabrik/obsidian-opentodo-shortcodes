@@ -36,17 +36,52 @@ export interface LoadedPluginData {
   needsStateWrite: boolean;
 }
 
+/**
+ * The disk cache read back from state.json: every collection must be an array
+ * of objects carrying a string id. Anything else is dropped, and a cache with
+ * nothing usable left is null.
+ *
+ * It used to accept any object, and the engine then called `.map()` on each
+ * collection: a state.json holding `tasks: {}` passed the read and threw
+ * `map is not a function` in the SyncEngine constructor, before the commands
+ * and the listeners were registered (B79). The engine calls this too
+ * (hydrateCache): a cache can also arrive from a caller that did not go
+ * through normalizeState.
+ */
+export function normalizeCache(raw: unknown): SyncCache | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const c = raw as Record<string, unknown>;
+  const list = <T>(value: unknown): T[] =>
+    Array.isArray(value)
+      ? value.filter(
+          (item): item is T =>
+            typeof item === "object"
+            && item !== null
+            && typeof (item as { id?: unknown }).id === "string",
+        )
+      : [];
+  const cache: SyncCache = {
+    savedAt: typeof c.savedAt === "number" ? c.savedAt : 0,
+    tasks: list(c.tasks),
+    projects: list(c.projects),
+    labels: list(c.labels),
+    sections: list(c.sections),
+    fields: list(c.fields),
+    timeEntries: list(c.timeEntries),
+  };
+  const kept = cache.tasks.length + cache.projects.length + cache.labels.length
+    + cache.sections.length + (cache.fields?.length ?? 0) + (cache.timeEntries?.length ?? 0);
+  return kept > 0 ? cache : null;
+}
+
 /** A state read back from a file: shapes checked by hand, defaults filled. */
 export function normalizeState(raw: Partial<PluginState> | null | undefined): PluginState {
   const s: Partial<PluginState> = raw ?? {};
-  const cache = s.cache;
   return {
     syncCursor: typeof s.syncCursor === "number" ? s.syncCursor : DEFAULT_STATE.syncCursor,
     syncGeneration: typeof s.syncGeneration === "string" ? s.syncGeneration : null,
     deviceId: typeof s.deviceId === "string" ? s.deviceId : null,
-    // The engine reads tasks/projects/labels/sections with a `?? []` guard:
-    // any object passes, a corrupt scalar does not.
-    cache: cache && typeof cache === "object" ? cache : null,
+    cache: normalizeCache(s.cache),
     outbox: normalizeOutbox(s.outbox),
   };
 }

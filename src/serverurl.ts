@@ -8,8 +8,17 @@
  */
 export function normalizeServerUrl(raw: string): string {
   let url = raw.trim();
+  // Nothing typed (or only spaces): there is no server address, and the
+  // scheme alone ("https:") would read as a configured address.
+  if (url === "") return "";
   if (!url.startsWith("http://") && !url.startsWith("https://")) {
     url = "https://" + url;
   }
-  return url.replace(/\/+$/, "");
+  url = url.replace(/\/+$/, "");
+  // The scheme with nothing after it ("https://" or "http://", which the
+  // trailing-slash cleanup leaves as "https:" / "http:") is not an address
+  // either: it used to pass for a configured server, and every request went
+  // out on "https:/api/v1/sync" (B88).
+  if (url === "https:" || url === "http:") return "";
+  return url;
 }

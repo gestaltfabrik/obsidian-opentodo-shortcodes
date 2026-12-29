@@ -8,6 +8,7 @@ import { extractDefaults } from "./filter/defaults";
 import { groupBySection } from "./grouping";
 import {
   selectTasks,
+  pageRows,
   pageTasks,
   rowState,
   splitRoots,
@@ -153,7 +154,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     containerEl: HTMLElement,
     private source: string,
     private engine: SyncEngine,
-    private serverUrl: string,
+    private serverUrl: () => string,
     private onCreateTask: (title: string, defaults: { projectId: string | null; due: DueDate | null }, labels?: string[], priority?: number | null) => Promise<Task | null>,
     private sourcePath: string,
     private vaultName: string,
@@ -429,17 +430,23 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     }
 
     const stored = this.sectionVisibleCounts.get(sectionKey) ?? this.more ?? 0;
-    const page = pageTasks(tasks, { limit: this.limit, more: this.more, visible: stored });
+    // Paged by rows, subtasks included, like the flat list (B84): `limit` and
+    // `more` count the tasks the group draws, not the roots it starts from.
+    const paged = pageRows(tasks, subtasksByParent, {
+      limit: this.limit,
+      more: this.more,
+      visible: stored,
+    });
 
     const listEl = wrapper.createDiv({ cls: "ot-task-list" });
     // The group already holds its roots and the subtasks sorted under them
     // (groupBySection calls splitRoots): with `subtasks` off the map is empty
     // and every task is a root.
-    this.renderRows(listEl, page.display, subtasksByParent);
+    this.renderRows(listEl, paged.roots, paged.children);
 
-    if (page.showMore) {
-      this.moreButton(wrapper, page.remaining, () => {
-        this.sectionVisibleCounts.set(sectionKey, page.visible + page.next);
+    if (paged.page.showMore) {
+      this.moreButton(wrapper, paged.page.remaining, () => {
+        this.sectionVisibleCounts.set(sectionKey, paged.page.visible + paged.page.next);
         this.render();
       });
     }
@@ -709,7 +716,7 @@ export class ShortcodeRenderer extends MarkdownRenderChild {
     // (popout) window, and window.open would take the tab from the main one.
     const win = this.containerEl.ownerDocument.defaultView ?? window;
     win.open(
-      `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
+      `${this.serverUrl()}/?task=${encodeURIComponent(task.id)}`,
       "_blank",
       "noopener",
     );

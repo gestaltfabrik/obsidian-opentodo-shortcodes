@@ -342,16 +342,31 @@ var LEGACY_STATE_KEYS = [
   "cache",
   "outbox"
 ];
+function normalizeCache(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const c = raw;
+  const list = (value) => Array.isArray(value) ? value.filter(
+    (item) => typeof item === "object" && item !== null && typeof item.id === "string"
+  ) : [];
+  const cache = {
+    savedAt: typeof c.savedAt === "number" ? c.savedAt : 0,
+    tasks: list(c.tasks),
+    projects: list(c.projects),
+    labels: list(c.labels),
+    sections: list(c.sections),
+    fields: list(c.fields),
+    timeEntries: list(c.timeEntries)
+  };
+  const kept = cache.tasks.length + cache.projects.length + cache.labels.length + cache.sections.length + (cache.fields?.length ?? 0) + (cache.timeEntries?.length ?? 0);
+  return kept > 0 ? cache : null;
+}
 function normalizeState(raw) {
   const s = raw ?? {};
-  const cache = s.cache;
   return {
     syncCursor: typeof s.syncCursor === "number" ? s.syncCursor : DEFAULT_STATE.syncCursor,
     syncGeneration: typeof s.syncGeneration === "string" ? s.syncGeneration : null,
     deviceId: typeof s.deviceId === "string" ? s.deviceId : null,
-    // The engine reads tasks/projects/labels/sections with a `?? []` guard:
-    // any object passes, a corrupt scalar does not.
-    cache: cache && typeof cache === "object" ? cache : null,
+    cache: normalizeCache(s.cache),
     outbox: normalizeOutbox(s.outbox)
   };
 }
@@ -593,10 +608,13 @@ var import_obsidian = require("obsidian");
 // src/serverurl.ts
 function normalizeServerUrl(raw) {
   let url = raw.trim();
+  if (url === "") return "";
   if (!url.startsWith("http://") && !url.startsWith("https://")) {
     url = "https://" + url;
   }
-  return url.replace(/\/+$/, "");
+  url = url.replace(/\/+$/, "");
+  if (url === "https:" || url === "http:") return "";
+  return url;
 }
 
 // src/neterror.ts
@@ -604,9 +622,10 @@ function errorMessage(e) {
   return e instanceof Error ? e.message : String(e);
 }
 var ApiError = class extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    this.code = code;
     this.name = "ApiError";
   }
 };
@@ -635,11 +654,15 @@ var INVALID_RESPONSE = "invalid response: body is not JSON";
 function isOfflineFailure(msg) {
   return isNetworkError(msg) || msg.includes(INVALID_RESPONSE);
 }
+var OP_REFUSAL_CODES = /* @__PURE__ */ new Set(["forbidden", "not_permitted"]);
 function classifyError(e) {
   if (isOfflineFailure(errorMessage(e))) return "retry";
   if (e instanceof ApiError) {
     if (e.status >= 500 || e.status === 429 || e.status === 408) return "retry";
-    if (e.status === 401 || e.status === 403) return "credentials";
+    if (e.status === 401) return "credentials";
+    if (e.status === 403) {
+      return e.code !== void 0 && OP_REFUSAL_CODES.has(e.code) ? "refused" : "credentials";
+    }
     if (e.status === 404) return "gone";
   }
   return "refused";
@@ -656,7 +679,7 @@ var OpenTodoAPI = class {
     this.token = token;
   }
   get configured() {
-    return this.serverUrl.length > 0 && this.token.length > 0;
+    return normalizeServerUrl(this.serverUrl).length > 0 && this.token.length > 0;
   }
   baseUrl() {
     return normalizeServerUrl(this.serverUrl);
@@ -682,7 +705,7 @@ var OpenTodoAPI = class {
         body = null;
       }
       const msg = body?.error?.message ?? (resp.text || `HTTP ${resp.status}`);
-      throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`);
+      throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`, body?.error?.code);
     }
     if (!resp.text.trim()) return void 0;
     try {
@@ -806,6 +829,14 @@ var OpenTodoAPI = class {
 };
 
 // src/sync.ts
+function fieldsEditedSince(payload, flight) {
+  const sent = JSON.parse(flight);
+  const changed = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (JSON.stringify(value) !== JSON.stringify(sent[key])) changed[key] = value;
+  }
+  return changed;
+}
 var SyncEngine = class {
   cursor = 0;
   generation = null;
@@ -849,6 +880,21 @@ var SyncEngine = class {
   flushInFlight = null;
   onOutboxError = null;
   onOutboxSent = null;
+  /**
+   * A new log generation forced a REST reload that did not go through yet
+   * (B76). The generation and the cursor are stored before the reload, so the
+   * next exchange would see the same generation and never retry it: the
+   * entities the restored backup no longer holds would stay in the maps.
+   */
+  reloadPending = false;
+  /**
+   * Tasks whose refused change could not be reverted: the GET that reads the
+   * server's version back failed (B78). Nothing would ever correct the local
+   * copy (the server never accepted the change, so its log carries no op for
+   * it), so these tasks stay out of the cache snapshot and are retried on the
+   * next exchange.
+   */
+  restorePending = /* @__PURE__ */ new Set();
   /** Non-null when the initial load failed (server unreachable). */
   loadError = null;
   /**
@@ -907,16 +953,18 @@ var SyncEngine = class {
    * Restore the maps from the persisted snapshot so blocks render instantly
    * (and stay readable offline) before/without the network fetch.
    */
-  hydrateCache(cache) {
+  hydrateCache(raw) {
+    const cache = normalizeCache(raw);
+    if (!cache) return;
     const fill = (map, list) => {
       for (const item of list) {
         if (!map.has(item.id)) map.set(item.id, item);
       }
     };
-    fill(this.tasks, (cache.tasks ?? []).map(normalizeTask));
-    fill(this.projects, (cache.projects ?? []).map(normalizeProject));
-    fill(this.labels, (cache.labels ?? []).map(normalizeLabel));
-    fill(this.sections, (cache.sections ?? []).map(normalizeSection));
+    fill(this.tasks, cache.tasks.map(normalizeTask));
+    fill(this.projects, cache.projects.map(normalizeProject));
+    fill(this.labels, cache.labels.map(normalizeLabel));
+    fill(this.sections, cache.sections.map(normalizeSection));
     fill(this.fields, (cache.fields ?? []).map(normalizeField));
     fill(this.timeEntries, (cache.timeEntries ?? []).map(normalizeTimeEntry));
   }
@@ -925,8 +973,10 @@ var SyncEngine = class {
     return {
       savedAt: Date.now(),
       // Pending rows and the queued flag are local only: placeholders come
-      // back from the outbox itself and the flag is recomputed from it.
-      tasks: [...this.tasks.values()].filter((t2) => !t2.pending).map((t2) => {
+      // back from the outbox itself and the flag is recomputed from it. A
+      // task carrying a refused value the server never took stays out too
+      // until its restore goes through (B78).
+      tasks: [...this.tasks.values()].filter((t2) => !t2.pending && !this.restorePending.has(t2.id)).map((t2) => {
         const copy = { ...t2 };
         delete copy.pending;
         delete copy.queued;
@@ -996,10 +1046,11 @@ var SyncEngine = class {
       this.timeEntries.clear();
       for (const e of entries) this.timeEntries.set(e.id, e);
     }
+    this.restorePending.clear();
     this.materializeOutbox();
     this.notifyCacheChange();
     try {
-      await this.pullOps();
+      await this.pullOps(false);
       this.clearExchangeFailure();
     } catch (e) {
       this.warnExchangeFailure("initial sync exchange failed", e);
@@ -1038,12 +1089,18 @@ var SyncEngine = class {
       if (entry.task_id === taskId) this.timeEntries.delete(id);
     }
   }
-  /** Apply a batch of ops; returns how many were applied. */
+  /**
+   * Apply a batch of ops; returns how many were applied. Ops for entities
+   * this client does not keep (notes, comments, reminders, views…) apply
+   * nothing and are not counted: counting them made every poll with a comment
+   * rewrite the cache and redraw every block.
+   */
   applyOps(ops) {
+    let applied = 0;
     for (const op of ops) {
-      this.applyOp(op);
+      if (this.applyOp(op)) applied++;
     }
-    return ops.length;
+    return applied;
   }
   /**
    * Purge markers: the server removed these entities for good (Trash emptied,
@@ -1125,34 +1182,48 @@ var SyncEngine = class {
     }
     this.keepOpenSubtasks = me.keep_open_subtasks === true;
   }
-  /** One known member: the id `assigned:` compares, the name it looks up. */
+  /**
+   * One known member: the id `assigned:` compares, the name it looks up. True
+   * when the member was unknown or its name or email changed.
+   */
   noteMember(userId, name, email) {
-    this.members.set(userId, {
+    const entry = {
       name: typeof name === "string" ? name : "",
       email: typeof email === "string" ? email : ""
-    });
+    };
+    const previous = this.members.get(userId);
+    if (previous && previous.name === entry.name && previous.email === entry.email) return false;
+    this.members.set(userId, entry);
+    return true;
   }
   /**
    * Remember the members the exchange reports (`memberships`, one list per
-   * shared project): what `assigned: <name or email>` resolves against.
+   * shared project): what `assigned: <name or email>` resolves against. True
+   * when a new member was learned or a name or email changed.
    */
   noteMemberships(resp) {
+    let changed = false;
     for (const membership of resp.memberships ?? []) {
       for (const member of membership.members ?? []) {
         if (typeof member?.userId === "string" && member.userId) {
-          this.noteMember(member.userId, member.name, member.email);
+          if (this.noteMember(member.userId, member.name, member.email)) changed = true;
         }
       }
     }
+    return changed;
   }
   /**
    * The account's workspaces: sent with every exchange and replaced each time
    * (a directory, not a sync scope). What `workspace: <name>` resolves
-   * against, and which one is the default for a task without one.
+   * against, and which one is the default for a task without one. True when
+   * the list differs from the one already held.
    */
   noteWorkspaces(resp) {
-    if (!resp.workspaces) return;
-    this.workspaces = resp.workspaces.filter((w) => typeof w?.id === "string" && w.id.length > 0);
+    if (!resp.workspaces) return false;
+    const next = resp.workspaces.filter((w) => typeof w?.id === "string" && w.id.length > 0);
+    const changed = JSON.stringify(next) !== JSON.stringify(this.workspaces);
+    this.workspaces = next;
+    return changed;
   }
   workspaceIdsByName(name) {
     const wanted = name.trim().toLowerCase();
@@ -1230,8 +1301,11 @@ var SyncEngine = class {
    * same goes for a cursor saved before the server started reporting a
    * generation: which log it belongs to is unknown. In both cases the cursor
    * is reset and the new log read from its start.
+   *
+   * Every page is published as soon as it is applied (unless `publish` is
+   * false: initialLoad() notifies once the store is rebuilt from REST).
    */
-  async pullOps() {
+  async pullOps(publish = true) {
     let resp = await this.requestOps();
     const generationChanged = !!resp.generation && this.generation !== resp.generation && (this.generation !== null || this.cursor > 0);
     if (generationChanged && this.cursor > 0) {
@@ -1239,19 +1313,13 @@ var SyncEngine = class {
       resp = await this.requestOps();
     }
     if (resp.generation) this.generation = resp.generation;
-    this.noteRejected(resp);
-    this.noteMemberships(resp);
-    this.noteWorkspaces(resp);
-    let applied = this.applyOps(resp.ops) + this.applyPurged(resp);
-    this.cursor = resp.cursor;
+    const first = this.applyPage(resp);
+    if (publish && (first.applied > 0 || first.directory)) this.publishApplied();
     while (resp.hasMore) {
       const cursorBefore = this.cursor;
       resp = await this.requestOps();
-      this.noteRejected(resp);
-      this.noteMemberships(resp);
-      this.noteWorkspaces(resp);
-      applied += this.applyOps(resp.ops) + this.applyPurged(resp);
-      this.cursor = resp.cursor;
+      const page = this.applyPage(resp);
+      if (publish && (page.applied > 0 || page.directory)) this.publishApplied();
       if (this.cursor === cursorBefore) {
         console.warn(
           `[opentodo-shortcodes] sync: hasMore with cursor ${this.cursor} unchanged, stopping`
@@ -1260,29 +1328,58 @@ var SyncEngine = class {
       }
     }
     this.persistSyncState();
-    this.materializeOutbox();
-    return { applied, generationChanged };
+    return { generationChanged };
   }
+  /** Apply one page of the exchange: notes, ops, purge markers, cursor. */
+  applyPage(resp) {
+    this.noteRejected(resp);
+    const members = this.noteMemberships(resp);
+    const workspaces = this.noteWorkspaces(resp);
+    const applied = this.applyOps(resp.ops) + this.applyPurged(resp);
+    this.cursor = resp.cursor;
+    return { applied, directory: members || workspaces };
+  }
+  /**
+   * Publish what the pages applied so far: the queue's view is rebuilt on top
+   * of the server's version (an op for a task queued for deletion recreates it
+   * blank, and a queued patch must stay on top), then the blocks redraw and
+   * the cache snapshot is taken.
+   *
+   * Called after every page, not once at the end of the drain: a page 2 that
+   * failed left the ops of page 1 applied in the maps with the cursor already
+   * past them, and the next exchange - which then brings nothing new - never
+   * published them: invisible to the blocks and absent from the cache, for
+   * good (B77).
+   */
+  publishApplied() {
+    this.materializeOutbox();
+    this.notifyCacheChange();
+    this.notifyListeners();
+    this.persistSyncState();
+  }
+  /** Apply one op; false when it names an entity this client does not keep. */
   applyOp(op) {
     switch (op.entity) {
       case "task":
         this.applyEntityOp(this.tasks, op, blankTask);
-        break;
+        return true;
       case "project":
         this.applyEntityOp(this.projects, op, blankProject);
-        break;
+        return true;
       case "label":
         this.applyEntityOp(this.labels, op, blankLabel);
-        break;
+        return true;
       case "section":
         this.applyEntityOp(this.sections, op, blankSection);
-        break;
+        return true;
       case "field":
         this.applyEntityOp(this.fields, op, blankField);
-        break;
+        return true;
       case "time_entry":
         this.applyEntityOp(this.timeEntries, op, blankTimeEntry);
-        break;
+        return true;
+      default:
+        return false;
     }
   }
   /**
@@ -1323,16 +1420,15 @@ var SyncEngine = class {
     if (this.syncInFlight) return this.syncInFlight;
     this.syncInFlight = (async () => {
       try {
-        const { applied, generationChanged } = await this.pullOps();
+        const { generationChanged } = await this.pullOps();
         this.clearExchangeFailure();
-        if (generationChanged) {
+        if (generationChanged) this.reloadPending = true;
+        if (this.reloadPending) {
           await this.initialLoad();
+          this.reloadPending = false;
           return;
         }
-        if (applied > 0) {
-          this.notifyCacheChange();
-          this.notifyListeners();
-        }
+        if (this.restorePending.size > 0) await this.retryPendingRestores();
         await this.flushOutbox();
       } catch (e) {
         this.warnExchangeFailure("sync exchange failed", e);
@@ -1473,11 +1569,13 @@ var SyncEngine = class {
    * created offline is created first, then the ops queued for it run against
    * the id the POST returned. Stops at the first transient failure (see
    * classifyError: offline, 5xx, 429, 408 - the queue is kept for the next
-   * poll) and at a 401/403 (the credentials are in cause, not the op); any
-   * other refusal is permanent for that op - a 404 means the task is gone on
-   * the server (deleted elsewhere) - so the op is dropped and reported, and
-   * the queue goes on. The queue tells its listener at every removal; what is
-   * left is replayed on the local tasks here.
+   * poll) and at a credentials failure (a 401, or a 403 about the connection
+   * itself: the account is in cause, not the op); any other refusal is
+   * permanent for that op - a 404 means the task is gone on the server
+   * (deleted elsewhere), a 403 forbidden that the role of a shared project
+   * refuses this write - so the op is dropped and reported, and the queue
+   * goes on. The queue tells its listener at every removal; what is left is
+   * replayed on the local tasks here.
    */
   async flushOutbox() {
     if (this.outbox.length === 0) return;
@@ -1485,11 +1583,14 @@ var SyncEngine = class {
     this.flushInFlight = (async () => {
       let sent = 0;
       let dropped = false;
-      while (this.outbox.length > 0) {
+      const later = /* @__PURE__ */ new Set();
+      while (!this.stopped && this.outbox.length > 0) {
         const op = this.outbox.peek();
         if (!op) break;
+        if (later.has(op)) break;
+        const flight = JSON.stringify(op.payload);
         try {
-          await this.replayOp(op);
+          await this.replayOp(op, flight);
           sent++;
         } catch (e) {
           const kind = classifyError(e);
@@ -1500,6 +1601,12 @@ var SyncEngine = class {
             this.removeOutboxItem(op);
           }
           dropped = true;
+          if (op.kind === "update" && op.taskId && !isPendingTaskId(op.taskId)) {
+            const changed = fieldsEditedSince(op.payload, flight);
+            if (Object.keys(changed).length > 0) {
+              later.add(this.outbox.enqueueUpdate(op.taskId, changed));
+            }
+          }
           if (op.kind !== "create" && op.taskId && !isPendingTaskId(op.taskId)) {
             await this.refreshTaskFromServer(op.taskId);
           }
@@ -1526,22 +1633,50 @@ var SyncEngine = class {
    * did record), so the blocks - and the snapshot on disk - would keep a
    * value the server never took. A 404 means the task is gone there: it
    * leaves the maps. Any other failure (network, 5xx) leaves the local copy
-   * alone, the next full load will replace it.
+   * carrying the refused value: the task is kept out of the cache snapshot
+   * and the restore is retried on the next exchange (B78). True when the task
+   * was restored or found gone.
    */
   async refreshTaskFromServer(taskId) {
     try {
       const fresh = normalizeTask(await this.api.getTask(taskId));
       this.tasks.set(fresh.id, fresh);
+      this.restorePending.delete(taskId);
+      return true;
     } catch (e) {
       if (classifyError(e) === "gone") {
         this.tasks.delete(taskId);
-        return;
+        this.restorePending.delete(taskId);
+        return true;
       }
-      console.warn(`[opentodo-shortcodes] refresh of task ${taskId} failed:`, e);
+      const alreadyPending = this.restorePending.has(taskId);
+      this.restorePending.add(taskId);
+      if (!alreadyPending) {
+        console.warn(`[opentodo-shortcodes] refresh of task ${taskId} failed:`, e);
+      }
+      return false;
     }
   }
-  /** Send one queued op to the server and apply its answer locally. */
-  async replayOp(op) {
+  /**
+   * Retry the server version of the tasks whose refused change could not be
+   * reverted when the op was dropped (B78). Nothing else would fix them: the
+   * server never took the change, so no op of its log ever names it.
+   */
+  async retryPendingRestores() {
+    let restored = false;
+    for (const taskId of [...this.restorePending]) {
+      if (await this.refreshTaskFromServer(taskId)) restored = true;
+    }
+    if (!restored) return;
+    this.materializeOutbox();
+    this.notifyCacheChange();
+    this.notifyListeners();
+  }
+  /**
+   * Send one queued op to the server and apply its answer locally. `flight` is
+   * the op's payload as it was when the request left (see flushOutbox).
+   */
+  async replayOp(op, flight) {
     if (op.kind === "create") {
       const created = normalizeTask(await this.api.createTask(
         op.payload,
@@ -1559,13 +1694,8 @@ var SyncEngine = class {
       throw new ApiError(404, `OpenTodo API 404: task ${target} was never created`);
     }
     if (op.kind === "update") {
-      const sent = JSON.stringify(op.payload);
       const updated = normalizeTask(await this.api.updateTask(target, op.payload));
-      const sentFields = JSON.parse(sent);
-      const changed = {};
-      for (const [key, value] of Object.entries(op.payload)) {
-        if (JSON.stringify(value) !== JSON.stringify(sentFields[key])) changed[key] = value;
-      }
+      const changed = fieldsEditedSince(op.payload, flight);
       this.removeOutboxItem(op);
       if (Object.keys(changed).length > 0) {
         this.outbox.enqueueUpdate(target, changed);
@@ -1789,7 +1919,7 @@ var SyncEngine = class {
   }
   findProjectByName(name) {
     for (const p of this.projects.values()) {
-      if (p.name.toLowerCase() === name.toLowerCase() && !p.deleted_at) return p;
+      if (p.name.toLowerCase() === name.toLowerCase() && !p.deleted_at && !p.archived) return p;
     }
     return void 0;
   }
@@ -1968,32 +2098,29 @@ var MULTI_WORD_DAY_RESOLVERS = DAY_WORD_SPELLINGS.filter(
   (spelling) => spelling.includes(" ")
 ).map((spelling) => ({
   re: new RegExp(`^${spelling.split(" ").join("\\s+")}(?![\\p{L}\\d])`, "iu"),
-  resolve: (m) => ({
-    date: addDays(todayStr(), DAY_WORDS[spelling].days),
-    length: m[0].length
-  })
+  resolve: (m) => ({ days: DAY_WORDS[spelling].days, length: m[0].length })
 }));
 var PHRASE_RESOLVERS = [
   ...MULTI_WORD_DAY_RESOLVERS,
   {
     // "ce soir" / "this evening" → today
     re: /^(?:ce soir|this evening)(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: todayStr(), length: m[0].length })
+    resolve: (m) => ({ days: 0, length: m[0].length })
   },
   {
     // "dans N jours" / "in N days"
     re: /^(?:dans|in)\s+(\d+)\s+(?:jours?|days?)(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: addDays(todayStr(), parseInt(m[1])), length: m[0].length })
+    resolve: (m) => ({ days: parseInt(m[1]), length: m[0].length })
   },
   {
     // "il y a N jours"
     re: /^(?:il y a)\s+(\d+)\s+jours?(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: addDays(todayStr(), -parseInt(m[1])), length: m[0].length })
+    resolve: (m) => ({ days: -parseInt(m[1]), length: m[0].length })
   },
   {
     // "N days ago"
     re: /^(\d+)\s+days?\s+ago(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: addDays(todayStr(), -parseInt(m[1])), length: m[0].length })
+    resolve: (m) => ({ days: -parseInt(m[1]), length: m[0].length })
   }
 ];
 function matchDatePhrase(text) {
@@ -2003,7 +2130,7 @@ function matchDatePhrase(text) {
     const m = trimmed.match(re);
     if (m) {
       const r = resolve(m);
-      return { date: r.date, length: r.length + leading };
+      return { days: r.days, length: r.length + leading };
     }
   }
   return null;
@@ -5033,7 +5160,12 @@ function readDateValue(s) {
   const phrase = matchDatePhrase(s.remaining());
   if (phrase) {
     s.pos += phrase.length;
-    return { kind: "absolute", date: phrase.date };
+    if (phrase.days === 0) return { kind: "relative", name: "today" };
+    return {
+      kind: "offset",
+      days: Math.abs(phrase.days),
+      direction: phrase.days < 0 ? "past" : "future"
+    };
   }
   const period = matchPeriodWords(s.remaining());
   if (period) {
@@ -5340,6 +5472,7 @@ function computeWaiting(tasks, engine, byId) {
   };
   for (const task of ordered) {
     if (task.parent_id || !isOpenTask(task) || !holdsSequence(task)) continue;
+    if (inArchivedSection(task, engine)) continue;
     const projectId = task.project_id ?? "";
     const section = sectionOf(task, engine);
     if (section) push(bySection, section.id, task);
@@ -5373,7 +5506,7 @@ function computeWaiting(tasks, engine, byId) {
     }
   }
   for (const section of engine.sections.values()) {
-    if (section.deleted_at || section.flow_mode !== "sequential") continue;
+    if (section.deleted_at || section.archived_at || section.flow_mode !== "sequential") continue;
     const project = engine.projects.get(section.project_id);
     if (project?.flow_mode === "sequential") continue;
     const list = bySection.get(section.id) ?? [];
@@ -5410,12 +5543,16 @@ function computeWaiting(tasks, engine, byId) {
 function sectionOf(task, engine) {
   if (!task.section_id) return void 0;
   const section = engine.sections.get(task.section_id);
-  if (!section || section.deleted_at) return void 0;
+  if (!section || section.deleted_at || section.archived_at) return void 0;
   if (section.project_id !== (task.project_id ?? "")) return void 0;
   return section;
 }
+function inArchivedSection(task, engine) {
+  if (!task.section_id) return false;
+  return !!engine.sections.get(task.section_id)?.archived_at;
+}
 function sectionsOf(projectId, engine) {
-  return [...engine.sections.values()].filter((s) => !s.deleted_at && s.project_id === projectId).sort(
+  return [...engine.sections.values()].filter((s) => !s.deleted_at && !s.archived_at && s.project_id === projectId).sort(
     (a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)
   );
 }
@@ -5518,6 +5655,9 @@ function evalNode(node, task, ctx) {
     default:
       return false;
   }
+}
+function isWildcardPattern(pattern) {
+  return pattern.split(/(\\\*|\*)/).includes("*");
 }
 function matchWildcard(pattern, value) {
   if (!pattern.includes("*")) {
@@ -5916,7 +6056,7 @@ function selectTasks(allTasks, filter, engine, opts) {
 function pinnedProjectName(node) {
   switch (node.type) {
     case "project":
-      return node.name.toLowerCase();
+      return isWildcardPattern(node.name) ? null : node.name.toLowerCase();
     case "and":
       return pinnedProjectName(node.left) ?? pinnedProjectName(node.right);
     case "or": {
@@ -5981,7 +6121,7 @@ function pageTasks(items, paging) {
       next: 0
     };
   }
-  if (paging.more !== null) {
+  if (paging.more !== null && paging.more > 0) {
     const visible = paging.visible > 0 ? paging.visible : paging.more;
     const display = items.slice(0, visible);
     const remaining = Math.max(0, items.length - visible);
@@ -5994,6 +6134,23 @@ function pageTasks(items, paging) {
     };
   }
   return { display: items, showMore: false, visible: items.length, remaining: 0, next: 0 };
+}
+function pageRows(roots, children, paging) {
+  const rows = [];
+  for (const root of roots) {
+    rows.push(root);
+    for (const child of children.get(root.id) ?? []) rows.push(child);
+  }
+  const page = pageTasks(rows, paging);
+  const shown = new Set(page.display.map((t2) => t2.id));
+  const visibleRoots = [];
+  const visibleChildren = /* @__PURE__ */ new Map();
+  for (const root of roots) {
+    if (shown.has(root.id)) visibleRoots.push(root);
+    const kids = (children.get(root.id) ?? []).filter((c) => shown.has(c.id));
+    if (kids.length > 0) visibleChildren.set(root.id, kids);
+  }
+  return { roots: visibleRoots, children: visibleChildren, page };
 }
 function subtaskCounts(tasks) {
   const counts = /* @__PURE__ */ new Map();
@@ -6137,7 +6294,7 @@ function parseQuickAdd(input, engine) {
     if (phrase) {
       const phraseText = rest.slice(0, phrase.length);
       if (!result.due) {
-        result.due = { date: phrase.date };
+        result.due = { date: addDays(todayStr(), phrase.days) };
       } else {
         parts.push(phraseText);
       }
@@ -6288,6 +6445,10 @@ function typedName(token) {
   const inner = raw.slice(1);
   return inner.endsWith('"') ? inner.slice(0, -1) : inner;
 }
+function matchNames(names, typed) {
+  const query = typed.toLowerCase();
+  return names.filter((name) => name.toLowerCase().includes(query) && !name.includes('"'));
+}
 function listNames(engine, prefix) {
   const source = prefix === "#" ? [...engine.projects.values()].filter((p) => !p.deleted_at && !p.archived) : [...engine.labels.values()].filter((l) => !l.deleted_at);
   return source.map((x) => x.name).sort((a, b) => a.localeCompare(b));
@@ -6321,10 +6482,7 @@ function attachAutocomplete(input, engine, opts) {
       return;
     }
     const typed = typedName(token);
-    const query = typed.toLowerCase();
-    const matches = listNames(engine, prefix).filter(
-      (name) => name.toLowerCase().includes(query)
-    );
+    const matches = matchNames(listNames(engine, prefix), typed);
     const createName = opts?.onCreate ? createCandidate(typed, matches) : null;
     if (matches.length === 0 && !createName) {
       dismiss();
@@ -7354,12 +7512,16 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
       wrapper.createDiv({ cls: "ot-section-header", text: header });
     }
     const stored = this.sectionVisibleCounts.get(sectionKey) ?? this.more ?? 0;
-    const page = pageTasks(tasks, { limit: this.limit, more: this.more, visible: stored });
+    const paged = pageRows(tasks, subtasksByParent, {
+      limit: this.limit,
+      more: this.more,
+      visible: stored
+    });
     const listEl = wrapper.createDiv({ cls: "ot-task-list" });
-    this.renderRows(listEl, page.display, subtasksByParent);
-    if (page.showMore) {
-      this.moreButton(wrapper, page.remaining, () => {
-        this.sectionVisibleCounts.set(sectionKey, page.visible + page.next);
+    this.renderRows(listEl, paged.roots, paged.children);
+    if (paged.page.showMore) {
+      this.moreButton(wrapper, paged.page.remaining, () => {
+        this.sectionVisibleCounts.set(sectionKey, paged.page.visible + paged.page.next);
         this.render();
       });
     }
@@ -7551,7 +7713,7 @@ var ShortcodeRenderer = class extends import_obsidian11.MarkdownRenderChild {
   openTaskInApp(task) {
     const win = this.containerEl.ownerDocument.defaultView ?? window;
     win.open(
-      `${this.serverUrl}/?task=${encodeURIComponent(task.id)}`,
+      `${this.serverUrl()}/?task=${encodeURIComponent(task.id)}`,
       "_blank",
       "noopener"
     );
@@ -8321,6 +8483,9 @@ function clearRefusedCredentials(settings) {
   settings.connectedUser = null;
   settings.connectedVersion = null;
 }
+function probeIsCurrent(probed, current) {
+  return probed.serverUrl === current.serverUrl && probed.token === current.token;
+}
 var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
   plugin;
   constructor(app, plugin) {
@@ -8494,6 +8659,15 @@ var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
     const probe = new OpenTodoAPI(serverUrl, token);
     try {
       const [health, me] = await Promise.all([probe.healthz(), probe.me()]);
+      if (!probeIsCurrent(
+        { serverUrl, token },
+        { serverUrl: this.plugin.settings.serverUrl, token: this.plugin.resolveToken() }
+      )) {
+        console.warn(
+          "[opentodo-shortcodes] connect: the connection fields changed during the test, not connecting"
+        );
+        return;
+      }
       if (!tokenCanSync(me)) {
         new import_obsidian14.Notice(t("connect-read-token"));
         clearRefusedCredentials(this.plugin.settings);
@@ -8508,7 +8682,7 @@ var OpenTodoSettingsTab = class extends import_obsidian14.PluginSettingTab {
       this.plugin.settings.connectedVersion = version;
       await this.plugin.saveSettings();
       new import_obsidian14.Notice(version ? tf("connected")(version) : t("settings.connected"));
-      await this.plugin.restartSync();
+      await this.plugin.restartSync({ serverUrl, token });
       this.update();
     } catch (e) {
       new import_obsidian14.Notice(tf("connect-failed")(errorMessage(e)));
@@ -8581,7 +8755,9 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
         el,
         source,
         this.sync,
-        this.serverBaseUrl(),
+        // A function, not the value: the block reads the address when a link
+        // is built, so blocks already on screen follow a server change.
+        () => this.serverBaseUrl(),
         (title, defaults, labels, priority) => this.createTask(title, { ...defaults, sourcePath: ctx.sourcePath }, labels, priority),
         ctx.sourcePath,
         this.app.vault.getName(),
@@ -8649,16 +8825,14 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
       name: t("command.create-label"),
       callback: () => this.openCreateModal("@")
     });
-    if (this.api.configured) {
-      void this.startSync();
-      this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
-        if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
-          void this.startSync();
-        } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
-          this.started = true;
-        }
-      }));
-    }
+    if (this.api.configured) void this.startSync();
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+      if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
+        void this.startSync();
+      } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
+        this.started = true;
+      }
+    }));
     this.registerDomEvent(window, "online", () => {
       if (!this.api.configured) return;
       if (!this.started) void this.startSync();
@@ -8737,18 +8911,22 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
       initialCache: this.state.cache ?? null,
       initialOutbox: this.state.outbox ?? [],
       onOutboxChange: (items) => {
+        if (this.sync !== engine) return;
         if (!this.api.configured) return;
         this.state.outbox = items;
         this.persistence.scheduleState();
         if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
       onOutboxError: (op, msg, title) => {
+        if (this.sync !== engine) return;
         new import_obsidian15.Notice(tf("outbox-dropped")(title, msg));
       },
       onOutboxSent: (count) => {
+        if (this.sync !== engine) return;
         new import_obsidian15.Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
+        if (this.sync !== engine) return;
         if (!this.api.configured) return;
         this.state.syncCursor = state.cursor;
         this.state.syncGeneration = state.generation;
@@ -8756,6 +8934,7 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
         this.persistence.scheduleState();
       },
       onCacheChange: () => {
+        if (this.sync !== engine) return;
         if (!this.api.configured) return;
         this.persistence.scheduleCacheSnapshot();
       }
@@ -8809,10 +8988,20 @@ var OpenTodoShortcodesPlugin = class extends import_obsidian15.Plugin {
   rebindRenderers() {
     for (const renderer of this.renderers) renderer.setEngine(this.sync);
   }
-  async restartSync() {
+  /**
+   * Restart the engine on the credentials Connect just validated. They are
+   * passed in rather than re-read from the settings: the fields may have been
+   * edited while the two probe requests were out, and the engine would then
+   * start on credentials nobody tested (B80). Without them the settings are
+   * used as they stand.
+   */
+  async restartSync(credentials) {
     this.sync.stop();
     this.started = false;
-    this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
+    this.api.updateCredentials(
+      credentials?.serverUrl ?? this.settings.serverUrl,
+      credentials?.token ?? this.resolveToken()
+    );
     this.sync = this.createSyncEngine();
     this.rebindRenderers();
     if (this.api.configured) {

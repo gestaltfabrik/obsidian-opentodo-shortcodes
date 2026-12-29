@@ -477,18 +477,32 @@ describe("parseFilter", () => {
     });
   });
 
-  it("parses French date phrases as absolute values", () => {
+  it("parses French date phrases as relative values (B81)", () => {
+    // They used to become the absolute date of the day the block was read:
+    // the filter then kept selecting that date on the following days.
     expect(parseFilter("due = ce soir")).toEqual({
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "absolute", date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+      value: { kind: "relative", name: "today" },
     });
     expect(parseFilter("due = dans 3 jours")).toEqual({
       type: "comparison",
       field: "due",
       op: "=",
-      value: { kind: "absolute", date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+      value: { kind: "offset", days: 3, direction: "future" },
+    });
+    expect(parseFilter("due = il y a 2 jours")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "offset", days: 2, direction: "past" },
+    });
+    expect(parseFilter("due = après-demain")).toEqual({
+      type: "comparison",
+      field: "due",
+      op: "=",
+      value: { kind: "relative", name: "day after tomorrow" },
     });
   });
 

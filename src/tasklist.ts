@@ -2,7 +2,12 @@ import type { Task } from "./types";
 import type { FilterNode } from "./filter/parser";
 import type { SyncStore } from "./sync";
 import type { SortMode } from "./blockoptions";
-import { evaluateFilter, filterMentionsCompleted, isVisibleTask } from "./filter/evaluator";
+import {
+  evaluateFilter,
+  filterMentionsCompleted,
+  isVisibleTask,
+  isWildcardPattern,
+} from "./filter/evaluator";
 
 /**
  * What a block shows: which tasks its filter selects, in which order, how
@@ -130,12 +135,16 @@ export interface Roots {
  * A negated project (`!#Work`) leaves every other project in the block, so a
  * `not` pins nothing. An `or` pins only when both sides pin the same project:
  * `#Work | #Perso` and `#Work | today` still show tasks (and so sections) of
- * other projects. An `and` pins as soon as one side does.
+ * other projects. An `and` pins as soon as one side does. A wildcard (`#*`,
+ * `#Work*`) names several projects and pins none of them (B86).
  */
 function pinnedProjectName(node: FilterNode): string | null {
   switch (node.type) {
     case "project":
-      return node.name.toLowerCase();
+      // A wildcard covers several projects: the section headers must keep
+      // saying which project they belong to, or two projects with a section
+      // of the same name read as one group (B86).
+      return isWildcardPattern(node.name) ? null : node.name.toLowerCase();
     case "and":
       return pinnedProjectName(node.left) ?? pinnedProjectName(node.right);
     case "or": {
@@ -278,7 +287,10 @@ export function pageTasks<T>(items: T[], paging: Paging): Page<T> {
       next: 0,
     };
   }
-  if (paging.more !== null) {
+  // A `more` of 0 (or less) can never reveal anything: the button stayed
+  // visible and each click added zero rows (B85). Read as no `more` at all:
+  // the whole list shows, like a block without the option.
+  if (paging.more !== null && paging.more > 0) {
     const visible = paging.visible > 0 ? paging.visible : paging.more;
     const display = items.slice(0, visible);
     const remaining = Math.max(0, items.length - visible);
@@ -291,6 +303,48 @@ export function pageTasks<T>(items: T[], paging: Paging): Page<T> {
     };
   }
   return { display: items, showMore: false, visible: items.length, remaining: 0, next: 0 };
+}
+
+export interface PagedRows {
+  /** Roots among the visible rows, in the order of the list. */
+  roots: Task[];
+  /** Their visible subtasks, by parent id. */
+  children: Map<string, Task[]>;
+  /** What the page says about the whole group (hidden rows, next step…). */
+  page: Page<Task>;
+}
+
+/**
+ * The slice of one section group a block shows, and whether a "show more"
+ * button follows. `limit` and `more` count tasks, a root or a subtask
+ * indented under it alike, in the order the block draws them: the flat list
+ * has always counted them that way, while the sections mode paged over the
+ * roots alone and then drew every subtask of the roots it had kept. A block
+ * `sections` + `subtasks` + `limit: 1` showed two rows with `remaining` at
+ * zero, and a `more` click could reveal more rows than it announced (B84).
+ */
+export function pageRows(
+  roots: Task[],
+  children: Map<string, Task[]>,
+  paging: Paging,
+): PagedRows {
+  const rows: Task[] = [];
+  for (const root of roots) {
+    rows.push(root);
+    for (const child of children.get(root.id) ?? []) rows.push(child);
+  }
+  const page = pageTasks(rows, paging);
+  const shown = new Set(page.display.map((t) => t.id));
+  const visibleRoots: Task[] = [];
+  const visibleChildren = new Map<string, Task[]>();
+  for (const root of roots) {
+    // A subtask always follows its parent in `rows`: a cut can drop a root's
+    // subtasks, never leave a subtask without its root.
+    if (shown.has(root.id)) visibleRoots.push(root);
+    const kids = (children.get(root.id) ?? []).filter((c) => shown.has(c.id));
+    if (kids.length > 0) visibleChildren.set(root.id, kids);
+  }
+  return { roots: visibleRoots, children: visibleChildren, page };
 }
 
 export interface RowOptions {

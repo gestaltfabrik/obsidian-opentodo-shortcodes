@@ -23,6 +23,12 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /**
+     * The server's `error.code` of the {error:{code,message}} envelope, when
+     * it gave one: the status alone cannot tell a refused write (403
+     * forbidden) from a refused connection (403 insufficient_scope).
+     */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -85,13 +91,35 @@ export function isOfflineFailure(msg: string): boolean {
  *   restart, reverse proxy waiting for the back-end, too many requests,
  *   request timeout). None of them says anything about the request itself,
  *   so the write waits in the outbox for a later replay.
- * - credentials: 401/403 - the token is bad or revoked. The whole queue would
- *   fail the same way: keep it and leave the user to fix the token.
+ * - credentials: 401, and the 403s about the connection itself (a read token,
+ *   a session that has to prove itself again, a demo instance) - the token is
+ *   bad, or too limited for what the plugin does. The whole queue would fail
+ *   the same way: keep it and leave the user to fix the token.
  * - gone: 404 - the task does not exist on the server any more.
- * - refused: anything else (400, 409, 422…): a permanent refusal of this op,
- *   dropped and reported, and the queue goes on.
+ * - refused: anything else (400, 409, 422, and the 403 of a write the
+ *   account's role in a shared project refuses): a permanent refusal of this
+ *   op, dropped and reported, and the queue goes on.
  */
 export type ErrorKind = "retry" | "credentials" | "gone" | "refused";
+
+/**
+ * The 403 codes of an operation's own refusal: the account and its token are
+ * fine, the role table of a shared project refuses this write (« a refused
+ * write answers 403 forbidden and stores nothing », docs/opentodo-api.txt,
+ * Sharing; `not_permitted` is the same refusal for the routes that track
+ * what a token created).
+ *
+ * Every other 403 code is about the connection - `insufficient_scope` (read
+ * or agent token on a write or on /sync), `session_required`,
+ * `reauth_required`, `demo_restricted`, `token_restricted` (a workspace-limited
+ * token used outside its workspaces) - and the whole queue would fail the same
+ * way. A 403 without a code (a proxy, a bare status) stays on that side too:
+ * keeping the queue is the safe answer when the reason is unknown.
+ *
+ * Reading every 403 as a credentials failure blocked the whole queue behind
+ * one refused op, in silence (B75).
+ */
+const OP_REFUSAL_CODES = new Set(["forbidden", "not_permitted"]);
 
 /**
  * The one decision every write path asks (create, patch, delete, outbox
@@ -103,7 +131,10 @@ export function classifyError(e: unknown): ErrorKind {
   if (isOfflineFailure(errorMessage(e))) return "retry";
   if (e instanceof ApiError) {
     if (e.status >= 500 || e.status === 429 || e.status === 408) return "retry";
-    if (e.status === 401 || e.status === 403) return "credentials";
+    if (e.status === 401) return "credentials";
+    if (e.status === 403) {
+      return e.code !== undefined && OP_REFUSAL_CODES.has(e.code) ? "refused" : "credentials";
+    }
     if (e.status === 404) return "gone";
   }
   return "refused";

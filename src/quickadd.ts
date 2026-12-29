@@ -72,11 +72,13 @@ export function parseQuickAdd(input: string, engine: SyncStore): QuickAddResult 
 
     // Multi-word date phrases (they span several tokens):
     // "ce soir", "dans 3 jours", "il y a 2 jours", "in 3 days"…
+    // They come back as an offset from today: the task is created now, so
+    // this is where it becomes a date.
     const phrase = matchDatePhrase(rest);
     if (phrase) {
       const phraseText = rest.slice(0, phrase.length);
       if (!result.due) {
-        result.due = { date: phrase.date };
+        result.due = { date: addDays(todayStr(), phrase.days) };
       } else {
         // First date wins; subsequent date phrases stay in the title
         parts.push(phraseText);

@@ -478,6 +478,23 @@ describe("evaluateFilter — boolean combinations", () => {
     ]);
   });
 
+  it("une phrase relative suit le jour, pas celui du parsing (B81)", () => {
+    // Le filtre est lu le 5 decembre : il doit viser le 8, puis le 9 le
+    // lendemain, au lieu de rester fige sur le 8.
+    const filter = parseFilter("due = dans 3 jours");
+    const tasks = [
+      makeTask({ title: "huit", due: { date: "2026-12-08" } }),
+      makeTask({ title: "neuf", due: { date: "2026-12-09" } }),
+    ];
+    expect(evaluateFilter(filter, tasks, engine).map((t) => t.title)).toEqual(["huit"]);
+    vi.setSystemTime(new Date(2026, 11, 6, 12, 0, 0));
+    try {
+      expect(evaluateFilter(filter, tasks, engine).map((t) => t.title)).toEqual(["neuf"]);
+    } finally {
+      vi.setSystemTime(new Date(2026, 11, 5, 12, 0, 0));
+    }
+  });
+
   it("French periods evaluate identically", () => {
     const tasks = [
       makeTask({ title: "inWeek", due: { date: "2026-12-02" } }),
@@ -863,6 +880,33 @@ describe("evaluateFilter - blocked, unblocked, available (API 1.32)", () => {
       makeTask({ id: "c", title: "child of step 2", parent_id: "t2", project_id: "p" }),
     ];
     expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["step 1"]);
+  });
+
+  it("une section archivee ne tient pas l'etape courante (B82)", () => {
+    // Une section archivee est masquee a l'affichage : ses taches ne doivent
+    // pas devenir l'etape courante du projet sequentiel et mettre les
+    // sections actives en attente.
+    const e = flowEngine("sequential");
+    e.sections.set("old", {
+      id: "old",
+      name: "Archivee",
+      project_id: "p",
+      deleted_at: null,
+      position: 1,
+      archived_at: Date.now(),
+    });
+    e.sections.set("live", {
+      id: "live",
+      name: "Active",
+      project_id: "p",
+      deleted_at: null,
+      position: 2,
+    });
+    const tasks = [
+      makeTask({ id: "a", title: "dans l'archivee", project_id: "p", section_id: "old", position: 1 }),
+      makeTask({ id: "b", title: "dans l'active", project_id: "p", section_id: "live", position: 1 }),
+    ];
+    expect(filterTasks("available", e, tasks).map((t) => t.title)).toEqual(["dans l'active"]);
   });
 
   it("a parked first step does not hold the sequence", () => {

@@ -169,6 +169,11 @@ function computeWaiting(tasks: Task[], engine: SyncStore, byId: Map<string, Task
   };
   for (const task of ordered) {
     if (task.parent_id || !isOpenTask(task) || !holdsSequence(task)) continue;
+    // A task of an archived section is out of every list: it used to count as
+    // unsectioned (sectionOf no longer names its section), and as an
+    // unsectioned task it became the current step of a sequential project,
+    // holding back the live sections behind it (B82).
+    if (inArchivedSection(task, engine)) continue;
     const projectId = task.project_id ?? "";
     const section = sectionOf(task, engine);
     if (section) push(bySection, section.id, task);
@@ -212,7 +217,8 @@ function computeWaiting(tasks: Task[], engine: SyncStore, byId: Map<string, Task
   // area): it offers only its first open task and leaves the rest of the
   // project alone.
   for (const section of engine.sections.values()) {
-    if (section.deleted_at || section.flow_mode !== "sequential") continue;
+    // An archived section is out of the lists and out of the sequence (B82).
+    if (section.deleted_at || section.archived_at || section.flow_mode !== "sequential") continue;
     const project = engine.projects.get(section.project_id);
     if (project?.flow_mode === "sequential") continue; // handled above
     const list = bySection.get(section.id) ?? [];
@@ -256,15 +262,24 @@ function computeWaiting(tasks: Task[], engine: SyncStore, byId: Map<string, Task
 function sectionOf(task: Task, engine: SyncStore) {
   if (!task.section_id) return undefined;
   const section = engine.sections.get(task.section_id);
-  if (!section || section.deleted_at) return undefined;
+  if (!section || section.deleted_at || section.archived_at) return undefined;
   if (section.project_id !== (task.project_id ?? "")) return undefined;
   return section;
+}
+
+/**
+ * A task of an archived section: hidden from every list (see isVisibleTask),
+ * so it holds no sequence step either (B82).
+ */
+function inArchivedSection(task: Task, engine: SyncStore): boolean {
+  if (!task.section_id) return false;
+  return !!engine.sections.get(task.section_id)?.archived_at;
 }
 
 /** The live sections of a project, in list order. */
 function sectionsOf(projectId: string, engine: SyncStore) {
   return [...engine.sections.values()]
-    .filter((s) => !s.deleted_at && s.project_id === projectId)
+    .filter((s) => !s.deleted_at && !s.archived_at && s.project_id === projectId)
     .sort(
       (a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER),
     );
@@ -407,6 +422,15 @@ function evalNode(node: FilterNode, task: Task, ctx: EvalContext): boolean {
     default:
       return false;
   }
+}
+
+/**
+ * True when the pattern holds a wildcard: a `*` that is not escaped with a
+ * backslash (the rule matchWildcard below applies). A wildcard project name
+ * (`#*`, `#Work*`) can name several projects at once.
+ */
+export function isWildcardPattern(pattern: string): boolean {
+  return pattern.split(/(\\\*|\*)/).includes("*");
 }
 
 function matchWildcard(pattern: string, value: string): boolean {

@@ -275,7 +275,7 @@ more: 10
 | `sort: … desc` | Reverse any sort order (e.g. `sort: due desc`) | all |
 | `limit: N` | Show only the first N tasks | `sort`, `sections`, `subtasks` |
 | `more: N` | Show N tasks then a "Show more" button that loads N more; the button shows how many tasks are still hidden (e.g. "Show more (10)") | `sort`, `sections`, `subtasks` |
-| `subtasks` | Show subtasks indented under their parent; a hidden subtask stays hidden (a completed one needs `show: completed`) | `sort`, `limit`, `more`, `sections` |
+| `subtasks` | Show the direct subtasks indented under their parent (children only, not the whole tree; a hidden subtask stays hidden, a completed one needs `show: completed`) | `sort`, `limit`, `more`, `sections` |
 | `sections` | Group tasks by section with headers | `sort`, `limit`, `more`, `subtasks` |
 | `show: completed` | Include completed tasks (shown struck through at the end of the list) | all |
 | `noinput` | Hide the quick-add input (read-only dashboards, projected views) | all |
@@ -284,6 +284,8 @@ more: 10
 > **Note:** `limit` and `more` are mutually exclusive. If both are present, `limit` takes precedence.
 >
 > With `sections`, `limit` and `more` apply **per section**.
+>
+> `limit` and `more` count tasks, a subtask shown under its parent included, the same way in a flat list and in a `sections` block. A `more: 0` that could never reveal a row is ignored: the list shows everything.
 >
 > A block with options only (no filter line, e.g. just `sort: due`) lists every open task. So does the empty block the **Build a block** window produces when no condition is picked.
 >

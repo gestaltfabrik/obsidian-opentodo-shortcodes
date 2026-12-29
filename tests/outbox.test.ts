@@ -1425,3 +1425,168 @@ describe("file hors ligne : cas limites (revue du 28/12)", () => {
     expect(api.state.createCalls[0].payload.priority).toBe(1);
   });
 });
+
+describe("file hors ligne : cycle de vie (revue du 29/12)", () => {
+  it("une ancienne file n'ecrit rien sur le nouveau serveur (B73)", async () => {
+    const api = fakeApi();
+    // Deux creations en file : le premier POST part, l'utilisateur se
+    // deconnecte et se reconnecte a un autre compte pendant qu'il volent
+    // (l'objet API est partage, ses identifiants changent sous l'ancienne file).
+    const queued: OutboxOp[] = [
+      { id: "k1", kind: "create", payload: { title: "Un" }, createdAt: 10 },
+      { id: "k2", kind: "create", payload: { title: "Deux" }, createdAt: 11 },
+    ];
+    const { engine } = makeEngine(api, queued);
+
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    const realCreate = api.createTask;
+    api.createTask = async (payload, key) => {
+      if (payload.title === "Un") {
+        entered();
+        await gate;
+      }
+      return realCreate(payload, key);
+    };
+
+    const flush = engine.refresh();
+    await started;
+    // restartSync() / disconnect() : stop() puis nouveaux identifiants.
+    engine.stop();
+    release();
+    await flush;
+
+    // L'op deja en vol ne peut pas etre rappelee ; la suivante n'est jamais
+    // partie, elle serait partie sur le compte auquel on vient de se connecter.
+    expect(api.state.createCalls.map((c) => c.payload.title)).toEqual(["Un"]);
+    expect(engine.pendingCount).toBe(1);
+  });
+
+  it("une edition fusionnee pendant un PATCH refuse reste en file (B74)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Titre", priority: 4 });
+    await engine.pushUpdateTask("srv-1", { title: "Premier" });
+    api.state.offline = false;
+    // L'essai hors ligne a deja ete compte : on ne garde que le rejeu.
+    api.state.updateCalls.length = 0;
+    // Le serveur retient sa reponse le temps qu'une seconde edition arrive,
+    // puis refuse le PATCH (400).
+    api.state.failureFor = (kind) =>
+      kind === "update" ? new ApiError(400, "OpenTodo API 400: invalid_input") : null;
+    const realUpdate = api.updateTask;
+    let started!: () => void;
+    let release!: () => void;
+    const startedP = new Promise<void>((r) => { started = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    api.updateTask = async (id: string, patch: Partial<Task>) => {
+      if (patch.title === "Premier") {
+        started();
+        await gate;
+      }
+      return realUpdate(id, patch);
+    };
+
+    const flush = engine.refresh();
+    await startedP;
+    // Pendant le vol, la priorite change : elle se glisse dans l'op en cours.
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+    release();
+    await flush;
+
+    // Une seule notice (le PATCH refuse). Le titre refuse est retire, mais la
+    // priorite tapee pendant le vol reste en file au lieu de disparaitre avec
+    // l'op.
+    expect(events.errors).toHaveLength(1);
+    expect(engine.pendingCount).toBe(1);
+    expect(events.outbox[events.outbox.length - 1]).toHaveLength(1);
+    expect(events.outbox[events.outbox.length - 1][0].payload).toEqual({ priority: 1 });
+    const task = engine.tasks.get("srv-1")!;
+    expect(task.title).toBe("Titre");
+    expect(task.priority).toBe(1);
+    expect(task.queued).toBe(true);
+  });
+
+  it("un 403 propre a une operation ne bloque plus la file (B75)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Projet partage" });
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+    await engine.pushCreateTask({ title: "Pain" });
+    expect(engine.pendingCount).toBe(2);
+
+    api.state.offline = false;
+    // Un viewer du projet partage : l'API refuse cette ecriture par un
+    // 403 forbidden, avec un jeton full par ailleurs valide.
+    api.state.failureFor = (kind, id) =>
+      kind === "update" && id === "srv-1"
+        ? new ApiError(403, "OpenTodo API 403: forbidden", "forbidden")
+        : null;
+    await engine.refresh();
+
+    // L'op refusee est abandonnee et annoncee, la creation derriere part.
+    expect(events.errors).toHaveLength(1);
+    expect(events.errors[0].message).toMatch(/403/);
+    expect(events.errors[0].title).toBe("Projet partage");
+    expect(events.sent).toEqual([1]);
+    expect(api.state.createCalls.some((c) => c.payload.title === "Pain")).toBe(true);
+    expect(engine.pendingCount).toBe(0);
+  });
+
+  it("un refus dont le GET de restauration echoue ne persiste pas la valeur refusee (B78)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine } = makeEngine(api);
+    seed(api, engine, { id: "srv-1", title: "Titre" });
+    await engine.pushUpdateTask("srv-1", { title: "Refuse" });
+    api.state.offline = false;
+    // Le PATCH est refuse pour de bon, puis le GET qui doit rapporter la
+    // version du serveur echoue a son tour (panne).
+    api.state.failureFor = (kind) =>
+      kind === "update"
+        ? new ApiError(400, "OpenTodo API 400: invalid_input")
+        : kind === "get"
+          ? new ApiError(500, "OpenTodo API 500: boom")
+          : null;
+
+    await engine.refresh();
+
+    // La file est vide et la copie locale porte encore le titre refuse :
+    // aucune op serveur ne viendra la corriger, donc elle sort du snapshot
+    // du cache au lieu d'y etre ecrite.
+    expect(engine.pendingCount).toBe(0);
+    expect(engine.tasks.get("srv-1")!.title).toBe("Refuse");
+    expect(engine.snapshot().tasks.some((t) => t.id === "srv-1")).toBe(false);
+
+    // Le serveur repond de nouveau : le tick suivant restaure la version du
+    // serveur et la tache revient dans le cache.
+    api.state.failureFor = null;
+    await engine.refresh();
+    expect(api.state.getCalls).toEqual(["srv-1", "srv-1"]);
+    expect(engine.tasks.get("srv-1")!.title).toBe("Titre");
+    expect(engine.snapshot().tasks.some((t) => t.id === "srv-1")).toBe(true);
+  });
+
+  it("un 403 de portee (jeton read) garde la file entiere, sans notice (B75)", async () => {
+    const api = fakeApi();
+    api.state.offline = true;
+    const { engine, events } = makeEngine(api);
+    seed(api, engine, { id: "srv-1" });
+    await engine.pushUpdateTask("srv-1", { priority: 1 });
+    await engine.pushCreateTask({ title: "Pain" });
+
+    api.state.offline = false;
+    api.state.failure = new ApiError(403, "OpenTodo API 403: read token", "insufficient_scope");
+    await engine.refresh();
+
+    // Le jeton ne peut rien ecrire : toutes les ops echoueraient pareil, la
+    // file est gardee pour le jour ou l'utilisateur en met un autre.
+    expect(events.errors).toHaveLength(0);
+    expect(events.sent).toEqual([]);
+    expect(engine.pendingCount).toBe(2);
+  });
+});

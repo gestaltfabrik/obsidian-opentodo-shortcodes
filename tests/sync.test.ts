@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { SyncEngine } from "../src/sync";
 import { ApiError } from "../src/api";
 import type { OpenTodoAPI } from "../src/api";
-import type { Membership, PurgeMarker, SyncOp, Task, Workspace } from "../src/types";
+import type { Membership, PurgeMarker, SyncCache, SyncOp, Task, Workspace } from "../src/types";
 
 function op(field: string, value: unknown, entityId = "t1"): SyncOp {
   return { id: `op-${entityId}-${field}`, entity: "task", entityId, field, value, ts: 1, device: "phone" };
@@ -40,6 +40,30 @@ describe("entities entering the store", () => {
     expect(t.completed_at).toBeNull();
     expect(t.deleted_at).toBeNull();
     expect(t.created_at).toBe(0);
+  });
+
+  it("un cache JSON valide mais mal forme ne casse pas le constructeur (B79)", () => {
+    // state.json avec `tasks: {}` : la lecture passait, puis hydrateCache()
+    // appelait .map() sur chaque collection et levait dans le constructeur,
+    // avant l'enregistrement des commandes et des listeners.
+    const malformed = { savedAt: 0, tasks: {}, projects: "nope", labels: [] };
+    const engine = new SyncEngine(apiWithOps([]), {
+      pollInterval: 100000,
+      initialCache: malformed as unknown as SyncCache,
+    });
+    expect(engine.tasks.size).toBe(0);
+    expect(engine.projects.size).toBe(0);
+    // Une collection valide a cote d'une collection cassee est gardee.
+    const mixed = new SyncEngine(apiWithOps([]), {
+      pollInterval: 100000,
+      initialCache: {
+        savedAt: 0,
+        tasks: [{ id: "t1", title: "Milk" }, null, { title: "sans id" }],
+        projects: {},
+      } as unknown as SyncCache,
+    });
+    expect([...mixed.tasks.keys()]).toEqual(["t1"]);
+    expect(mixed.tasks.get("t1")!.title).toBe("Milk");
   });
 
   it("completes a REST answer that misses required fields", async () => {
@@ -916,5 +940,165 @@ describe("chargement initial : appels concurrents (B65)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("revue du 28/12 : petits correctifs d'info (B68, B69)", () => {
+  it("ne compte pas une op pour une entite que le client ne garde pas (B68)", async () => {
+    // Une op `note` ne touche rien : elle ne doit pas declencher d'ecriture de
+    // cache ni de rendu (la version du store ne bouge pas).
+    const noteOp: SyncOp = {
+      id: "n1",
+      entity: "note",
+      entityId: "x",
+      field: "body",
+      value: "hello",
+      ts: 1,
+      device: "phone",
+    };
+    const engine = new SyncEngine(apiWithOps([noteOp]), { pollInterval: 100000 });
+    const before = engine.version;
+    await engine.refresh();
+    expect(engine.version).toBe(before);
+
+    const other = new SyncEngine(apiWithOps([op("title", "Milk")]), { pollInterval: 100000 });
+    const v0 = other.version;
+    await other.refresh();
+    expect(other.version).toBeGreaterThan(v0);
+  });
+
+  it("ne resout pas un projet archive par son nom (B69)", () => {
+    const engine = new SyncEngine(apiWithOps([]), { pollInterval: 100000 });
+    engine.projects.set("old", {
+      id: "old",
+      name: "Archive",
+      parent_id: null,
+      deleted_at: null,
+      archived: true,
+    });
+    engine.projects.set("live", { id: "live", name: "Coolo", parent_id: null, deleted_at: null });
+    expect(engine.findProjectByName("Archive")).toBeUndefined();
+    expect(engine.findProjectByName("Coolo")?.id).toBe("live");
+  });
+});
+
+describe("revue du 29/12 : pagination et generation (B76, B77)", () => {
+  it("un rechargement impose par une nouvelle generation est retente apres une panne (B76)", async () => {
+    const { api, state } = server({
+      generation: "g2",
+      ops: [op("title", "du nouveau journal", "t-new")],
+      restTasks: [task("t-rest", "sur le serveur")],
+    });
+    // Le chargement REST echoue au premier passage (panne du serveur).
+    let restBroken = true;
+    let getTasksCalls = 0;
+    const realGetTasks = api.getTasks.bind(api);
+    api.getTasks = async () => {
+      getTasksCalls++;
+      if (restBroken) throw new ApiError(500, "OpenTodo API 500: boom");
+      return realGetTasks();
+    };
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCursor: 5,
+      initialGeneration: "g1",
+    });
+
+    await engine.refresh();
+
+    // La generation et le curseur sont deja enregistres, le rechargement a
+    // echoue : la tache du nouveau journal est la, pas celles de REST.
+    expect(getTasksCalls).toBe(1);
+    expect(engine.loaded).toBe(false);
+    expect([...engine.tasks.keys()]).toEqual(["t-new"]);
+
+    // Le tick suivant ne voit plus de nouvelle generation : sans drapeau, le
+    // rechargement n'etait jamais retente et les entites absentes de la
+    // sauvegarde restauree restaient en place.
+    restBroken = false;
+    await engine.refresh();
+    expect(getTasksCalls).toBe(2);
+    expect([...engine.tasks.keys()]).toEqual(["t-rest"]);
+  });
+
+  it("publie quand seule la liste des workspaces ou des membres change (B83)", async () => {
+    // Workspaces et memberships arrivent hors ops et nourrissent les filtres
+    // workspace: et assigned: : une page qui ne porte qu'un renommage ou un
+    // nouveau membre doit publier, sinon le memo de selection garde l'ancien
+    // resultat.
+    const { api, state } = server({
+      generation: "g1",
+      ops: [],
+      workspaces: [{ id: "w1", name: "Perso", default: true }],
+    });
+    let cacheWrites = 0;
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      initialCursor: 0,
+      initialGeneration: "g1",
+      onCacheChange: () => cacheWrites++,
+    });
+
+    await engine.refresh();
+    expect(engine.workspaceIdsByName("Perso")).toEqual(["w1"]);
+    expect(engine.version).toBeGreaterThan(0);
+    expect(cacheWrites).toBe(1);
+
+    // Le tick suivant rapporte le meme repertoire : rien de neuf, rien de publie.
+    const version = engine.version;
+    await engine.refresh();
+    expect(engine.version).toBe(version);
+    expect(cacheWrites).toBe(1);
+
+    // Un membre appris par les memberships : on publie.
+    state.memberships = [
+      { projectId: "p1", members: [{ userId: "u1", name: "Alice", email: "a@example.org" }] },
+    ];
+    await engine.refresh();
+    expect(engine.memberIdsByName("Alice")).toEqual(["u1"]);
+    expect(engine.version).toBeGreaterThan(version);
+  });
+
+  it("une pagination interrompue publie quand meme la page appliquee (B77)", async () => {
+    let page = 0;
+    const api = {
+      async sync() {
+        page++;
+        if (page === 1) {
+          return {
+            applied: 0,
+            duplicates: 0,
+            ops: [op("title", "page 1", "t1")],
+            cursor: 1,
+            hasMore: true,
+            serverTime: 1,
+          };
+        }
+        if (page === 2) throw new ApiError(500, "OpenTodo API 500: boom");
+        // Le tick rattrapeur : plus rien de nouveau.
+        return { applied: 0, duplicates: 0, ops: [], cursor: 1, hasMore: false, serverTime: 1 };
+      },
+    } as unknown as OpenTodoAPI;
+    let cacheWrites = 0;
+    const engine = new SyncEngine(api, {
+      pollInterval: 100000,
+      onCacheChange: () => cacheWrites++,
+    });
+    let notified = 0;
+    engine.addListener(() => notified++);
+
+    await engine.refresh();
+
+    // La page 1 est appliquee puis publiee avant que la page 2 echoue : le
+    // rendu et le cache la voient tout de suite.
+    expect(engine.tasks.get("t1")!.title).toBe("page 1");
+    expect(notified).toBeGreaterThan(0);
+    expect(cacheWrites).toBe(1);
+    const versionAfterFirst = engine.version;
+
+    // Le tick suivant ne rapporte rien : il n'a plus rien a publier.
+    await engine.refresh();
+    expect(engine.version).toBe(versionAfterFirst);
+    expect(cacheWrites).toBe(1);
   });
 });

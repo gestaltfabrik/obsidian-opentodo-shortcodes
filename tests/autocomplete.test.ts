@@ -6,6 +6,7 @@ import {
   createCandidate,
   typedName,
   acceptsPrefix,
+  matchNames,
 } from "../src/autocomplete";
 import { MockSyncEngine } from "./helpers";
 
@@ -185,5 +186,22 @@ describe("acceptsPrefix", () => {
   it("offers nothing when the list is empty", () => {
     expect(acceptsPrefix("#", [])).toBe(false);
     expect(acceptsPrefix("@", [])).toBe(false);
+  });
+});
+
+describe("matchNames (B87)", () => {
+  it("filtre sur une sous-chaine, sans tenir compte de la casse", () => {
+    expect(matchNames(["Villa", "Projet Maison", "villa 2"], "vil")).toEqual([
+      "Villa",
+      "villa 2",
+    ]);
+    expect(matchNames(["Villa", "Projet Maison"], "")).toEqual(["Villa", "Projet Maison"]);
+  });
+
+  it("ne propose jamais un nom qui contient un guillemet", () => {
+    // Le syntaxe du quick-add n'a pas d'echappement : #"Client "Est"" etait
+    // relu comme #"Client " et n'attachait rien.
+    expect(matchNames(['Client "Est"', "Client Nord"], "client")).toEqual(["Client Nord"]);
+    expect(matchNames(['Client "Est"'], "")).toEqual([]);
   });
 });

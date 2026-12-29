@@ -27,7 +27,8 @@ export class OpenTodoAPI {
   }
 
   get configured(): boolean {
-    return this.serverUrl.length > 0 && this.token.length > 0;
+    // A blank or whitespace server URL normalises to "": not configured.
+    return normalizeServerUrl(this.serverUrl).length > 0 && this.token.length > 0;
   }
 
   private baseUrl(): string {
@@ -51,7 +52,7 @@ export class OpenTodoAPI {
       // Error bodies are JSON when the server explains itself, but a proxy
       // or a bare status can answer with something else (or nothing): parse
       // by hand so the status still surfaces instead of a JSON error.
-      type ErrorBody = { error?: { message?: string } } | null;
+      type ErrorBody = { error?: { code?: string; message?: string } } | null;
       let body: ErrorBody = null;
       try {
         body = JSON.parse(resp.text || "null") as ErrorBody;
@@ -59,7 +60,10 @@ export class OpenTodoAPI {
         body = null;
       }
       const msg = body?.error?.message ?? (resp.text || `HTTP ${resp.status}`);
-      throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`);
+      // The code rides along: a 403 forbidden (the role refuses this write)
+      // and a 403 insufficient_scope (a read token) are not the same failure
+      // for the outbox (see classifyError).
+      throw new ApiError(resp.status, `OpenTodo API ${resp.status}: ${msg}`, body?.error?.code);
     }
     // 204 No Content (DELETE) answers with an empty body: resp.json would
     // throw "Unexpected end of JSON input" on a request that succeeded.

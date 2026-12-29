@@ -53,8 +53,15 @@ export function tokenAtCaret(
   return null;
 }
 
-/** Render an accepted name back into quick-add syntax: quoted when
- * the name has spaces. Pure function — unit-tested directly. */
+/**
+ * Render an accepted name back into quick-add syntax: quoted when the name
+ * has spaces. Pure function — unit-tested directly.
+ *
+ * The syntax has no escape for a double quote (a quoted token ends at the
+ * first one), so a name carrying a quote cannot be written back at all: the
+ * popup never offers one (see show), which is what keeps this function's
+ * output a valid token (B87).
+ */
 export function formatAcceptedToken(prefix: "#" | "@", name: string): string {
   return /\s/.test(name) ? `${prefix}"${name}"` : prefix + name;
 }
@@ -71,6 +78,20 @@ export function typedName(token: string): string {
   if (!raw.startsWith('"')) return raw;
   const inner = raw.slice(1);
   return inner.endsWith('"') ? inner.slice(0, -1) : inner;
+}
+
+/**
+ * The names the popup offers for what was typed: substring match, ignoring
+ * case, and never a name carrying a double quote. Such a name cannot be
+ * written back in the quick-add syntax (a quoted token `#"…"` ends at the
+ * first quote): accepting it used to insert `#"Client "Est""`, which the
+ * parser read as `Client ` and nothing attached (B87). Creation refuses those
+ * names already; this keeps the ones that came from the server out too.
+ * Pure function - unit-tested directly.
+ */
+export function matchNames(names: string[], typed: string): string[] {
+  const query = typed.toLowerCase();
+  return names.filter((name) => name.toLowerCase().includes(query) && !name.includes('"'));
 }
 
 /** Existing names of one kind (# project, @ label), sorted, live ones only.
@@ -200,10 +221,7 @@ export function attachAutocomplete(
       return;
     }
     const typed = typedName(token);
-    const query = typed.toLowerCase();
-    const matches = listNames(engine, prefix).filter(
-      (name) => name.toLowerCase().includes(query),
-    );
+    const matches = matchNames(listNames(engine, prefix), typed);
     const createName = opts?.onCreate ? createCandidate(typed, matches) : null;
     if (matches.length === 0 && !createName) {
       dismiss();

@@ -11,19 +11,23 @@ afterAll(() => {
 });
 
 describe("matchDatePhrase", () => {
-  it("returns the date and the length consumed", () => {
-    expect(matchDatePhrase("dans 3 jours")).toEqual({ date: "2026-12-08", length: 12 });
-    expect(matchDatePhrase("in 3 days")).toEqual({ date: "2026-12-08", length: 9 });
-    expect(matchDatePhrase("day after tomorrow")).toEqual({ date: "2026-12-07", length: 18 });
-    expect(matchDatePhrase("2 days ago")).toEqual({ date: "2026-12-03", length: 10 });
+  it("returns the offset from today and the length consumed (B81)", () => {
+    // An offset, not a date: a filter's AST outlives the day it was parsed
+    // on, so "dans 3 jours" has to follow today's date.
+    expect(matchDatePhrase("dans 3 jours")).toEqual({ days: 3, length: 12 });
+    expect(matchDatePhrase("in 3 days")).toEqual({ days: 3, length: 9 });
+    expect(matchDatePhrase("day after tomorrow")).toEqual({ days: 2, length: 18 });
+    expect(matchDatePhrase("2 days ago")).toEqual({ days: -2, length: 10 });
+    expect(matchDatePhrase("ce soir")).toEqual({ days: 0, length: 7 });
+    expect(matchDatePhrase("il y a 2 jours")).toEqual({ days: -2, length: 14 });
   });
 
   it("counts the leading whitespace it skips", () => {
     // The length used to be computed the other way round (trimmed - text), so
     // it came out shorter than the phrase: a caller advancing its position by
     // it would have re-read part of what it just consumed.
-    expect(matchDatePhrase("  dans 3 jours")).toEqual({ date: "2026-12-08", length: 14 });
-    expect(matchDatePhrase(" in 3 days")).toEqual({ date: "2026-12-08", length: 10 });
+    expect(matchDatePhrase("  dans 3 jours")).toEqual({ days: 3, length: 14 });
+    expect(matchDatePhrase(" in 3 days")).toEqual({ days: 3, length: 10 });
     // So that the caller can always advance by the returned length.
     const text = "   ce soir et plus";
     const hit = matchDatePhrase(text);

@@ -31,6 +31,7 @@ import {
   patchEntity,
 } from "./entities";
 import { classifyError, errorMessage, isOfflineFailure } from "./neterror";
+import { normalizeCache } from "./pluginstate";
 
 type Entity = Task | Project | Label | Section | CustomField | TimeEntry;
 
@@ -86,6 +87,22 @@ export interface SyncStore {
   findLabelByName(name: string): Label | undefined;
 }
 
+/**
+ * Fields of a queued payload that differ from `flight`, the JSON the same
+ * payload was when its request left. An edit made while a PATCH is in flight
+ * is folded into that op (OutboxQueue.enqueueUpdate patches the pending
+ * payload): this is what the user changed meanwhile, which the server has
+ * not seen, whether the request went through (B53) or was refused (B74).
+ */
+function fieldsEditedSince(payload: Partial<Task>, flight: string): Record<string, unknown> {
+  const sent = JSON.parse(flight) as Record<string, unknown>;
+  const changed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload as Record<string, unknown>)) {
+    if (JSON.stringify(value) !== JSON.stringify(sent[key])) changed[key] = value;
+  }
+  return changed;
+}
+
 export class SyncEngine implements SyncStore {
   private cursor = 0;
   private generation: string | null = null;
@@ -132,6 +149,22 @@ export class SyncEngine implements SyncStore {
   private flushInFlight: Promise<void> | null = null;
   private onOutboxError: ((op: OutboxOp, message: string, title: string) => void) | null = null;
   private onOutboxSent: ((count: number) => void) | null = null;
+
+  /**
+   * A new log generation forced a REST reload that did not go through yet
+   * (B76). The generation and the cursor are stored before the reload, so the
+   * next exchange would see the same generation and never retry it: the
+   * entities the restored backup no longer holds would stay in the maps.
+   */
+  private reloadPending = false;
+  /**
+   * Tasks whose refused change could not be reverted: the GET that reads the
+   * server's version back failed (B78). Nothing would ever correct the local
+   * copy (the server never accepted the change, so its log carries no op for
+   * it), so these tasks stay out of the cache snapshot and are retried on the
+   * next exchange.
+   */
+  private restorePending = new Set<string>();
 
   /** Non-null when the initial load failed (server unreachable). */
   loadError: string | null = null;
@@ -223,7 +256,13 @@ export class SyncEngine implements SyncStore {
    * Restore the maps from the persisted snapshot so blocks render instantly
    * (and stay readable offline) before/without the network fetch.
    */
-  private hydrateCache(cache: SyncCache) {
+  private hydrateCache(raw: SyncCache) {
+    // The cache comes from a JSON file: the shape is checked here as well as
+    // in normalizeState(), because the engine can also be handed a cache that
+    // did not go through it. A malformed one is dropped instead of throwing
+    // in the constructor, before the commands and the listeners exist (B79).
+    const cache = normalizeCache(raw);
+    if (!cache) return;
     const fill = <T extends Entity>(map: Map<string, T>, list: T[]) => {
       for (const item of list) {
         // Never overwrite live data with cache data
@@ -232,10 +271,10 @@ export class SyncEngine implements SyncStore {
     };
     // A cache written by an older version can miss a field the types require
     // today: normalising here is what keeps the store's invariant.
-    fill(this.tasks, (cache.tasks ?? []).map(normalizeTask));
-    fill(this.projects, (cache.projects ?? []).map(normalizeProject));
-    fill(this.labels, (cache.labels ?? []).map(normalizeLabel));
-    fill(this.sections, (cache.sections ?? []).map(normalizeSection));
+    fill(this.tasks, cache.tasks.map(normalizeTask));
+    fill(this.projects, cache.projects.map(normalizeProject));
+    fill(this.labels, cache.labels.map(normalizeLabel));
+    fill(this.sections, cache.sections.map(normalizeSection));
     // Optional in the cache (written by versions that did not keep them yet).
     fill(this.fields, (cache.fields ?? []).map(normalizeField));
     fill(this.timeEntries, (cache.timeEntries ?? []).map(normalizeTimeEntry));
@@ -249,9 +288,11 @@ export class SyncEngine implements SyncStore {
     return {
       savedAt: Date.now(),
       // Pending rows and the queued flag are local only: placeholders come
-      // back from the outbox itself and the flag is recomputed from it.
+      // back from the outbox itself and the flag is recomputed from it. A
+      // task carrying a refused value the server never took stays out too
+      // until its restore goes through (B78).
       tasks: [...this.tasks.values()]
-        .filter((t) => !t.pending)
+        .filter((t) => !t.pending && !this.restorePending.has(t.id))
         .map((t) => {
           const copy = { ...t };
           delete copy.pending;
@@ -344,6 +385,9 @@ export class SyncEngine implements SyncStore {
       this.timeEntries.clear();
       for (const e of entries) this.timeEntries.set(e.id, e);
     }
+    // The maps now hold the server's version of everything: a restore that
+    // was still pending found its answer here (B78).
+    this.restorePending.clear();
     this.materializeOutbox();
     this.notifyCacheChange();
 
@@ -352,7 +396,9 @@ export class SyncEngine implements SyncStore {
     // taken on another log (server restored from a backup) is detected and
     // reset inside pullOps, which then reads the new log from its start.
     try {
-      await this.pullOps();
+      // No per-page publish here: this load notifies once, below, with the
+      // store complete.
+      await this.pullOps(false);
       this.clearExchangeFailure();
     } catch (e: unknown) {
       // If sync exchange fails, we still have REST data; logged once per
@@ -401,12 +447,18 @@ export class SyncEngine implements SyncStore {
     }
   }
 
-  /** Apply a batch of ops; returns how many were applied. */
+  /**
+   * Apply a batch of ops; returns how many were applied. Ops for entities
+   * this client does not keep (notes, comments, reminders, views…) apply
+   * nothing and are not counted: counting them made every poll with a comment
+   * rewrite the cache and redraw every block.
+   */
   private applyOps(ops: SyncOp[]): number {
+    let applied = 0;
     for (const op of ops) {
-      this.applyOp(op);
+      if (this.applyOp(op)) applied++;
     }
-    return ops.length;
+    return applied;
   }
 
   /**
@@ -497,36 +549,52 @@ export class SyncEngine implements SyncStore {
     this.keepOpenSubtasks = me.keep_open_subtasks === true;
   }
 
-  /** One known member: the id `assigned:` compares, the name it looks up. */
-  private noteMember(userId: string, name: unknown, email: unknown): void {
-    this.members.set(userId, {
+  /**
+   * One known member: the id `assigned:` compares, the name it looks up. True
+   * when the member was unknown or its name or email changed.
+   */
+  private noteMember(userId: string, name: unknown, email: unknown): boolean {
+    const entry = {
       name: typeof name === "string" ? name : "",
       email: typeof email === "string" ? email : "",
-    });
+    };
+    const previous = this.members.get(userId);
+    if (previous && previous.name === entry.name && previous.email === entry.email) return false;
+    this.members.set(userId, entry);
+    return true;
   }
 
   /**
    * Remember the members the exchange reports (`memberships`, one list per
-   * shared project): what `assigned: <name or email>` resolves against.
+   * shared project): what `assigned: <name or email>` resolves against. True
+   * when a new member was learned or a name or email changed.
    */
-  private noteMemberships(resp: SyncResponse): void {
+  private noteMemberships(resp: SyncResponse): boolean {
+    let changed = false;
     for (const membership of resp.memberships ?? []) {
       for (const member of membership.members ?? []) {
         if (typeof member?.userId === "string" && member.userId) {
-          this.noteMember(member.userId, member.name, member.email);
+          if (this.noteMember(member.userId, member.name, member.email)) changed = true;
         }
       }
     }
+    return changed;
   }
 
   /**
    * The account's workspaces: sent with every exchange and replaced each time
    * (a directory, not a sync scope). What `workspace: <name>` resolves
-   * against, and which one is the default for a task without one.
+   * against, and which one is the default for a task without one. True when
+   * the list differs from the one already held.
    */
-  private noteWorkspaces(resp: SyncResponse): void {
-    if (!resp.workspaces) return;
-    this.workspaces = resp.workspaces.filter((w) => typeof w?.id === "string" && w.id.length > 0);
+  private noteWorkspaces(resp: SyncResponse): boolean {
+    if (!resp.workspaces) return false;
+    const next = resp.workspaces.filter((w) => typeof w?.id === "string" && w.id.length > 0);
+    // The directory comes in the same shape on every exchange: comparing the
+    // serialised form is enough to tell a real change from the same list.
+    const changed = JSON.stringify(next) !== JSON.stringify(this.workspaces);
+    this.workspaces = next;
+    return changed;
   }
 
   workspaceIdsByName(name: string): string[] {
@@ -615,8 +683,11 @@ export class SyncEngine implements SyncStore {
    * same goes for a cursor saved before the server started reporting a
    * generation: which log it belongs to is unknown. In both cases the cursor
    * is reset and the new log read from its start.
+   *
+   * Every page is published as soon as it is applied (unless `publish` is
+   * false: initialLoad() notifies once the store is rebuilt from REST).
    */
-  private async pullOps(): Promise<{ applied: number; generationChanged: boolean }> {
+  private async pullOps(publish = true): Promise<{ generationChanged: boolean }> {
     let resp = await this.requestOps();
     const generationChanged = !!resp.generation
       && this.generation !== resp.generation
@@ -626,19 +697,13 @@ export class SyncEngine implements SyncStore {
       resp = await this.requestOps();
     }
     if (resp.generation) this.generation = resp.generation;
-    this.noteRejected(resp);
-    this.noteMemberships(resp);
-    this.noteWorkspaces(resp);
-    let applied = this.applyOps(resp.ops) + this.applyPurged(resp);
-    this.cursor = resp.cursor;
+    const first = this.applyPage(resp);
+    if (publish && (first.applied > 0 || first.directory)) this.publishApplied();
     while (resp.hasMore) {
       const cursorBefore = this.cursor;
       resp = await this.requestOps();
-      this.noteRejected(resp);
-      this.noteMemberships(resp);
-      this.noteWorkspaces(resp);
-      applied += this.applyOps(resp.ops) + this.applyPurged(resp);
-      this.cursor = resp.cursor;
+      const page = this.applyPage(resp);
+      if (publish && (page.applied > 0 || page.directory)) this.publishApplied();
       // A server answering hasMore with the same cursor would keep this loop
       // going for good, and syncInFlight would never clear: every later
       // refresh would wait on it. Stop on a page that moved nothing.
@@ -652,34 +717,67 @@ export class SyncEngine implements SyncStore {
     // Persisted on every pass, ops or not: the generation of a quiet log must
     // be remembered too (it is what detects a restore later).
     this.persistSyncState();
-    // The ops just applied can touch rows the queue already changed: an op
-    // for a task queued for deletion recreates it blank (applyEntityOp), and
-    // a queued patch must stay on top of the server's version. Rebuilding the
-    // queue's view once keeps both.
-    this.materializeOutbox();
-    return { applied, generationChanged };
+    return { generationChanged };
   }
 
-  private applyOp(op: SyncOp) {
+  /** Apply one page of the exchange: notes, ops, purge markers, cursor. */
+  private applyPage(resp: SyncResponse): { applied: number; directory: boolean } {
+    this.noteRejected(resp);
+    // Members and workspaces arrive outside the ops and feed the `assigned:`
+    // and `workspace:` filters: a page that carries nothing but a renamed
+    // workspace or a new member still has to publish, or the memoized
+    // selection of every block keeps the old answer (B83).
+    const members = this.noteMemberships(resp);
+    const workspaces = this.noteWorkspaces(resp);
+    const applied = this.applyOps(resp.ops) + this.applyPurged(resp);
+    this.cursor = resp.cursor;
+    return { applied, directory: members || workspaces };
+  }
+
+  /**
+   * Publish what the pages applied so far: the queue's view is rebuilt on top
+   * of the server's version (an op for a task queued for deletion recreates it
+   * blank, and a queued patch must stay on top), then the blocks redraw and
+   * the cache snapshot is taken.
+   *
+   * Called after every page, not once at the end of the drain: a page 2 that
+   * failed left the ops of page 1 applied in the maps with the cursor already
+   * past them, and the next exchange - which then brings nothing new - never
+   * published them: invisible to the blocks and absent from the cache, for
+   * good (B77).
+   */
+  private publishApplied(): void {
+    this.materializeOutbox();
+    this.notifyCacheChange();
+    this.notifyListeners();
+    // The published page is also what the disk must hold: a restart replays
+    // from the stored cursor.
+    this.persistSyncState();
+  }
+
+  /** Apply one op; false when it names an entity this client does not keep. */
+  private applyOp(op: SyncOp): boolean {
     switch (op.entity) {
       case "task":
         this.applyEntityOp(this.tasks, op, blankTask);
-        break;
+        return true;
       case "project":
         this.applyEntityOp(this.projects, op, blankProject);
-        break;
+        return true;
       case "label":
         this.applyEntityOp(this.labels, op, blankLabel);
-        break;
+        return true;
       case "section":
         this.applyEntityOp(this.sections, op, blankSection);
-        break;
+        return true;
       case "field":
         this.applyEntityOp(this.fields, op, blankField);
-        break;
+        return true;
       case "time_entry":
         this.applyEntityOp(this.timeEntries, op, blankTimeEntry);
-        break;
+        return true;
+      default:
+        return false;
     }
   }
 
@@ -725,20 +823,23 @@ export class SyncEngine implements SyncStore {
     if (this.syncInFlight) return this.syncInFlight;
     this.syncInFlight = (async () => {
       try {
-        const { applied, generationChanged } = await this.pullOps();
+        const { generationChanged } = await this.pullOps();
         this.clearExchangeFailure();
-        if (generationChanged) {
+        if (generationChanged) this.reloadPending = true;
+        if (this.reloadPending) {
           // The log was replaced (server restored from a backup): the cursor
           // was reset and the new log read from its start, but what the
           // restored backup no longer holds is still in our maps - only a
-          // REST reload drops it.
+          // REST reload drops it. The flag stays set until the reload goes
+          // through: the generation is already stored, so the next exchange
+          // would not see it again and would never retry (B76).
           await this.initialLoad();
+          this.reloadPending = false;
           return;
         }
-        if (applied > 0) {
-          this.notifyCacheChange();
-          this.notifyListeners();
-        }
+        // A refused change whose server version could not be read back last
+        // time (B78): the server answers again.
+        if (this.restorePending.size > 0) await this.retryPendingRestores();
         // The server answered: the connection is back, replay whatever was
         // created while it was down (no-op when the outbox is empty).
         await this.flushOutbox();
@@ -905,11 +1006,13 @@ export class SyncEngine implements SyncStore {
    * created offline is created first, then the ops queued for it run against
    * the id the POST returned. Stops at the first transient failure (see
    * classifyError: offline, 5xx, 429, 408 - the queue is kept for the next
-   * poll) and at a 401/403 (the credentials are in cause, not the op); any
-   * other refusal is permanent for that op - a 404 means the task is gone on
-   * the server (deleted elsewhere) - so the op is dropped and reported, and
-   * the queue goes on. The queue tells its listener at every removal; what is
-   * left is replayed on the local tasks here.
+   * poll) and at a credentials failure (a 401, or a 403 about the connection
+   * itself: the account is in cause, not the op); any other refusal is
+   * permanent for that op - a 404 means the task is gone on the server
+   * (deleted elsewhere), a 403 forbidden that the role of a shared project
+   * refuses this write - so the op is dropped and reported, and the queue
+   * goes on. The queue tells its listener at every removal; what is left is
+   * replayed on the local tasks here.
    */
   private async flushOutbox(): Promise<void> {
     if (this.outbox.length === 0) return;
@@ -917,18 +1020,34 @@ export class SyncEngine implements SyncStore {
     this.flushInFlight = (async () => {
       let sent = 0;
       let dropped = false;
-      while (this.outbox.length > 0) {
+      // Ops to leave for the next exchange (see the refusal branch below).
+      const later = new Set<OutboxOp>();
+      // stop() (a disconnection, a reconnection) abandons the loop between
+      // two ops: the API object is shared, so an op replayed once the
+      // credentials moved on would be written to the account we just switched
+      // to (B73). The op already in flight cannot be recalled; its answer only
+      // lands in this engine's maps, which nobody reads any more.
+      while (!this.stopped && this.outbox.length > 0) {
         const op = this.outbox.peek();
         if (!op) break;
+        // Its turn is the next exchange: the loop sent everything queued
+        // ahead of it already.
+        if (later.has(op)) break;
+        // The payload as it is when the request leaves: an edit made while
+        // the request is in flight is folded into this very op (see
+        // OutboxQueue.enqueueUpdate), so comparing with this snapshot tells
+        // what the user changed meanwhile (B53 on success, B74 on a refusal).
+        const flight = JSON.stringify(op.payload);
         try {
-          await this.replayOp(op);
+          await this.replayOp(op, flight);
           sent++;
         } catch (e: unknown) {
           // Still offline or a bad moment on the server, or credentials
           // refused: keep the queue as it is for a later replay.
           const kind = classifyError(e);
           if (kind === "retry" || kind === "credentials") break;
-          // Permanent refusal of this op (400, 404, 409, 422…): drop it, report it.
+          // Permanent refusal of this op (400, 404, 409, 422, 403 forbidden…):
+          // drop it, report it.
           if (op.kind === "create") {
             // Take the queued subtree with the refused creation: an op left
             // behind would point at a pending id that no longer exists and
@@ -938,6 +1057,17 @@ export class SyncEngine implements SyncStore {
             this.removeOutboxItem(op);
           }
           dropped = true;
+          // The fields edited while the refused PATCH was in flight were
+          // folded into the op that just came back refused: they queue again
+          // on their own, or the server would never see them (B74). They wait
+          // for the next exchange - retrying them here would report a second
+          // refusal for the same cause.
+          if (op.kind === "update" && op.taskId && !isPendingTaskId(op.taskId)) {
+            const changed = fieldsEditedSince(op.payload, flight);
+            if (Object.keys(changed).length > 0) {
+              later.add(this.outbox.enqueueUpdate(op.taskId, changed));
+            }
+          }
           // The local task still carries the refused change (the outbox was
           // replayed onto it): take the server's version back. A dropped
           // creation has no task to restore (its placeholder row is gone).
@@ -971,25 +1101,57 @@ export class SyncEngine implements SyncStore {
    * did record), so the blocks - and the snapshot on disk - would keep a
    * value the server never took. A 404 means the task is gone there: it
    * leaves the maps. Any other failure (network, 5xx) leaves the local copy
-   * alone, the next full load will replace it.
+   * carrying the refused value: the task is kept out of the cache snapshot
+   * and the restore is retried on the next exchange (B78). True when the task
+   * was restored or found gone.
    */
-  private async refreshTaskFromServer(taskId: string): Promise<void> {
+  private async refreshTaskFromServer(taskId: string): Promise<boolean> {
     try {
       const fresh = normalizeTask(await this.api.getTask(taskId));
       this.tasks.set(fresh.id, fresh);
+      this.restorePending.delete(taskId);
+      return true;
     } catch (e: unknown) {
       if (classifyError(e) === "gone") {
         this.tasks.delete(taskId);
-        return;
+        this.restorePending.delete(taskId);
+        return true;
       }
-      // Anything else (network, 5xx): the local copy stays until the next
-      // full load replaces it. Logged so a silent stale row can be diagnosed.
-      console.warn(`[opentodo-shortcodes] refresh of task ${taskId} failed:`, e);
+      // Anything else (network, 5xx): the local copy stays until a later
+      // exchange restores it. Logged once, when the task enters the pending
+      // set: a server that stays down would otherwise print it on every poll.
+      const alreadyPending = this.restorePending.has(taskId);
+      this.restorePending.add(taskId);
+      if (!alreadyPending) {
+        console.warn(`[opentodo-shortcodes] refresh of task ${taskId} failed:`, e);
+      }
+      return false;
     }
   }
 
-  /** Send one queued op to the server and apply its answer locally. */
-  private async replayOp(op: OutboxOp): Promise<void> {
+  /**
+   * Retry the server version of the tasks whose refused change could not be
+   * reverted when the op was dropped (B78). Nothing else would fix them: the
+   * server never took the change, so no op of its log ever names it.
+   */
+  private async retryPendingRestores(): Promise<void> {
+    let restored = false;
+    for (const taskId of [...this.restorePending]) {
+      if (await this.refreshTaskFromServer(taskId)) restored = true;
+    }
+    if (!restored) return;
+    // A queued patch of the same task must stay on top of the version read
+    // back (the task object was just replaced).
+    this.materializeOutbox();
+    this.notifyCacheChange();
+    this.notifyListeners();
+  }
+
+  /**
+   * Send one queued op to the server and apply its answer locally. `flight` is
+   * the op's payload as it was when the request left (see flushOutbox).
+   */
+  private async replayOp(op: OutboxOp, flight: string): Promise<void> {
     if (op.kind === "create") {
       const created = normalizeTask(await this.api.createTask(
         op.payload as Partial<Task> & { title: string },
@@ -1016,13 +1178,8 @@ export class SyncEngine implements SyncStore {
       // is the one below, so anything that changed since has to survive the
       // removal of the op, or it would disappear from the server and the
       // screen.
-      const sent = JSON.stringify(op.payload);
       const updated = normalizeTask(await this.api.updateTask(target, op.payload));
-      const sentFields = JSON.parse(sent) as Record<string, unknown>;
-      const changed: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(op.payload as Record<string, unknown>)) {
-        if (JSON.stringify(value) !== JSON.stringify(sentFields[key])) changed[key] = value;
-      }
+      const changed = fieldsEditedSince(op.payload, flight);
       this.removeOutboxItem(op);
       if (Object.keys(changed).length > 0) {
         this.outbox.enqueueUpdate(target, changed);
@@ -1296,7 +1453,10 @@ export class SyncEngine implements SyncStore {
 
   findProjectByName(name: string): Project | undefined {
     for (const p of this.projects.values()) {
-      if (p.name.toLowerCase() === name.toLowerCase() && !p.deleted_at) return p;
+      // An archived project is out of the lists and out of the autocomplete:
+      // a task created there would be hidden from every block, so a typed
+      // `#Archived` token attaches nothing instead.
+      if (p.name.toLowerCase() === name.toLowerCase() && !p.deleted_at && !p.archived) return p;
     }
     return undefined;
   }

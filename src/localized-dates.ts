@@ -10,7 +10,7 @@
  *    prochaine"…) — regex-based resolvers over a raw text remainder.
  */
 
-import { todayStr, addDays, localDateStr } from "./dates";
+import { addDays, localDateStr } from "./dates";
 
 // ─── Day words (today, tomorrow, yesterday, the day after tomorrow) ───
 
@@ -95,10 +95,23 @@ export function nextWeekdayDate(dayIndex: number, includeToday: boolean): string
 
 // ─── Multi-word phrases (regex over raw text) ───
 
+/**
+ * What a multi-word date phrase means: a number of days from today, kept as
+ * an offset rather than a date. A filter's AST outlives the day it was parsed
+ * on ("dans 3 jours" read on the 5th must mean the 8th, and the 9th on the
+ * 6th); the quick add, which creates a task right away, resolves it at once.
+ */
+export interface DatePhrase {
+  /** Days from today (negative for the past, 0 for today). */
+  days: number;
+  /** Characters consumed in the text given. */
+  length: number;
+}
+
 /** A resolver for one multi-word date phrase. */
 interface PhraseResolver {
   re: RegExp;
-  resolve: (m: RegExpMatchArray) => { date: string; length: number };
+  resolve: (m: RegExpMatchArray) => DatePhrase;
 }
 
 /**
@@ -110,15 +123,12 @@ const MULTI_WORD_DAY_RESOLVERS: PhraseResolver[] = DAY_WORD_SPELLINGS.filter((sp
   spelling.includes(" "),
 ).map((spelling) => ({
   re: new RegExp(`^${spelling.split(" ").join("\\s+")}(?![\\p{L}\\d])`, "iu"),
-  resolve: (m: RegExpMatchArray) => ({
-    date: addDays(todayStr(), DAY_WORDS[spelling].days),
-    length: m[0].length,
-  }),
+  resolve: (m: RegExpMatchArray) => ({ days: DAY_WORDS[spelling].days, length: m[0].length }),
 }));
 
 /**
  * Resolvers for localized multi-word date phrases. Each is tested against
- * the remaining raw text; on match, returns the resolved date and the
+ * the remaining raw text; on match, returns the offset it stands for and the
  * number of characters consumed. The day words that span several tokens
  * come first (they are read from DAY_WORDS).
  */
@@ -127,31 +137,31 @@ const PHRASE_RESOLVERS: PhraseResolver[] = [
   {
     // "ce soir" / "this evening" → today
     re: /^(?:ce soir|this evening)(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: todayStr(), length: m[0].length }),
+    resolve: (m) => ({ days: 0, length: m[0].length }),
   },
   {
     // "dans N jours" / "in N days"
     re: /^(?:dans|in)\s+(\d+)\s+(?:jours?|days?)(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: addDays(todayStr(), parseInt(m[1])), length: m[0].length }),
+    resolve: (m) => ({ days: parseInt(m[1]), length: m[0].length }),
   },
   {
     // "il y a N jours"
     re: /^(?:il y a)\s+(\d+)\s+jours?(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: addDays(todayStr(), -parseInt(m[1])), length: m[0].length }),
+    resolve: (m) => ({ days: -parseInt(m[1]), length: m[0].length }),
   },
   {
     // "N days ago"
     re: /^(\d+)\s+days?\s+ago(?![\p{L}\d])/iu,
-    resolve: (m) => ({ date: addDays(todayStr(), -parseInt(m[1])), length: m[0].length }),
+    resolve: (m) => ({ days: -parseInt(m[1]), length: m[0].length }),
   },
 ];
 
 /**
  * Try to match a localized multi-word date phrase at the start of `text`
- * (case-insensitive, accents included). Returns the resolved date and the
- * consumed length, or null.
+ * (case-insensitive, accents included). Returns the offset from today it
+ * stands for and the consumed length, or null.
  */
-export function matchDatePhrase(text: string): { date: string; length: number } | null {
+export function matchDatePhrase(text: string): DatePhrase | null {
   const trimmed = text.replace(/^\s+/, "");
   // Characters of leading whitespace skipped before the phrase: the consumed
   // length counts them. The subtraction was written the other way round
@@ -163,7 +173,7 @@ export function matchDatePhrase(text: string): { date: string; length: number } 
     const m = trimmed.match(re);
     if (m) {
       const r = resolve(m);
-      return { date: r.date, length: r.length + leading };
+      return { days: r.days, length: r.length + leading };
     }
   }
   return null;

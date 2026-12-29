@@ -78,9 +78,26 @@ describe("classifyError", () => {
     }
   });
 
-  it("says credentials for a refused token", () => {
+  it("says credentials for a refused token, and for a 403 about the connection", () => {
     expect(classifyError(new ApiError(401, "OpenTodo API 401: invalid token"))).toBe("credentials");
+    // The whole queue would fail the same way: read token, demo instance,
+    // workspace-limited token outside its workspaces.
+    expect(classifyError(new ApiError(403, "OpenTodo API 403: read token", "insufficient_scope")))
+      .toBe("credentials");
+    expect(classifyError(new ApiError(403, "OpenTodo API 403: demo", "demo_restricted")))
+      .toBe("credentials");
+    // No code at all (a proxy, a bare status): unknown, the queue is kept.
     expect(classifyError(new ApiError(403, "OpenTodo API 403: forbidden"))).toBe("credentials");
+  });
+
+  it("says refused for the 403 of an operation the role refuses (B75)", () => {
+    // A shared project's role table answers 403 forbidden to a write the
+    // account may not make, with a full token that is fine everywhere else:
+    // one op is dropped and reported, the queue goes on.
+    expect(classifyError(new ApiError(403, "OpenTodo API 403: forbidden", "forbidden")))
+      .toBe("refused");
+    expect(classifyError(new ApiError(403, "OpenTodo API 403: not permitted", "not_permitted")))
+      .toBe("refused");
   });
 
   it("says gone for a 404", () => {

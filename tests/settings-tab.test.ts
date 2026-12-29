@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { tokenCanSync, versionLabel, clearRefusedCredentials } from "../src/settings-tab";
+import {
+  tokenCanSync,
+  versionLabel,
+  clearRefusedCredentials,
+  probeIsCurrent,
+} from "../src/settings-tab";
 import { DEFAULT_SETTINGS, type PluginSettings } from "../src/types";
 
 /**
@@ -61,5 +66,33 @@ describe("clearRefusedCredentials (B51)", () => {
     expect(settings.connectedVersion).toBeNull();
     // Les autres reglages ne sont pas touches.
     expect(settings.pollInterval).toBe(DEFAULT_SETTINGS.pollInterval);
+  });
+});
+
+describe("probeIsCurrent (B80)", () => {
+  it("accepte la reponse quand les champs sont ceux qui ont ete testes", () => {
+    expect(
+      probeIsCurrent(
+        { serverUrl: "a.example", token: "tok-a" },
+        { serverUrl: "a.example", token: "tok-a" },
+      ),
+    ).toBe(true);
+  });
+
+  it("refuse la reponse si un champ a change pendant les deux requetes", () => {
+    // L'URL passee a B pendant que le probe de A repondait : le nom et la
+    // version de A ne doivent pas etre affiches avec un moteur demarre sur B.
+    expect(
+      probeIsCurrent(
+        { serverUrl: "a.example", token: "tok-a" },
+        { serverUrl: "b.example", token: "tok-a" },
+      ),
+    ).toBe(false);
+    expect(
+      probeIsCurrent(
+        { serverUrl: "a.example", token: "tok-a" },
+        { serverUrl: "a.example", token: "tok-b" },
+      ),
+    ).toBe(false);
   });
 });

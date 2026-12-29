@@ -74,6 +74,30 @@ describe("normalizeState", () => {
     expect(state).toEqual(DEFAULT_STATE);
   });
 
+  it("drops a cache that is not shaped as one (B79)", () => {
+    // Un state.json avec `tasks: {}` passait la lecture, puis hydrateCache()
+    // levait « map is not a function » dans le constructeur du moteur.
+    expect(normalizeState({ cache: { tasks: {} } as unknown as SyncCache }).cache).toBeNull();
+    expect(normalizeState({ cache: [] as unknown as SyncCache }).cache).toBeNull();
+    expect(normalizeState({ cache: 42 as unknown as SyncCache }).cache).toBeNull();
+
+    // Une collection cassee est videe, les entrees sans id sont jetees, le
+    // reste est garde.
+    const kept = normalizeState({
+      cache: {
+        savedAt: 5,
+        tasks: [{ id: "t1", title: "ok" }, null, "nope", { title: "sans id" }],
+        projects: "pas une liste",
+        labels: [{ id: "l1", name: "urgent" }],
+        sections: [],
+      } as unknown as SyncCache,
+    }).cache;
+    expect(kept?.savedAt).toBe(5);
+    expect(kept?.tasks.map((t) => t.id)).toEqual(["t1"]);
+    expect(kept?.projects).toEqual([]);
+    expect(kept?.labels.map((l) => l.id)).toEqual(["l1"]);
+  });
+
   it("normalizes the outbox entries (an old entry without kind is a creation)", () => {
     const state = normalizeState({
       outbox: [

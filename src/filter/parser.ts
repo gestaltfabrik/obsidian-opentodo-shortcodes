@@ -846,8 +846,16 @@ function readDateValue(s: TokenStream): DateValue {
   const phrase = matchDatePhrase(s.remaining());
   if (phrase) {
     s.pos += phrase.length;
-    // resolved to an absolute date
-    return { kind: "absolute", date: phrase.date };
+    // Kept as an offset from today, not as the date it stood for when the
+    // block was read: a filter's AST is reused for days, so `due = dans 3
+    // jours` parsed on the 5th still selected the 8th on the 6th instead of
+    // the 9th (B81). The resolver reads the offset against today's date.
+    if (phrase.days === 0) return { kind: "relative", name: "today" };
+    return {
+      kind: "offset",
+      days: Math.abs(phrase.days),
+      direction: phrase.days < 0 ? "past" : "future",
+    };
   }
 
   // Periods: this/last/next week/month/quarter (+ French equivalents). The

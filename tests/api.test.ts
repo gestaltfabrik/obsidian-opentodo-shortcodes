@@ -84,6 +84,21 @@ describe("OpenTodoAPI", () => {
     );
   });
 
+  it("carries the server's error code with the status (B75)", async () => {
+    // The outbox tells a 403 forbidden (the role refuses this write) from a
+    // 403 insufficient_scope (a read token) by this code only.
+    requestUrlStub.respond = () =>
+      fakeResponse(
+        403,
+        JSON.stringify({ error: { code: "forbidden", message: "a viewer cannot write" } }),
+      );
+    const err = await api().updateTask("t1", { priority: 1 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(403);
+    expect((err as ApiError).code).toBe("forbidden");
+    expect((err as Error).message).toBe("OpenTodo API 403: a viewer cannot write");
+  });
+
   it("reports the HTTP status when the error body is not JSON", async () => {
     requestUrlStub.respond = () => fakeResponse(502, "<html>bad gateway</html>");
     const err = await api().getTasks().catch((e: unknown) => e);
@@ -196,5 +211,14 @@ describe("listes REST sans cle (B64)", () => {
     await expect(api().getProjects()).resolves.toEqual([]);
     await expect(api().getLabels()).resolves.toEqual([]);
     await expect(api().getSections()).resolves.toEqual([]);
+  });
+});
+
+describe("configured", () => {
+  it("is false for a blank or whitespace server URL (B67)", () => {
+    expect(new OpenTodoAPI("", "tok").configured).toBe(false);
+    expect(new OpenTodoAPI("   ", "tok").configured).toBe(false);
+    expect(new OpenTodoAPI("to2.example", "tok").configured).toBe(true);
+    expect(new OpenTodoAPI("to2.example", "").configured).toBe(false);
   });
 });

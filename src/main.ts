@@ -41,7 +41,9 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         el,
         source,
         this.sync,
-        this.serverBaseUrl(),
+        // A function, not the value: the block reads the address when a link
+        // is built, so blocks already on screen follow a server change.
+        () => this.serverBaseUrl(),
         (title, defaults, labels, priority) => this.createTask(title, { ...defaults, sourcePath: ctx.sourcePath }, labels, priority),
         ctx.sourcePath,
         this.app.vault.getName(),
@@ -126,20 +128,21 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       callback: () => this.openCreateModal("@"),
     });
 
-    if (this.api.configured) {
-      void this.startSync();
-      // If the server was unreachable at startup, retry when the app
-      // regains focus (covers laptop sleep / network loss scenarios).
-      this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
-        if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
-          void this.startSync();
-        } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
-          // Retry succeeded earlier — mark as started so we don't re-run
-          // the initial load on every focus change.
-          this.started = true;
-        }
-      }));
-    }
+    if (this.api.configured) void this.startSync();
+
+    // If the server was unreachable at startup, retry when the app regains
+    // focus (covers laptop sleep / network loss scenarios). Registered even
+    // when not connected: a connection made later gets it too, and the guard
+    // inside keeps it inert (as the `online` listener below).
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+      if (!this.started && this.api.configured && this.sync.loadErrorFromStartup) {
+        void this.startSync();
+      } else if (!this.started && this.sync.loaded && !this.sync.loadError) {
+        // Retry succeeded earlier — mark as started so we don't re-run
+        // the initial load on every focus change.
+        this.started = true;
+      }
+    }));
 
     // The browser says when the network is back: replay the queue (and retry
     // an initial load that failed at startup) right away, instead of waiting
@@ -235,7 +238,16 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
    * and persisting sync-state changes back to state.json (debounced).
    */
   private createSyncEngine(): SyncEngine {
-    const engine = new SyncEngine(this.api, {
+    // The callbacks below write the plugin's own state (outbox, cursor,
+    // cache). An engine that was replaced - a disconnection, a reconnection to
+    // another account - can still receive the answer to a request it sent
+    // before: nothing it reports may land in the account we are connected to
+    // now, or an old queue would be replayed and an old cursor stored for the
+    // new server (B73). `this.sync` only ever points at the live engine.
+    //
+    // Assigned once the constructor returns, and the constructor calls none of
+    // these callbacks (the queue notifies on mutation only).
+    const engine: SyncEngine = new SyncEngine(this.api, {
       pollInterval: this.settings.pollInterval * 1000,
       initialCursor: this.state.syncCursor,
       initialGeneration: this.state.syncGeneration,
@@ -243,6 +255,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
       initialCache: this.state.cache ?? null,
       initialOutbox: this.state.outbox ?? [],
       onOutboxChange: (items) => {
+        if (this.sync !== engine) return;
         // Same guard as the cache: a disconnected plugin must not write
         // back an outbox captured before the credentials were cleared.
         if (!this.api.configured) return;
@@ -253,14 +266,17 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         if (this.settingsTab?.containerEl.isConnected) this.settingsTab.update();
       },
       onOutboxError: (op, msg, title) => {
+        if (this.sync !== engine) return;
         // One op of the queue was refused for good (400, 404…) and dropped:
         // the title comes from the engine (a delete has none in its payload).
         new Notice(tf("outbox-dropped")(title, msg));
       },
       onOutboxSent: (count) => {
+        if (this.sync !== engine) return;
         new Notice(tf("outbox-flushed")(count));
       },
       onSyncStateChange: (state) => {
+        if (this.sync !== engine) return;
         // An exchange that left before the disconnection can still answer:
         // its cursor belongs to an account we are no longer connected to.
         if (!this.api.configured) return;
@@ -270,6 +286,7 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
         this.persistence.scheduleState();
       },
       onCacheChange: () => {
+        if (this.sync !== engine) return;
         // Same guard as the outbox: a cache snapshot arriving after the
         // disconnection must not be written into the state on disk.
         if (!this.api.configured) return;
@@ -335,10 +352,20 @@ export default class OpenTodoShortcodesPlugin extends Plugin {
     for (const renderer of this.renderers) renderer.setEngine(this.sync);
   }
 
-  async restartSync() {
+  /**
+   * Restart the engine on the credentials Connect just validated. They are
+   * passed in rather than re-read from the settings: the fields may have been
+   * edited while the two probe requests were out, and the engine would then
+   * start on credentials nobody tested (B80). Without them the settings are
+   * used as they stand.
+   */
+  async restartSync(credentials?: { serverUrl: string; token: string }) {
     this.sync.stop();
     this.started = false;
-    this.api.updateCredentials(this.settings.serverUrl, this.resolveToken());
+    this.api.updateCredentials(
+      credentials?.serverUrl ?? this.settings.serverUrl,
+      credentials?.token ?? this.resolveToken(),
+    );
     this.sync = this.createSyncEngine();
     this.rebindRenderers();
     if (this.api.configured) {

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import {
   selectTasks,
   pageTasks,
+  pageRows,
   rowState,
   splitRoots,
   subtaskCounts,
@@ -301,6 +302,16 @@ describe("pageTasks", () => {
     expect(page.next).toBe(0);
   });
 
+  it("lit more: 0 comme l'absence de more : tout est affiche, sans bouton (B85)", () => {
+    // Zero laissait la liste vide, le bouton visible et un pas de zero : le
+    // clic n'ajoutait jamais rien.
+    const page = pageTasks(items, { limit: null, more: 0, visible: 0 });
+    expect(page.display).toEqual(items);
+    expect(page.showMore).toBe(false);
+    expect(page.remaining).toBe(0);
+    expect(page.next).toBe(0);
+  });
+
   it("tells what a click on show more reveals: the step, capped by what is left", () => {
     // A click adds `next`: the step, capped by what is left. The button
     // announces `remaining` (see the renderer).
@@ -317,6 +328,63 @@ describe("pageTasks", () => {
     expect(pageTasks(items, { limit: null, more: 2, visible: 5 }).next).toBe(0);
     expect(pageTasks(items, { limit: 2, more: null, visible: 0 }).next).toBe(0);
     expect(pageTasks(items, { limit: null, more: null, visible: 0 }).next).toBe(0);
+  });
+});
+
+describe("pageRows (B84)", () => {
+  const root = (id: string, title: string) => makeTask({ id, title });
+  const roots = [root("r1", "Père"), root("r2", "Autre")];
+  const children = new Map<string, Task[]>([
+    ["r1", [root("c1", "Enfant 1"), root("c2", "Enfant 2")]],
+  ]);
+  const shown = (paged: ReturnType<typeof pageRows>) =>
+    paged.roots.map((r) => r.title)
+      .concat((paged.children.get("r1") ?? []).map((c) => c.title));
+
+  it("compte les sous-taches dans limit, comme le rendu liste", () => {
+    // limit: 1 ne montre que le parent : la sous-tache n'est plus dessinee
+    // en plus du parent retenu, et le reste est annonce.
+    const one = pageRows(roots, children, { limit: 1, more: null, visible: 0 });
+    expect(shown(one)).toEqual(["Père"]);
+    expect(one.page.remaining).toBe(3);
+
+    // limit: 2 montre le parent et une sous-tache.
+    const two = pageRows(roots, children, { limit: 2, more: null, visible: 0 });
+    expect(shown(two)).toEqual(["Père", "Enfant 1"]);
+    expect(two.page.remaining).toBe(2);
+
+    // limit: 3 ajoute la seconde sous-tache.
+    const three = pageRows(roots, children, { limit: 3, more: null, visible: 0 });
+    expect(shown(three)).toEqual(["Père", "Enfant 1", "Enfant 2"]);
+    expect(three.page.remaining).toBe(1);
+  });
+
+  it("compte les lignes pour more : le bouton annonce ce qu'un clic revele", () => {
+    const first = pageRows(roots, children, { limit: null, more: 2, visible: 0 });
+    expect(shown(first)).toEqual(["Père", "Enfant 1"]);
+    expect(first.page.showMore).toBe(true);
+    expect(first.page.remaining).toBe(2);
+    expect(first.page.next).toBe(2);
+
+    // Le clic suivant (visible = 4) montre le parent, ses deux sous-taches
+    // et le second parent : les quatre lignes du groupe.
+    const second = pageRows(roots, children, { limit: null, more: 2, visible: 4 });
+    expect(second.roots.map((r) => r.title)).toEqual(["Père", "Autre"]);
+    expect((second.children.get("r1") ?? []).map((c) => c.title)).toEqual([
+      "Enfant 1",
+      "Enfant 2",
+    ]);
+    expect(second.page.showMore).toBe(false);
+  });
+
+  it("sans limite ni more, laisse le groupe tel quel", () => {
+    const all = pageRows(roots, children, { limit: null, more: null, visible: 0 });
+    expect(all.roots.map((r) => r.title)).toEqual(["Père", "Autre"]);
+    expect((all.children.get("r1") ?? []).map((c) => c.title)).toEqual([
+      "Enfant 1",
+      "Enfant 2",
+    ]);
+    expect(all.page.showMore).toBe(false);
   });
 });
 
@@ -350,6 +418,17 @@ describe("filterPinsProject", () => {
     expect(filterPinsProject(parseFilter("open"))).toBe(false);
     expect(filterPinsProject(parseFilter("@urgent & today"))).toBe(false);
     expect(filterPinsProject(parseFilter("section:Today"))).toBe(false);
+  });
+
+  it("ne prend pas un joker projet pour un projet unique (B86)", () => {
+    // #* et #Work* couvrent plusieurs projets : leurs sections peuvent porter
+    // le meme nom, l'en-tete doit garder le nom du projet.
+    expect(filterPinsProject(parseFilter("#*"))).toBe(false);
+    expect(filterPinsProject(parseFilter("#Work*"))).toBe(false);
+    expect(filterPinsProject(parseFilter("#* & open"))).toBe(false);
+    expect(filterPinsProject(parseFilter("#* | #Work"))).toBe(false);
+    // Une etoile echappee est un caractere du nom, pas un joker.
+    expect(filterPinsProject(parseFilter("#Work\\*x"))).toBe(true);
   });
 });
 

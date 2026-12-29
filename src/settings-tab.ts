@@ -52,6 +52,20 @@ export function clearRefusedCredentials(settings: PluginSettings): void {
   settings.connectedVersion = null;
 }
 
+/**
+ * Whether a Connect probe's answer still describes the fields on screen.
+ * False when the user edited the server URL or the token while the two
+ * requests were out, or clicked Connect again on other credentials: applying
+ * that answer would show the name and the version of one account and start
+ * the engine on another, never tested together (B80).
+ */
+export function probeIsCurrent(
+  probed: { serverUrl: string; token: string },
+  current: { serverUrl: string; token: string },
+): boolean {
+  return probed.serverUrl === current.serverUrl && probed.token === current.token;
+}
+
 export class OpenTodoSettingsTab extends PluginSettingTab {
   plugin: OpenTodoShortcodesPlugin;
 
@@ -269,6 +283,22 @@ export class OpenTodoSettingsTab extends PluginSettingTab {
     const probe = new OpenTodoAPI(serverUrl, token);
     try {
       const [health, me] = await Promise.all([probe.healthz(), probe.me()]);
+      // Two Connect clicks, or a field edited while the requests were out:
+      // this answer describes credentials that are no longer the ones on
+      // screen. Nothing is applied (a name and a version for one account, an
+      // engine started on another, neither tested together), and the next
+      // click tests the fields as they stand (B80).
+      if (
+        !probeIsCurrent(
+          { serverUrl, token },
+          { serverUrl: this.plugin.settings.serverUrl, token: this.plugin.resolveToken() },
+        )
+      ) {
+        console.warn(
+          "[opentodo-shortcodes] connect: the connection fields changed during the test, not connecting",
+        );
+        return;
+      }
       // A read-only token reads everything and is refused on the sync route:
       // said here instead of a sync that fails in silence on every poll. The
       // fields already saved it as it was typed, so clear it: nothing is
@@ -290,7 +320,9 @@ export class OpenTodoSettingsTab extends PluginSettingTab {
       await this.plugin.saveSettings();
 
       new Notice(version ? tf("connected")(version) : t("settings.connected"));
-      await this.plugin.restartSync();
+      // Exactly the credentials that were tested, not the settings re-read:
+      // an edit made during the probe would start the engine on them.
+      await this.plugin.restartSync({ serverUrl, token });
       this.update();
     } catch (e: unknown) {
       new Notice(tf("connect-failed")(errorMessage(e)));

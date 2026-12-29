@@ -27,11 +27,21 @@ describe("normalizeServerUrl", () => {
     expect(normalizeServerUrl("example.org/opentodo/")).toBe("https://example.org/opentodo");
   });
 
-  it("turns an empty value into the scheme alone (never requested: configured is false)", () => {
-    // Behaviour of the moved code, pinned as is: an empty server URL never
-    // reaches a request, `OpenTodoAPI.configured` is false for it. The
-    // trailing-slash cleanup also eats the two slashes of the bare scheme.
-    expect(normalizeServerUrl("")).toBe("https:");
-    expect(normalizeServerUrl("   ")).toBe("https:");
+  it("rend une chaine vide pour un schema seul (B88)", () => {
+    // "https://" passait pour une adresse configuree : les requetes partaient
+    // sur "https:/api/v1/sync", sans hote.
+    expect(normalizeServerUrl("https://")).toBe("");
+    expect(normalizeServerUrl("http://")).toBe("");
+    expect(normalizeServerUrl("https:///")).toBe("");
+    expect(normalizeServerUrl("  https://  ")).toBe("");
+  });
+
+  it("keeps an empty value empty instead of leaving the scheme alone (B67)", () => {
+    // An empty or whitespace server URL used to normalise to "https:" (the
+    // trailing-slash cleanup ate the two slashes), which read as a configured
+    // address: a blank field made every poll fail on https:/api/v1/sync.
+    expect(normalizeServerUrl("")).toBe("");
+    expect(normalizeServerUrl("   ")).toBe("");
+    expect(normalizeServerUrl(" \t ")).toBe("");
   });
 });
