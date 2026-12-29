@@ -438,6 +438,8 @@ var PluginPersistence = class {
     this.files = files;
     this.view = view;
   }
+  files;
+  view;
   settingsTimer = null;
   stateTimer = null;
   cacheTimer = null;
@@ -646,6 +648,8 @@ var ApiError = class extends Error {
     this.code = code;
     this.name = "ApiError";
   }
+  status;
+  code;
 };
 var NETWORK_ERROR = new RegExp(
   [
@@ -692,6 +696,8 @@ var OpenTodoAPI = class {
     this.serverUrl = serverUrl;
     this.token = token;
   }
+  serverUrl;
+  token;
   updateCredentials(serverUrl, token) {
     this.serverUrl = serverUrl;
     this.token = token;
@@ -716,7 +722,7 @@ var OpenTodoAPI = class {
       throw: false
     });
     if (resp.status >= 400) {
-      let body = null;
+      let body;
       try {
         body = JSON.parse(resp.text || "null");
       } catch {
@@ -4862,11 +4868,13 @@ var ParseError = class extends Error {
     this.position = position;
     this.name = "ParseError";
   }
+  position;
 };
 var TokenStream = class {
   constructor(input) {
     this.input = input;
   }
+  input;
   pos = 0;
   skipWhitespace() {
     while (this.pos < this.input.length && /\s/.test(this.input[this.pos])) {
@@ -6725,7 +6733,7 @@ function attachAutocomplete(input, engine, opts) {
     const asked = input.value;
     dismiss();
     busy.creating = true;
-    let ok = false;
+    let ok;
     try {
       ok = await opts.onCreate(prefix, name);
     } finally {
@@ -6840,6 +6848,7 @@ var NameModal = class extends import_obsidian5.Modal {
     super(app);
     this.opts = opts;
   }
+  opts;
   busy = false;
   onOpen() {
     const el = this.contentEl;
@@ -6887,7 +6896,7 @@ var NameModal = class extends import_obsidian5.Modal {
       this.busy = true;
       okBtn.disabled = true;
       input.disabled = true;
-      let ok = false;
+      let ok;
       try {
         ok = await this.opts.onSubmit(name);
       } finally {
@@ -6975,6 +6984,7 @@ var InlineTitleEditor = class {
   constructor(host) {
     this.host = host;
   }
+  host;
   /**
    * The editor open in this block, if any: one at a time. A single boolean
    * was not enough - two rows could each replace their title with a field,
@@ -7089,6 +7099,7 @@ var ConfirmModal = class extends import_obsidian8.Modal {
     super(app);
     this.opts = opts;
   }
+  opts;
   busy = false;
   onOpen() {
     const el = this.contentEl;
@@ -7179,6 +7190,8 @@ var TaskEditorModal = class extends import_obsidian10.Modal {
     this.engine = engine;
     this.task = task;
   }
+  engine;
+  task;
   busy = false;
   onOpen() {
     const el = this.contentEl;
@@ -7489,6 +7502,8 @@ var SubtaskModal = class extends import_obsidian12.Modal {
     this.engine = engine;
     this.parent = parent;
   }
+  engine;
+  parent;
   busy = false;
   autocomplete = null;
   onOpen() {
@@ -7637,6 +7652,16 @@ var ShortcodeRenderer = class extends import_obsidian13.MarkdownRenderChild {
       this.parseError = errorMessage(e);
     }
   }
+  source;
+  engine;
+  serverUrl;
+  onCreateTask;
+  sourcePath;
+  vaultName;
+  app;
+  display;
+  configured;
+  openSettings;
   /**
    * The block's filter. A filter that does not parse leaves the empty node
    * (every open task) and sets `parseError`: render stops on the error before
@@ -8207,6 +8232,9 @@ var BlockBuilderModal = class extends import_obsidian14.Modal {
     this.onInsert = onInsert;
     this.activeEditor = activeEditor;
   }
+  engine;
+  onInsert;
+  activeEditor;
   conditions = [];
   connector = "and";
   opts = {
@@ -8633,6 +8661,9 @@ var QuickAddModal = class extends import_obsidian15.Modal {
     this.onCreateTask = onCreateTask;
     this.sourcePath = sourcePath;
   }
+  engine;
+  onCreateTask;
+  sourcePath;
   busy = false;
   autocomplete = null;
   onOpen() {

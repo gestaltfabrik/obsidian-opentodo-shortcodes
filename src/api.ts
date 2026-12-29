@@ -53,7 +53,7 @@ export class OpenTodoAPI {
       // or a bare status can answer with something else (or nothing): parse
       // by hand so the status still surfaces instead of a JSON error.
       type ErrorBody = { error?: { code?: string; message?: string } } | null;
-      let body: ErrorBody = null;
+      let body: ErrorBody;
       try {
         body = JSON.parse(resp.text || "null") as ErrorBody;
       } catch {

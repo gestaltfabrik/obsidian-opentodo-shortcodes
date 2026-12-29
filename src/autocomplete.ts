@@ -331,7 +331,7 @@ export function attachAutocomplete(
     const asked = input.value;
     dismiss();
     busy.creating = true;
-    let ok = false;
+    let ok: boolean;
     try {
       ok = await opts.onCreate(prefix, name);
     } finally {

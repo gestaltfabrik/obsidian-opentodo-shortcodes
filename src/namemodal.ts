@@ -104,7 +104,7 @@ export class NameModal extends Modal {
       this.busy = true;
       okBtn.disabled = true;
       input.disabled = true;
-      let ok = false;
+      let ok: boolean;
       try {
         ok = await this.opts.onSubmit(name);
       } finally {
