@@ -8,6 +8,11 @@ logs/
 # Local-only reference (external API docs)
 docs/
 
-# Local design mockups and prototypes (not shipped)
-assets/promo-*.html
+# Local mockup (not shipped). The promo visuals are tracked on purpose:
+# assets/promo/<name>.elyx is the source of assets/promo/<name>.png, and
+# `npm run promo` renders them (scripts/promo-elyx.mjs).
 assets/prototype-block-builder.html
+
+# Copy of the macOS Menlo font the Elyx app drops next to the cards when the
+# project is open: a system font, not something to publish.
+assets/promo/Menlo.ttc

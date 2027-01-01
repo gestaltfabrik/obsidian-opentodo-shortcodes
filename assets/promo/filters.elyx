@@ -1,0 +1,419 @@
+use "fonts/SourceCodePro-Regular.ttf"
+use "fonts/SourceCodePro-Medium.ttf"
+use "fonts/SourceCodePro-Semibold.ttf"
+use "fonts/SourceCodePro-Bold.ttf"
+
+import "tokens.elyx" as shared
+
+// Card 2 of 3 for the plugin page: one shortcode, then the whole filter
+// grammar the plugin understands, grouped so a reader can scan for one thing.
+export filtersCard = frame {
+  left: 0px,
+  top: 0px,
+  width: shared.card.width,
+  height: shared.card.height,
+  layout: {stack: {direction: .column, item-gap: 14px}},
+  fill: shared.color.background,
+  overflow: .clip,
+  padding: [40px, shared.card.margin, 24px],
+  children: [header, codeBlock, reference, footer],
+
+  header = frame {
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    children: [wordmark, tagline],
+
+    wordmark = text {
+      fill: shared.color.title,
+      subrange: {range: [4, 8], fill: shared.color.accent},
+      contents: "OpenTodo Shortcodes",
+      font-size: shared.fontSize.headline,
+      font-style: "Bold",
+      line-height: 1.25
+    }
+
+    tagline = text {
+      fill: shared.color.textMuted,
+      contents: "query your tasks, right inside your notes",
+      font-size: shared.fontSize.subtitle
+    }
+  }
+
+  codeBlock = frame {
+    width: 100%,
+    layout: {stack: {direction: .column}},
+    fill: shared.color.surface,
+    border: shared.color.border,
+    corner-radius: shared.radius.card,
+    padding: [14px, 22px],
+    children: [codeLine1, codeLine2, codeLine3, codeLine4, codeLine5],
+
+    codeLine1 = text {
+      fill: shared.color.text,
+      subrange: [
+        {range: [0, 3], fill: shared.color.textGhost},
+        {range: [3, 11], fill: shared.color.accent}
+      ],
+      contents: "```opentodo",
+      font-size: shared.fontSize.body,
+      line-height: 1.75
+    }
+
+    codeLine2 = text {
+      fill: shared.color.textGhost,
+      contents: "# Today's focus, minus side-projects",
+      font-size: shared.fontSize.body,
+      line-height: 1.75
+    }
+
+    codeLine3 = text {
+      fill: shared.color.text,
+      subrange: [
+        {range: [0, 11], font-style: "Semibold", fill: shared.color.pink},
+        {range: [12, 19], font-style: "Semibold", fill: shared.color.pink},
+        {range: [20, 34], fill: shared.color.green},
+        {range: [35, 38], font-style: "Semibold", fill: shared.color.pink},
+        {range: [39, 41], fill: shared.color.green}
+      ],
+      contents: "due = today and not #side-projects and p1",
+      font-size: shared.fontSize.body,
+      line-height: 1.75
+    }
+
+    codeLine4 = text {
+      fill: shared.color.text,
+      subrange: [
+        {range: [0, 5], font-style: "Semibold", fill: shared.color.pink},
+        {range: [6, 14], fill: shared.color.green},
+        {range: [17, 23], font-style: "Semibold", fill: shared.color.pink},
+        {range: [24, 25], fill: shared.color.green},
+        {range: [28, 33], font-style: "Semibold", fill: shared.color.pink},
+        {range: [34, 43], fill: shared.color.green}
+      ],
+      contents: "sort: priority   limit: 5   show: completed",
+      font-size: shared.fontSize.body,
+      line-height: 1.75
+    }
+
+    codeLine5 = text {
+      fill: shared.color.textGhost,
+      contents: "```",
+      font-size: shared.fontSize.body,
+      line-height: 1.75
+    }
+  }
+
+  reference = frame {
+    width: 100%,
+    layout: {
+      grid: {columns: [1fr, 1fr, 1.15fr], column-gap: 20px, row-gap: 12px}
+    },
+    children: [
+      cellProjects,
+      cellDates,
+      cellStates,
+      cellSearch,
+      cellOperators,
+      cellBlocks
+    ],
+
+    cellProjects = frame {
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      children: [projectsTitle, projects1, projects2, projects3, projects4],
+
+      projectsTitle = text {
+        fill: shared.color.accent,
+        contents: "PROJECTS & LABELS",
+        font-size: shared.fontSize.small,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      projects1 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 8], fill: shared.color.pink},
+        contents: "#project - in a project",
+        font-size: shared.fontSize.small
+      }
+
+      projects2 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 9], fill: shared.color.pink},
+        contents: "##project - incl. sub-projects",
+        font-size: shared.fontSize.small
+      }
+
+      projects3 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 6], fill: shared.color.pink},
+        contents: "@label - by label",
+        font-size: shared.fontSize.small
+      }
+
+      projects4 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 7], fill: shared.color.pink},
+        contents: "p1 … p4 - by priority",
+        font-size: shared.fontSize.small
+      }
+    }
+
+    cellSearch = frame {
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      children: [searchTitle, search1, search2, search3, search4],
+
+      searchTitle = text {
+        fill: shared.color.accent,
+        contents: "SEARCH",
+        font-size: shared.fontSize.small,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      search1 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 14], fill: shared.color.pink},
+        contents: "search:invoice - title+notes",
+        font-size: shared.fontSize.small
+      }
+
+      search2 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 8], fill: shared.color.pink},
+        contents: "notes:q3 - notes only",
+        font-size: shared.fontSize.small
+      }
+
+      search3 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 11], fill: shared.color.pink},
+        contents: "energy:deep - deep / medium / low",
+        font-size: shared.fontSize.small
+      }
+
+      search4 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 13], fill: shared.color.pink},
+        contents: "section:Focus - named section",
+        font-size: shared.fontSize.small
+      }
+    }
+
+    cellDates = frame {
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      children: [datesTitle, dates1, dates2, dates3, dates4, dates5],
+
+      datesTitle = text {
+        fill: shared.color.accent,
+        contents: "DATES",
+        font-size: shared.fontSize.small,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      dates1 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 11], fill: shared.color.pink},
+        contents: "due = today - equals",
+        font-size: shared.fontSize.small
+      }
+
+      dates2 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 14], fill: shared.color.pink},
+        contents: "due < tomorrow - before",
+        font-size: shared.fontSize.small
+      }
+
+      dates3 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 16], fill: shared.color.pink},
+        contents: "due after friday - after",
+        font-size: shared.fontSize.small
+      }
+
+      dates4 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 21], fill: shared.color.pink},
+        contents: "created >= 2026-12-01",
+        font-size: shared.fontSize.small
+      }
+
+      dates5 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 7], fill: shared.color.pink},
+        contents: "overdue - no deadline missed",
+        font-size: shared.fontSize.small
+      }
+    }
+
+    cellOperators = frame {
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      children: [operatorsTitle, operators1, operators2, operators3, operators4],
+
+      operatorsTitle = text {
+        fill: shared.color.accent,
+        contents: "OPERATORS",
+        font-size: shared.fontSize.small,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      operators1 = text {
+        fill: shared.color.textFaint,
+        subrange: [
+          {range: [0, 3], fill: shared.color.pink},
+          {range: [8, 10], fill: shared.color.pink},
+          {range: [15, 18], fill: shared.color.pink}
+        ],
+        contents: "and - / or - / not",
+        font-size: shared.fontSize.small
+      }
+
+      operators2 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 3], fill: shared.color.pink},
+        contents: "( ) - group & nest",
+        font-size: shared.fontSize.small
+      }
+
+      operators3 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 11], fill: shared.color.pink},
+        contents: "= < <= > >= - compare",
+        font-size: shared.fontSize.small
+      }
+
+      operators4 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 14], fill: shared.color.pink},
+        contents: "before / after - readable dates",
+        font-size: shared.fontSize.small
+      }
+    }
+
+    cellStates = frame {
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      children: [statesTitle, states1, states2, states3, states4, states5],
+
+      statesTitle = text {
+        fill: shared.color.accent,
+        contents: "STATES",
+        font-size: shared.fontSize.small,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      states1 = text {
+        fill: shared.color.textFaint,
+        subrange: [
+          {range: [0, 4], fill: shared.color.pink},
+          {range: [9, 18], fill: shared.color.pink}
+        ],
+        contents: "open - / completed",
+        font-size: shared.fontSize.small
+      }
+
+      states2 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 9], fill: shared.color.pink},
+        contents: "recurring - habits",
+        font-size: shared.fontSize.small
+      }
+
+      states3 = text {
+        fill: shared.color.textFaint,
+        subrange: [
+          {range: [0, 7], fill: shared.color.pink},
+          {range: [12, 21], fill: shared.color.pink}
+        ],
+        contents: "blocked - / unblocked",
+        font-size: shared.fontSize.small
+      }
+
+      states4 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 9], fill: shared.color.pink},
+        contents: "available - actionable now",
+        font-size: shared.fontSize.small
+      }
+
+      states5 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 7], fill: shared.color.pink},
+        contents: "someday - / deferred",
+        font-size: shared.fontSize.small
+      }
+    }
+
+    cellBlocks = frame {
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      children: [blocksTitle, blocks1, blocks2, blocks3, blocks4, blocks5],
+
+      blocksTitle = text {
+        fill: shared.color.accent,
+        contents: "BLOCK OPTIONS",
+        font-size: shared.fontSize.small,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      blocks1 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 5], fill: shared.color.pink},
+        contents: "sort: priority · due · created · title",
+        font-size: shared.fontSize.small
+      }
+
+      blocks2 = text {
+        fill: shared.color.textFaint,
+        subrange: [
+          {range: [0, 6], fill: shared.color.pink},
+          {range: [11, 16], fill: shared.color.pink}
+        ],
+        contents: "limit: n + more: n",
+        font-size: shared.fontSize.small
+      }
+
+      blocks3 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 8], fill: shared.color.pink},
+        contents: "subtasks - inline subtasks",
+        font-size: shared.fontSize.small
+      }
+
+      blocks4 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 8], fill: shared.color.pink},
+        contents: "sections - group by project",
+        font-size: shared.fontSize.small
+      }
+
+      blocks5 = text {
+        fill: shared.color.textFaint,
+        subrange: {range: [0, 7], fill: shared.color.pink},
+        contents: "noinput - read-only view",
+        font-size: shared.fontSize.small
+      }
+    }
+  }
+
+  footer = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    border: {color: shared.color.border, sides: .top},
+    padding: [8px, 0px, 0px],
+    children: [languages, promise],
+
+    languages = text {
+      fill: shared.color.textMuted,
+      contents: "🇬🇧 🇫🇷 🇩🇪 🇪🇸 🇮🇹 🇳🇱 🇵🇱 🇵🇹 🇹🇷 🇷🇴 🇷🇺 🇯🇵 🇹🇼",
+      font-size: shared.fontSize.caption
+    }
+
+    promise = text {
+      fill: shared.color.accent,
+      contents: "13 languages · your server, your data",
+      font-size: shared.fontSize.caption
+    }
+  }
+}

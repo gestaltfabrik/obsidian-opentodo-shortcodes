@@ -1,0 +1,576 @@
+use "fonts/SourceCodePro-Regular.ttf"
+use "fonts/SourceCodePro-Medium.ttf"
+use "fonts/SourceCodePro-Semibold.ttf"
+use "fonts/SourceCodePro-Bold.ttf"
+
+import "tokens.elyx" as shared
+import "icons/refresh.svg" as refreshIcon
+import "icons/plus.svg" as plusIcon
+import "icons/calendar.svg" as calendarIcon
+import "icons/prio.svg" as prioIcon
+import "icons/folder.svg" as folderIcon
+
+// Card 1 of 3 for the plugin page: the promise, then the block the plugin
+// draws inside a note, redrawn here layer by layer (no screenshot, no frame
+// around it), and the four claims along the bottom.
+export heroCard = frame {
+  left: 0px,
+  top: 0px,
+  width: shared.card.width,
+  height: shared.card.height,
+  layout: {stack: {direction: .column}},
+  fill: shared.color.background,
+  overflow: .clip,
+  padding: [40px, shared.card.margin, 0px],
+  children: [header, body],
+
+  header = frame {
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    children: [headline, tagline],
+
+    headline = text {
+      fill: shared.color.title,
+      subrange: [
+        {range: [12, 24], fill: shared.color.silver},
+        {range: [35, 36], fill: shared.color.accent}
+      ],
+      contents: "Your tasks, right inside your notes.",
+      font-size: shared.fontSize.headline,
+      font-style: "Bold",
+      line-height: 1.25
+    }
+
+    tagline = text {
+      fill: shared.color.textMuted,
+      subrange: {range: [3, 11], fill: shared.color.pink},
+      contents: "```opentodo``` - filter, create and check tasks off, without leaving Obsidian.",
+      font-size: shared.fontSize.subtitle
+    }
+  }
+
+  body = frame {
+    width: 100%,
+    height: 493px,
+    children: [block, claims],
+
+    block = frame {
+      left: 0px,
+      top: 24px,
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      children: [code, counter, addTask, tasks],
+
+      code = frame {
+        width: 100%,
+        layout: {stack: {direction: .column}},
+        fill: shared.color.surface,
+        corner-radius: 8px,
+        padding: [9px, 14px],
+        children: [codeLine1, codeLine2, codeLine3],
+
+        codeLine1 = text {
+          fill: shared.color.text,
+          subrange: [
+            {range: [0, 3], fill: shared.color.textGhost},
+            {range: [3, 11], fill: shared.color.accent}
+          ],
+          contents: "```opentodo",
+          font-size: shared.plugin.code,
+          line-height: 1.45
+        }
+
+        codeLine2 = text {
+          fill: shared.color.text,
+          contents: "overdue | due = 05/12/2026",
+          font-size: shared.plugin.code,
+          line-height: 1.45
+        }
+
+        codeLine3 = text {
+          fill: shared.color.textGhost,
+          contents: "```",
+          font-size: shared.plugin.code,
+          line-height: 1.45
+        }
+      }
+
+      counter = frame {
+        layout: {stack: {direction: .row, align-items: .center, item-gap: 6px}},
+        children: [countText, refreshIconLayer],
+
+        countText = text {
+          fill: shared.color.textMuted,
+          contents: "8 tasks ·",
+          font-size: shared.plugin.meta
+        }
+
+        refreshIconLayer = asset {
+          width: 12px,
+          height: 12px,
+          contents: refreshIcon,
+          fill: shared.color.textFaint,
+          sizing: .fit
+        }
+      }
+
+      addTask = frame {
+        width: 100%,
+        layout: {stack: {direction: .row, align-items: .center, item-gap: 8px}},
+        border: shared.color.border,
+        corner-radius: shared.radius.input,
+        padding: [8px, 14px],
+        children: [plusIconLayer, addTaskLabel],
+
+        plusIconLayer = asset {
+          width: 16px,
+          height: 16px,
+          contents: plusIcon,
+          fill: shared.color.textFaint,
+          sizing: .fit
+        }
+
+        addTaskLabel = text {
+          fill: shared.color.textFaint,
+          contents: "Add a task…",
+          font-size: shared.plugin.task
+        }
+      }
+
+      tasks = frame {
+        width: 100%,
+        layout: {stack: {direction: .column}},
+        children: [rowPlugin, rowServer, sectionHeader, rowDescription, subtaskGroup],
+
+        rowPlugin = frame {
+          width: 100%,
+          layout: {stack: {direction: .row, align-items: .start, item-gap: 10px}},
+          border: {color: shared.color.border, sides: .bottom},
+          padding: [8px, 0px],
+          children: [checkPluginWrap, bodyPlugin],
+
+          checkPluginWrap = frame {
+            width: .auto,
+            padding: [2px, 0px, 0px],
+            children: [checkPlugin],
+
+            checkPlugin = shape {
+              width: 18px,
+              height: 18px,
+              type: .ellipse,
+              border: {color: shared.color.textMuted, width: 2px}
+            }
+          }
+
+          bodyPlugin = frame {
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [titlePlugin, metaPlugin],
+
+            titlePlugin = text {
+              fill: shared.color.text,
+              contents: "Faire la mise a jour du plug-in",
+              font-size: shared.plugin.task,
+              line-height: 1.4
+            }
+
+            metaPlugin = frame {
+              layout: {stack: {direction: .row, align-items: .center, item-gap: 12px}},
+              children: [duePlugin],
+
+              duePlugin = frame {
+                layout: {stack: {direction: .row, align-items: .center, item-gap: 3px}},
+                children: [duePluginIcon, duePluginText],
+
+                duePluginIcon = asset {
+                  width: 12px,
+                  height: 12px,
+                  contents: calendarIcon,
+                  fill: shared.ui.overdue,
+                  sizing: .fit
+                }
+
+                duePluginText = text {
+                  fill: shared.ui.overdue,
+                  contents: "Dec 4",
+                  font-size: shared.plugin.meta
+                }
+              }
+            }
+          }
+        }
+
+        rowServer = frame {
+          width: 100%,
+          layout: {stack: {direction: .row, align-items: .start, item-gap: 10px}},
+          border: {color: shared.color.border, sides: .bottom},
+          padding: [8px, 0px],
+          children: [checkServerWrap, bodyServer],
+
+          checkServerWrap = frame {
+            width: .auto,
+            padding: [2px, 0px, 0px],
+            children: [checkServer],
+
+            checkServer = shape {
+              width: 18px,
+              height: 18px,
+              type: .ellipse,
+              border: {color: shared.color.textMuted, width: 2px}
+            }
+          }
+
+          bodyServer = frame {
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [titleServer, metaServer],
+
+            titleServer = text {
+              fill: shared.color.text,
+              contents: "Mettre a jour le serveur",
+              font-size: shared.plugin.task,
+              line-height: 1.4
+            }
+
+            metaServer = frame {
+              layout: {stack: {direction: .row, align-items: .center, item-gap: 12px}},
+              children: [dueServer, projectServer],
+
+              dueServer = frame {
+                layout: {stack: {direction: .row, align-items: .center, item-gap: 3px}},
+                children: [dueServerIcon, dueServerText],
+
+                dueServerIcon = asset {
+                  width: 12px,
+                  height: 12px,
+                  contents: calendarIcon,
+                  fill: shared.ui.overdue,
+                  sizing: .fit
+                }
+
+                dueServerText = text {
+                  fill: shared.ui.overdue,
+                  contents: "yesterday",
+                  font-size: shared.plugin.meta
+                }
+              }
+
+              projectServer = frame {
+                layout: {stack: {direction: .row, align-items: .center, item-gap: 3px}},
+                children: [projectServerIcon, projectServerText],
+
+                projectServerIcon = asset {
+                  width: 12px,
+                  height: 12px,
+                  contents: folderIcon,
+                  fill: shared.color.textMuted,
+                  sizing: .fit
+                }
+
+                projectServerText = text {
+                  fill: shared.color.textMuted,
+                  contents: "Création portfolio",
+                  font-size: shared.plugin.meta
+                }
+              }
+            }
+          }
+        }
+
+        sectionHeader = frame {
+          width: 100%,
+          layout: {stack: {direction: .column}},
+          border: {color: shared.color.border, sides: .bottom},
+          padding: [20px, 0px, 3px],
+          children: [sectionTitle],
+
+          sectionTitle = text {
+            fill: shared.color.textMuted,
+            contents: "YOLO SECTION",
+            font-size: shared.plugin.section,
+            font-style: "Semibold",
+            letter-spacing: 3%
+          }
+        }
+
+        rowDescription = frame {
+          width: 100%,
+          layout: {stack: {direction: .row, align-items: .start, item-gap: 10px}},
+          padding: [8px, 0px],
+          children: [checkDescriptionWrap, bodyDescription],
+
+          checkDescriptionWrap = frame {
+            width: .auto,
+            padding: [2px, 0px, 0px],
+            children: [checkDescription],
+
+            checkDescription = shape {
+              width: 18px,
+              height: 18px,
+              type: .ellipse,
+              border: {color: shared.ui.p1, width: 2px}
+            }
+          }
+
+          bodyDescription = frame {
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [titleDescription, metaDescription],
+
+            titleDescription = text {
+              fill: shared.color.text,
+              contents: "Mettre a jour la page de description",
+              font-size: shared.plugin.task,
+              line-height: 1.4
+            }
+
+            metaDescription = frame {
+              layout: {stack: {direction: .row, align-items: .center, item-gap: 12px}},
+              children: [dueDescription, prioDescription, projectDescription, countDescription],
+
+              dueDescription = frame {
+                layout: {stack: {direction: .row, align-items: .center, item-gap: 3px}},
+                children: [dueDescriptionIcon, dueDescriptionText],
+
+                dueDescriptionIcon = asset {
+                  width: 12px,
+                  height: 12px,
+                  contents: calendarIcon,
+                  fill: shared.ui.overdue,
+                  sizing: .fit
+                }
+
+                dueDescriptionText = text {
+                  fill: shared.ui.overdue,
+                  contents: "yesterday",
+                  font-size: shared.plugin.meta
+                }
+              }
+
+              prioDescription = frame {
+                layout: {stack: {direction: .row, align-items: .center, item-gap: 2px}},
+                children: [prioDescriptionIcon, prioDescriptionText],
+
+                prioDescriptionIcon = asset {
+                  width: 12px,
+                  height: 12px,
+                  contents: prioIcon,
+                  fill: shared.color.textMuted,
+                  sizing: .fit
+                }
+
+                prioDescriptionText = text {
+                  fill: shared.color.textMuted,
+                  contents: "P1",
+                  font-size: shared.plugin.meta,
+                  font-style: "Semibold"
+                }
+              }
+
+              projectDescription = frame {
+                layout: {stack: {direction: .row, align-items: .center, item-gap: 3px}},
+                children: [projectDescriptionIcon, projectDescriptionText],
+
+                projectDescriptionIcon = asset {
+                  width: 12px,
+                  height: 12px,
+                  contents: folderIcon,
+                  fill: shared.color.textMuted,
+                  sizing: .fit
+                }
+
+                projectDescriptionText = text {
+                  fill: shared.color.textMuted,
+                  contents: "Création portfolio",
+                  font-size: shared.plugin.meta
+                }
+              }
+
+              countDescription = frame {
+                layout: {stack: {direction: .row, align-items: .center, item-gap: 4px}},
+                children: [ringDescription, countDescriptionText],
+
+                ringDescription = shape {
+                  width: 12px,
+                  height: 12px,
+                  type: .ellipse,
+                  border: {color: shared.ui.ringTrack, width: 2px}
+                }
+
+                countDescriptionText = text {
+                  fill: shared.color.textMuted,
+                  contents: "0/2",
+                  font-size: shared.plugin.meta
+                }
+              }
+            }
+          }
+        }
+
+        subtaskGroup = frame {
+          width: 100%,
+          layout: {stack: {direction: .column}},
+          border: {color: shared.color.border, sides: .bottom},
+          padding: [0px, 0px, 0px, 28px],
+          children: [rowSubtask],
+
+          rowSubtask = frame {
+            width: 100%,
+            layout: {stack: {direction: .row, align-items: .start, item-gap: 10px}},
+            padding: [8px, 0px],
+            children: [checkSubtaskWrap, bodySubtask],
+
+            checkSubtaskWrap = frame {
+              width: .auto,
+              padding: [3px, 0px, 0px],
+              children: [checkSubtask],
+
+              checkSubtask = shape {
+                width: 15px,
+                height: 15px,
+                type: .ellipse,
+                border: {color: shared.ui.p1, width: 2px}
+              }
+            }
+
+            bodySubtask = frame {
+              layout: {stack: {direction: .column, item-gap: 2px}},
+              children: [titleSubtask, metaSubtask],
+
+              titleSubtask = text {
+                fill: shared.color.text,
+                contents: "Faire les modifications",
+                font-size: shared.plugin.subtask,
+                line-height: 1.4
+              }
+
+              metaSubtask = frame {
+                layout: {stack: {direction: .row, align-items: .center, item-gap: 12px}},
+                children: [prioSubtask, projectSubtask],
+
+                prioSubtask = frame {
+                  layout: {stack: {direction: .row, align-items: .center, item-gap: 2px}},
+                  children: [prioSubtaskIcon, prioSubtaskText],
+
+                  prioSubtaskIcon = asset {
+                    width: 12px,
+                    height: 12px,
+                    contents: prioIcon,
+                    fill: shared.color.textMuted,
+                    sizing: .fit
+                  }
+
+                  prioSubtaskText = text {
+                    fill: shared.color.textMuted,
+                    contents: "P1",
+                    font-size: shared.plugin.meta,
+                    font-style: "Semibold"
+                  }
+                }
+
+                projectSubtask = frame {
+                  layout: {stack: {direction: .row, align-items: .center, item-gap: 3px}},
+                  children: [projectSubtaskIcon, projectSubtaskText],
+
+                  projectSubtaskIcon = asset {
+                    width: 12px,
+                    height: 12px,
+                    contents: folderIcon,
+                    fill: shared.color.textMuted,
+                    sizing: .fit
+                  }
+
+                  projectSubtaskText = text {
+                    fill: shared.color.textMuted,
+                    contents: "Création portfolio",
+                    font-size: shared.plugin.meta
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    claims = frame {
+      left: 0px,
+      top: 455px,
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .center, item-gap: 34px}},
+      children: [claimSync, claimQuickAdd, claimOffline, claimServer],
+
+      claimSync = frame {
+        width: .auto,
+        layout: {stack: {direction: .row, align-items: .center, item-gap: 8px}},
+        children: [dotSync, labelSync],
+
+        dotSync = shape {
+          width: 6px,
+          height: 6px,
+          type: .ellipse,
+          fill: shared.color.green
+        }
+
+        labelSync = text {
+          fill: shared.color.textMuted,
+          contents: "live sync",
+          font-size: shared.fontSize.caption
+        }
+      }
+
+      claimQuickAdd = frame {
+        width: .auto,
+        layout: {stack: {direction: .row, align-items: .center, item-gap: 8px}},
+        children: [dotQuickAdd, labelQuickAdd],
+
+        dotQuickAdd = shape {
+          width: 6px,
+          height: 6px,
+          type: .ellipse,
+          fill: shared.color.pink
+        }
+
+        labelQuickAdd = text {
+          fill: shared.color.textMuted,
+          contents: "quick-add with @labels & dates",
+          font-size: shared.fontSize.caption
+        }
+      }
+
+      claimOffline = frame {
+        width: .auto,
+        layout: {stack: {direction: .row, align-items: .center, item-gap: 8px}},
+        children: [dotOffline, labelOffline],
+
+        dotOffline = shape {
+          width: 6px,
+          height: 6px,
+          type: .ellipse,
+          fill: shared.color.orange
+        }
+
+        labelOffline = text {
+          fill: shared.color.textMuted,
+          contents: "works offline",
+          font-size: shared.fontSize.caption
+        }
+      }
+
+      claimServer = frame {
+        width: .auto,
+        layout: {stack: {direction: .row, align-items: .center, item-gap: 8px}},
+        children: [dotServer, labelServer],
+
+        dotServer = shape {
+          width: 6px,
+          height: 6px,
+          type: .ellipse,
+          fill: shared.color.accent
+        }
+
+        labelServer = text {
+          fill: shared.color.textMuted,
+          contents: "your own server",
+          font-size: shared.fontSize.caption
+        }
+      }
+    }
+  }
+}

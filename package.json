@@ -8,7 +8,8 @@
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint src/ tests/"
+    "lint": "eslint src/ tests/",
+    "promo": "node scripts/promo-elyx.mjs"
   },
   "keywords": [],
   "license": "MIT",

@@ -1,0 +1,24 @@
+{
+  "color": {
+    "space": "sRGB",
+    "depth": "RGBA8",
+    "encoding": "rgb"
+  },
+  "defaults": {
+    "text": {
+      "font": {
+        "family": "Source Code Pro",
+        "style": "Regular"
+      },
+      "fontSize": 15
+    }
+  },
+  "git": {
+    "flow": "relaxed"
+  },
+  "files": {
+    "include": [
+      "."
+    ]
+  }
+}
