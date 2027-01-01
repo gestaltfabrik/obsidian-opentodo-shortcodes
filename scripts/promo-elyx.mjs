@@ -37,9 +37,7 @@ const ELYX = process.env.ELYX ?? "elyx";
 /** Card file, and the name of the top-level frame inside it. */
 const CARDS = [
   { name: "hero", ref: "heroCard" },
-  { name: "quickadd", ref: "quickAddCard" }, // proposition A : cinq cartes sous la ligne
-  { name: "quickadd-b", ref: "quickAddCardB" }, // proposition B : legendes sans cadre
-  { name: "quickadd-c", ref: "quickAddCardC" }, // proposition C : une ligne par jeton
+  { name: "quickadd", ref: "quickAddCard" },
   { name: "filters", ref: "filtersCard" },
   { name: "more", ref: "moreCard" },
 ];

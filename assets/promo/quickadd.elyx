@@ -4,11 +4,11 @@ use "fonts/SourceCodePro-Semibold.ttf"
 use "fonts/SourceCodePro-Bold.ttf"
 
 import "tokens.elyx" as shared
-import "icons/link-a-title.svg" as linkATitleSvg
-import "icons/link-a-label.svg" as linkALabelSvg
-import "icons/link-a-prio.svg" as linkAPrioSvg
-import "icons/link-a-date.svg" as linkADateSvg
-import "icons/link-a-time.svg" as linkATimeSvg
+import "icons/link-title.svg" as linkTitleSvg
+import "icons/link-label.svg" as linkLabelSvg
+import "icons/link-prio.svg" as linkPrioSvg
+import "icons/link-date.svg" as linkDateSvg
+import "icons/link-time.svg" as linkTimeSvg
 
 
 // Proposition A : la ligne de saisie, cinq fleches de couleur, et cinq cartes qui expliquent chaque jeton.
@@ -216,54 +216,54 @@ export quickAddCard = frame {
     top: 329px,
     width: 788px,
     height: 77px,
-    children: [linkATitle, linkALabel, linkAPrio, linkADate, linkATime],
+    children: [linkTitle, linkLabel, linkPrio, linkDate, linkTime],
 
-    linkATitle = asset {
+    linkTitle = asset {
       left: 66.2px,
       top: 0.0px,
       width: 100.8px,
       height: 77.0px,
-      contents: linkATitleSvg,
+      contents: linkTitleSvg,
       fill: shared.color.text,
       sizing: .fit
     },
 
-    linkALabel = asset {
+    linkLabel = asset {
       left: 228.6px,
       top: 0.0px,
       width: 102.9px,
       height: 77.0px,
-      contents: linkALabelSvg,
+      contents: linkLabelSvg,
       fill: shared.color.pink,
       sizing: .fit
     },
 
-    linkAPrio = asset {
+    linkPrio = asset {
       left: 389.5px,
       top: 0.0px,
       width: 15.5px,
       height: 77.0px,
-      contents: linkAPrioSvg,
+      contents: linkPrioSvg,
       fill: shared.color.orange,
       sizing: .fit
     },
 
-    linkADate = asset {
+    linkDate = asset {
       left: 468.0px,
       top: 0.0px,
       width: 99.4px,
       height: 77.0px,
-      contents: linkADateSvg,
+      contents: linkDateSvg,
       fill: shared.color.cyan,
       sizing: .fit
     },
 
-    linkATime = asset {
+    linkTime = asset {
       left: 559.5px,
       top: 0.0px,
       width: 170.3px,
       height: 77.0px,
-      contents: linkATimeSvg,
+      contents: linkTimeSvg,
       fill: shared.color.green,
       sizing: .fit
     }
