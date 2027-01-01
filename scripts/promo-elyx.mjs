@@ -39,6 +39,10 @@ const CARDS = [
   { name: "filters", ref: "filtersCard" },
   { name: "hero", ref: "heroCard" },
   { name: "quickadd", ref: "quickAddCard" },
+  // version alternative, plus marketing (meme format, autre parti pris)
+  { name: "alt-hero", ref: "altHeroCard" },
+  { name: "alt-quickadd", ref: "altQuickAddCard" },
+  { name: "alt-filters", ref: "altFiltersCard" },
 ];
 
 function fail(msg) {

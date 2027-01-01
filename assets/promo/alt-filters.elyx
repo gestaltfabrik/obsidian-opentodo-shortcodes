@@ -1,0 +1,212 @@
+use "fonts/SourceCodePro-Regular.ttf"
+use "fonts/SourceCodePro-Medium.ttf"
+use "fonts/SourceCodePro-Semibold.ttf"
+use "fonts/SourceCodePro-Bold.ttf"
+
+import "alt-tokens.elyx" as alt
+
+// Version alternative de la slide 3 : quatre questions posees a ses taches,
+// avec le nombre de resultats. Aucune table de grammaire.
+export altFiltersCard = frame {
+  left: 0px,
+  top: 0px,
+  width: alt.card.width,
+  height: alt.card.height,
+  fill: alt.color.background,
+  overflow: .clip,
+  children: [glow, eyebrow, headline, subline, queries, baseline],
+
+  glow = shape {
+    left: 560px,
+    top: 120px,
+    width: alt.card.glowSize,
+    height: alt.card.glowSize,
+    type: .ellipse,
+    fill: {
+      radial-gradient: {
+        at: point(50%, 50%),
+        stops: [stop(0%, alt.color.accent), stop(42%, rgb(0%, 0%, 0%, 0%))]
+      }
+    },
+    opacity: 0.32
+  }
+
+  eyebrow = frame {
+    left: 56px,
+    top: 44px,
+    width: .auto,
+    layout: {stack: {direction: .row, align-items: .center, item-gap: 8px}},
+    border: {color: alt.color.borderAccent, width: 1px},
+    corner-radius: 999px,
+    padding: [6px, 12px],
+    children: [eyebrowDot, eyebrowText],
+
+    eyebrowDot = shape {
+      width: 6px,
+      height: 6px,
+      type: .ellipse,
+      fill: alt.color.accent
+    }
+
+    eyebrowText = text {
+      fill: alt.color.accentSoft,
+      contents: "FILTERS",
+      font-size: alt.size.eyebrow,
+      font-style: "Semibold",
+      letter-spacing: 12%
+    }
+  }
+
+  headline = text {
+    left: 56px,
+    top: 86px,
+    width: .auto,
+    fill: alt.color.text,
+    subrange: {range: [12, 16], fill: alt.color.accent},
+    contents: "Ask for any list.",
+    font-size: alt.size.headline,
+    font-style: "Bold",
+    line-height: 1.15
+  }
+
+  subline = text {
+    left: 56px,
+    top: 168px,
+    width: .auto,
+    fill: alt.color.textMuted,
+    contents: "The filters you already use in OpenTodo, in one line inside the note.",
+    font-size: alt.size.sub
+  }
+
+  queries = frame {
+    left: 56px,
+    top: 232px,
+    width: 788px,
+    layout: {stack: {direction: .column}},
+    children: [queryToday, queryProject, queryOverdue, queryCreated],
+
+    queryToday = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .center, justify-content: .space-between}},
+      border: {color: alt.color.border, sides: .bottom},
+      padding: [16px, 0px],
+      children: [queryTodayText, queryTodayCount],
+
+      queryTodayText = text {
+        fill: alt.color.text,
+        contents: "due = today",
+        font-size: alt.size.task
+      }
+
+      queryTodayCount = frame {
+        width: .auto,
+        layout: {stack: {direction: .row, align-items: .center}},
+        fill: alt.color.surface,
+        corner-radius: 999px,
+        padding: [5px, 14px],
+        children: [queryTodayCountText],
+
+        queryTodayCountText = text {
+          fill: alt.color.accentSoft,
+          contents: "5 tasks",
+          font-size: alt.size.caption
+        }
+      }
+    }
+
+    queryProject = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .center, justify-content: .space-between}},
+      border: {color: alt.color.border, sides: .bottom},
+      padding: [16px, 0px],
+      children: [queryProjectText, queryProjectCount],
+
+      queryProjectText = text {
+        fill: alt.color.text,
+        contents: "#side-projects & p1",
+        font-size: alt.size.task
+      }
+
+      queryProjectCount = frame {
+        width: .auto,
+        layout: {stack: {direction: .row, align-items: .center}},
+        fill: alt.color.surface,
+        corner-radius: 999px,
+        padding: [5px, 14px],
+        children: [queryProjectCountText],
+
+        queryProjectCountText = text {
+          fill: alt.color.accentSoft,
+          contents: "3 tasks",
+          font-size: alt.size.caption
+        }
+      }
+    }
+
+    queryOverdue = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .center, justify-content: .space-between}},
+      border: {color: alt.color.border, sides: .bottom},
+      padding: [16px, 0px],
+      children: [queryOverdueText, queryOverdueCount],
+
+      queryOverdueText = text {
+        fill: alt.color.text,
+        contents: "overdue",
+        font-size: alt.size.task
+      }
+
+      queryOverdueCount = frame {
+        width: .auto,
+        layout: {stack: {direction: .row, align-items: .center}},
+        fill: alt.color.surface,
+        corner-radius: 999px,
+        padding: [5px, 14px],
+        children: [queryOverdueCountText],
+
+        queryOverdueCountText = text {
+          fill: alt.color.accentSoft,
+          contents: "2 tasks",
+          font-size: alt.size.caption
+        }
+      }
+    }
+
+    queryCreated = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .center, justify-content: .space-between}},
+      padding: [16px, 0px],
+      children: [queryCreatedText, queryCreatedCount],
+
+      queryCreatedText = text {
+        fill: alt.color.text,
+        contents: "created >= 2026-12-01",
+        font-size: alt.size.task
+      }
+
+      queryCreatedCount = frame {
+        width: .auto,
+        layout: {stack: {direction: .row, align-items: .center}},
+        fill: alt.color.surface,
+        corner-radius: 999px,
+        padding: [5px, 14px],
+        children: [queryCreatedCountText],
+
+        queryCreatedCountText = text {
+          fill: alt.color.accentSoft,
+          contents: "8 tasks",
+          font-size: alt.size.caption
+        }
+      }
+    }
+  }
+
+  baseline = text {
+    left: 56px,
+    top: 548px,
+    width: .auto,
+    fill: alt.color.textFaint,
+    contents: "13 languages · your server, your data",
+    font-size: alt.size.caption
+  }
+}

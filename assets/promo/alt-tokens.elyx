@@ -1,0 +1,36 @@
+// Palette de la version alternative des visuels : plus sombre, plus
+// contrastee, un accent violet, et une echelle de titres beaucoup plus grande.
+// Jeu separe de tokens.elyx a dessein : les deux series ne se melangent pas.
+
+export color = tokens {
+  background: #12121F,
+  surface: #1B1B33,
+  border: #2A2A4A,
+  borderAccent: #3D3475,
+  text: #F2F2FF,
+  textMuted: #9A9AC0,
+  textFaint: #6C6C90,
+  accent: #7C6CFF,
+  accentSoft: #B3A8FF,
+  green: #34D399,
+  pink: #F472B6,
+  orange: #FB923C,
+  cyan: #38BDF8
+}
+
+export size = tokens {
+  eyebrow: 11,
+  headline: 48,
+  sub: 16,
+  body: 15,
+  caption: 13,
+  task: 22,
+  meta: 14
+}
+
+export card = tokens {
+  width: 900,
+  height: 600,
+  margin: 56,
+  glowSize: 620
+}
