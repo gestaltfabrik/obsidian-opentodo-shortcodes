@@ -66,7 +66,7 @@ export filtersCard = frame {
 
     headlineA = text {
       fill: shared.color.text,
-      contents: "Filter your tasks,"
+      contents: "Only the tasks"
       font-size: shared.size.headline,
       font-style: "Bold",
       line-height: 1.15
@@ -74,7 +74,7 @@ export filtersCard = frame {
 
     headlineB = text {
       fill: shared.color.accent,
-      contents: "in one line.",
+      contents: "you care about."
       font-size: shared.size.headline,
       font-style: "Bold",
       line-height: 1.15

@@ -5,8 +5,8 @@ use "fonts/SourceCodePro-Bold.ttf"
 
 import "tokens.elyx" as shared
 
-// Slide 4 : la page de reference. Toute la grammaire des filtres et les
-// options de bloc, en six colonnes, pour ceux qui veulent tout voir.
+// Slide 4 : la page de reference. Tous les filtres et toutes les options de
+// bloc du plugin (liste recoupee avec le README), en quatre colonnes.
 export moreCard = frame {
   left: 0px,
   top: 0px,
@@ -14,11 +14,11 @@ export moreCard = frame {
   height: shared.card.height,
   fill: shared.color.background,
   overflow: .clip,
-  children: [glow, eyebrow, headline, subline, grid, baseline],
+  children: [glow, eyebrow, headline, grid],
 
   glow = shape {
-    left: 600px,
-    top: -220px,
+    left: 620px,
+    top: -240px,
     width: shared.card.glowSize,
     height: shared.card.glowSize,
     type: .ellipse,
@@ -59,7 +59,7 @@ export moreCard = frame {
 
   headline = frame {
     left: 56px,
-    top: 86px,
+    top: 84px,
     width: .auto,
     layout: {stack: {direction: .column, item-gap: 0px}},
     children: [headlineA, headlineB],
@@ -67,317 +67,658 @@ export moreCard = frame {
     headlineA = text {
       fill: shared.color.text,
       contents: "Every filter,",
-      font-size: shared.size.headline,
+      font-size: 42,
       font-style: "Bold",
-      line-height: 1.15
+      line-height: 1.1
     }
 
     headlineB = text {
       fill: shared.color.accent,
       contents: "every option.",
-      font-size: shared.size.headline,
+      font-size: 42,
       font-style: "Bold",
-      line-height: 1.15
+      line-height: 1.1
     }
-  }
-
-  subline = text {
-    left: 56px,
-    top: 216px,
-    width: .auto,
-    fill: shared.color.textMuted,
-    contents: "Dates, states, projects, labels, search, sorting: the whole grammar on one screen.",
-    font-size: shared.size.sub
   }
 
   grid = frame {
     left: 56px,
-    top: 268px,
+    top: 196px,
     width: 788px,
-    layout: {
-      grid: {
-        columns: [1fr, 1fr, 1.25fr],
-        column-gap: 22px,
-        row-gap: 18px,
-        align-items: .start
-      }
-    },
-    children: [cellProjects, cellDates, cellStates, cellSearch, cellOperators, cellBlocks],
+    layout: {stack: {direction: .row, align-items: .start, justify-content: .space-between}},
+    children: [colA, colB, colC, colD],
 
-    cellProjects = frame {
-      layout: {stack: {direction: .column, item-gap: 5px}},
-      children: [projectsTitle, projects1, projects2, projects3, projects4],
+    colA = frame {
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [gProjects, gScope, gNoField, gOrigin],
 
-      projectsTitle = text {
-        fill: shared.color.accentSoft,
-        contents: "PROJECTS & LABELS",
-        font-size: 10.5,
-        font-style: "Semibold",
-        letter-spacing: 12%
-      }
+      gProjects = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gProjectsTitle, gProjects1, gProjects2, gProjects3, gProjects4, gProjects5, gProjects6],
 
-      projects1 = text {
-        fill: shared.color.textMuted,
-        contents: "#project - in a project",
-        font-size: 11,
-        subrange: [{range: [0, 8], fill: shared.color.pink}]
-      }
+        gProjectsTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "PROJECTS & LABELS",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
 
-      projects2 = text {
-        fill: shared.color.textMuted,
-        contents: "##project - incl. sub-projects",
-        font-size: 11,
-        subrange: [{range: [0, 9], fill: shared.color.pink}]
-      }
+        gProjects1 = text {
+          fill: shared.color.textMuted,
+          contents: "#project - in a project",
+          font-size: 10,
+          subrange: [{range: [0, 8], fill: shared.color.pink}]
+        }
 
-      projects3 = text {
-        fill: shared.color.textMuted,
-        contents: "@label - by label",
-        font-size: 11,
-        subrange: [{range: [0, 6], fill: shared.color.pink}]
-      }
+        gProjects2 = text {
+          fill: shared.color.textMuted,
+          contents: "##project - with sub-projects",
+          font-size: 10,
+          subrange: [{range: [0, 9], fill: shared.color.pink}]
+        }
 
-      projects4 = text {
-        fill: shared.color.textMuted,
-        contents: "p1 … p4 - by priority",
-        font-size: 11,
-        subrange: [{range: [0, 7], fill: shared.color.pink}]
-      }
-    },
+        gProjects3 = text {
+          fill: shared.color.textMuted,
+          contents: "@label - by label",
+          font-size: 10,
+          subrange: [{range: [0, 6], fill: shared.color.pink}]
+        }
 
-    cellDates = frame {
-      layout: {stack: {direction: .column, item-gap: 5px}},
-      children: [datesTitle, dates1, dates2, dates3, dates4, dates5],
+        gProjects4 = text {
+          fill: shared.color.textMuted,
+          contents: "p1 … p4 - by priority",
+          font-size: 10,
+          subrange: [{range: [0, 7], fill: shared.color.pink}]
+        }
 
-      datesTitle = text {
-        fill: shared.color.accentSoft,
-        contents: "DATES",
-        font-size: 10.5,
-        font-style: "Semibold",
-        letter-spacing: 12%
-      }
+        gProjects5 = text {
+          fill: shared.color.pink,
+          contents: "no project · no labels",
+          font-size: 10
+        }
 
-      dates1 = text {
-        fill: shared.color.textMuted,
-        contents: "due = today - equals",
-        font-size: 11,
-        subrange: [{range: [0, 11], fill: shared.color.pink}]
-      }
+        gProjects6 = text {
+          fill: shared.color.textMuted,
+          contents: "area - projects that are areas",
+          font-size: 10,
+          subrange: [{range: [0, 4], fill: shared.color.pink}]
+        }
+      },
 
-      dates2 = text {
-        fill: shared.color.textMuted,
-        contents: "due < tomorrow - before",
-        font-size: 11,
-        subrange: [{range: [0, 14], fill: shared.color.pink}]
-      }
+      gScope = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gScopeTitle, gScope1, gScope2, gScope3, gScope4, gScope5, gScope6],
 
-      dates3 = text {
-        fill: shared.color.textMuted,
-        contents: "due after friday - after",
-        font-size: 11,
-        subrange: [{range: [0, 16], fill: shared.color.pink}]
-      }
+        gScopeTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "SCOPE & PEOPLE",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
 
-      dates4 = text {
-        fill: shared.color.textMuted,
-        contents: "created >= 2026-12-01",
-        font-size: 11,
-        subrange: [{range: [0, 21], fill: shared.color.pink}]
-      }
+        gScope1 = text {
+          fill: shared.color.textMuted,
+          contents: "workspace: Home - one workspace",
+          font-size: 10,
+          subrange: [{range: [0, 15], fill: shared.color.pink}]
+        }
 
-      dates5 = text {
-        fill: shared.color.textMuted,
-        contents: "overdue - no deadline missed",
-        font-size: 11,
-        subrange: [{range: [0, 7], fill: shared.color.pink}]
-      }
-    },
+        gScope2 = text {
+          fill: shared.color.textMuted,
+          contents: "assigned - with an assignee",
+          font-size: 10,
+          subrange: [{range: [0, 8], fill: shared.color.pink}]
+        }
 
-    cellStates = frame {
-      layout: {stack: {direction: .column, item-gap: 5px}},
-      children: [statesTitle, states1, states2, states3, states4, states5],
+        gScope3 = text {
+          fill: shared.color.textMuted,
+          contents: "unassigned - without one",
+          font-size: 10,
+          subrange: [{range: [0, 10], fill: shared.color.pink}]
+        }
 
-      statesTitle = text {
-        fill: shared.color.accentSoft,
-        contents: "STATES",
-        font-size: 10.5,
-        font-style: "Semibold",
-        letter-spacing: 12%
-      }
+        gScope4 = text {
+          fill: shared.color.pink,
+          contents: "assigned: me",
+          font-size: 10
+        }
 
-      states1 = text {
-        fill: shared.color.textMuted,
-        contents: "open - / completed",
-        font-size: 11,
-        subrange: [{range: [0, 4], fill: shared.color.pink}]
-      }
+        gScope5 = text {
+          fill: shared.color.textMuted,
+          contents: "billable - own or project flag",
+          font-size: 10,
+          subrange: [{range: [0, 8], fill: shared.color.pink}]
+        }
 
-      states2 = text {
-        fill: shared.color.textMuted,
-        contents: "recurring - habits",
-        font-size: 11,
-        subrange: [{range: [0, 9], fill: shared.color.pink}]
-      }
+        gScope6 = text {
+          fill: shared.color.textMuted,
+          contents: "request: new - service desk",
+          font-size: 10,
+          subrange: [{range: [0, 12], fill: shared.color.pink}]
+        }
+      },
 
-      states3 = text {
-        fill: shared.color.textMuted,
-        contents: "blocked - / unblocked",
-        font-size: 11,
-        subrange: [{range: [0, 7], fill: shared.color.pink}]
-      }
+      gNoField = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gNoFieldTitle, gNoField1, gNoField2],
 
-      states4 = text {
-        fill: shared.color.textMuted,
-        contents: "available - actionable now",
-        font-size: 11,
-        subrange: [{range: [0, 9], fill: shared.color.pink}]
-      }
+        gNoFieldTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "NO …",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
 
-      states5 = text {
-        fill: shared.color.textMuted,
-        contents: "someday - / deferred",
-        font-size: 11,
-        subrange: [{range: [0, 7], fill: shared.color.pink}]
-      }
-    },
+        gNoField1 = text {
+          fill: shared.color.pink,
+          contents: "no date · no time",
+          font-size: 10
+        }
 
-    cellSearch = frame {
-      layout: {stack: {direction: .column, item-gap: 5px}},
-      children: [searchTitle, search1, search2, search3, search4],
+        gNoField2 = text {
+          fill: shared.color.pink,
+          contents: "no deadline · no start",
+          font-size: 10
+        }
+      },
 
-      searchTitle = text {
-        fill: shared.color.accentSoft,
-        contents: "SEARCH",
-        font-size: 10.5,
-        font-style: "Semibold",
-        letter-spacing: 12%
-      }
+      gOrigin = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gOriginTitle, gOrigin1, gOrigin2],
 
-      search1 = text {
-        fill: shared.color.textMuted,
-        contents: "search:invoice - title+notes",
-        font-size: 11,
-        subrange: [{range: [0, 14], fill: shared.color.pink}]
-      }
+        gOriginTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "ORIGIN",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
 
-      search2 = text {
-        fill: shared.color.textMuted,
-        contents: "notes:q3 - notes only",
-        font-size: 11,
-        subrange: [{range: [0, 8], fill: shared.color.pink}]
-      }
+        gOrigin1 = text {
+          fill: shared.color.pink,
+          contents: "origin · no origin",
+          font-size: 10
+        }
 
-      search3 = text {
-        fill: shared.color.textMuted,
-        contents: "energy:deep - deep / medium / low",
-        font-size: 11,
-        subrange: [{range: [0, 11], fill: shared.color.pink}]
-      }
-
-      search4 = text {
-        fill: shared.color.textMuted,
-        contents: "section:Focus - named section",
-        font-size: 11,
-        subrange: [{range: [0, 13], fill: shared.color.pink}]
+        gOrigin2 = text {
+          fill: shared.color.textMuted,
+          contents: "origin: github - provider or kind",
+          font-size: 10,
+          subrange: [{range: [0, 14], fill: shared.color.pink}]
+        }
       }
     },
 
-    cellOperators = frame {
-      layout: {stack: {direction: .column, item-gap: 5px}},
-      children: [operatorsTitle, operators1, operators2, operators3, operators4],
+    colB = frame {
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [gDates, gShortcuts, gStates],
 
-      operatorsTitle = text {
-        fill: shared.color.accentSoft,
-        contents: "OPERATORS",
-        font-size: 10.5,
-        font-style: "Semibold",
-        letter-spacing: 12%
-      }
+      gDates = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gDatesTitle, gDates1, gDates2, gDates3, gDates4, gDates5, gDates6, gDates7],
 
-      operators1 = text {
-        fill: shared.color.textMuted,
-        contents: "and - / or - / not",
-        font-size: 11,
-        subrange: [{range: [0, 3], fill: shared.color.pink}, {range: [8, 10], fill: shared.color.pink}, {range: [15, 18], fill: shared.color.pink}]
-      }
+        gDatesTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "DATES",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
 
-      operators2 = text {
-        fill: shared.color.textMuted,
-        contents: "( ) - group & nest",
-        font-size: 11,
-        subrange: [{range: [0, 3], fill: shared.color.pink}]
-      }
+        gDates1 = text {
+          fill: shared.color.pink,
+          contents: "due = today",
+          font-size: 10
+        }
 
-      operators3 = text {
-        fill: shared.color.textMuted,
-        contents: "= < <= > >= - compare",
-        font-size: 11,
-        subrange: [{range: [0, 11], fill: shared.color.pink}]
-      }
+        gDates2 = text {
+          fill: shared.color.pink,
+          contents: "deadline <= friday",
+          font-size: 10
+        }
 
-      operators4 = text {
-        fill: shared.color.textMuted,
-        contents: "before / after - readable dates",
-        font-size: 11,
-        subrange: [{range: [0, 14], fill: shared.color.pink}]
+        gDates3 = text {
+          fill: shared.color.pink,
+          contents: "start > today",
+          font-size: 10
+        }
+
+        gDates4 = text {
+          fill: shared.color.pink,
+          contents: "created = this week",
+          font-size: 10
+        }
+
+        gDates5 = text {
+          fill: shared.color.pink,
+          contents: "completed = today",
+          font-size: 10
+        }
+
+        gDates6 = text {
+          fill: shared.color.pink,
+          contents: "2026-12 · 2026-W49 · 05/12/2026",
+          font-size: 10
+        }
+
+        gDates7 = text {
+          fill: shared.color.pink,
+          contents: "3 days · 7 days ago",
+          font-size: 10
+        }
+      },
+
+      gShortcuts = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gShortcutsTitle, gShortcuts1, gShortcuts2, gShortcuts3, gShortcuts4, gShortcuts5],
+
+        gShortcutsTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "SHORTCUTS",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
+
+        gShortcuts1 = text {
+          fill: shared.color.textMuted,
+          contents: "overdue - past the due date",
+          font-size: 10,
+          subrange: [{range: [0, 7], fill: shared.color.pink}]
+        }
+
+        gShortcuts2 = text {
+          fill: shared.color.pink,
+          contents: "today · tomorrow",
+          font-size: 10
+        }
+
+        gShortcuts3 = text {
+          fill: shared.color.textMuted,
+          contents: "deferred - starts later",
+          font-size: 10,
+          subrange: [{range: [0, 8], fill: shared.color.pink}]
+        }
+
+        gShortcuts4 = text {
+          fill: shared.color.textMuted,
+          contents: "someday - parked",
+          font-size: 10,
+          subrange: [{range: [0, 7], fill: shared.color.pink}]
+        }
+
+        gShortcuts5 = text {
+          fill: shared.color.pink,
+          contents: "morning · afternoon · evening",
+          font-size: 10
+        }
+      },
+
+      gStates = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gStatesTitle, gStates1, gStates2, gStates3, gStates4, gStates5],
+
+        gStatesTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "STATES",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
+
+        gStates1 = text {
+          fill: shared.color.textMuted,
+          contents: "open - not completed",
+          font-size: 10,
+          subrange: [{range: [0, 4], fill: shared.color.pink}]
+        }
+
+        gStates2 = text {
+          fill: shared.color.pink,
+          contents: "completed",
+          font-size: 10
+        }
+
+        gStates3 = text {
+          fill: shared.color.textMuted,
+          contents: "blocked - waiting for a task",
+          font-size: 10,
+          subrange: [{range: [0, 7], fill: shared.color.pink}]
+        }
+
+        gStates4 = text {
+          fill: shared.color.pink,
+          contents: "unblocked",
+          font-size: 10
+        }
+
+        gStates5 = text {
+          fill: shared.color.textMuted,
+          contents: "available - can be done now",
+          font-size: 10,
+          subrange: [{range: [0, 9], fill: shared.color.pink}]
+        }
       }
     },
 
-    cellBlocks = frame {
-      layout: {stack: {direction: .column, item-gap: 5px}},
-      children: [blocksTitle, blocks1, blocks2, blocks3, blocks4, blocks5],
+    colC = frame {
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [gHabits, gText, gEnergy],
 
-      blocksTitle = text {
-        fill: shared.color.accentSoft,
-        contents: "BLOCK OPTIONS",
-        font-size: 10.5,
-        font-style: "Semibold",
-        letter-spacing: 12%
+      gHabits = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gHabitsTitle, gHabits1, gHabits2, gHabits3, gHabits4],
+
+        gHabitsTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "HABITS & SUBTASKS",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
+
+        gHabits1 = text {
+          fill: shared.color.textMuted,
+          contents: "recurring - repeating tasks",
+          font-size: 10,
+          subrange: [{range: [0, 9], fill: shared.color.pink}]
+        }
+
+        gHabits2 = text {
+          fill: shared.color.textMuted,
+          contents: "habit - habit tasks",
+          font-size: 10,
+          subrange: [{range: [0, 5], fill: shared.color.pink}]
+        }
+
+        gHabits3 = text {
+          fill: shared.color.textMuted,
+          contents: "subtask - subtasks only",
+          font-size: 10,
+          subrange: [{range: [0, 7], fill: shared.color.pink}]
+        }
+
+        gHabits4 = text {
+          fill: shared.color.pink,
+          contents: "has subtasks · no subtasks",
+          font-size: 10
+        }
+      },
+
+      gText = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gTextTitle, gText1, gText2, gText3, gText4, gText5],
+
+        gTextTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "TEXT & SECTIONS",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
+
+        gText1 = text {
+          fill: shared.color.textMuted,
+          contents: "search: invoice - title + notes",
+          font-size: 10,
+          subrange: [{range: [0, 15], fill: shared.color.pink}]
+        }
+
+        gText2 = text {
+          fill: shared.color.textMuted,
+          contents: "notes: reminder - description",
+          font-size: 10,
+          subrange: [{range: [0, 15], fill: shared.color.pink}]
+        }
+
+        gText3 = text {
+          fill: shared.color.pink,
+          contents: "notes · no notes",
+          font-size: 10
+        }
+
+        gText4 = text {
+          fill: shared.color.textMuted,
+          contents: "section: Focus - one section",
+          font-size: 10,
+          subrange: [{range: [0, 14], fill: shared.color.pink}]
+        }
+
+        gText5 = text {
+          fill: shared.color.pink,
+          contents: "no section",
+          font-size: 10
+        }
+      },
+
+      gEnergy = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gEnergyTitle, gEnergy1, gEnergy2, gEnergy3, gEnergy4, gEnergy5],
+
+        gEnergyTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "ENERGY & SECTORS",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
+
+        gEnergy1 = text {
+          fill: shared.color.pink,
+          contents: "energy: deep · medium · low",
+          font-size: 10
+        }
+
+        gEnergy2 = text {
+          fill: shared.color.pink,
+          contents: "energy · no energy",
+          font-size: 10
+        }
+
+        gEnergy3 = text {
+          fill: shared.color.textMuted,
+          contents: "sector: this week - or 2026-W44",
+          font-size: 10,
+          subrange: [{range: [0, 17], fill: shared.color.pink}]
+        }
+
+        gEnergy4 = text {
+          fill: shared.color.textMuted,
+          contents: "carried - sector already past",
+          font-size: 10,
+          subrange: [{range: [0, 7], fill: shared.color.pink}]
+        }
+
+        gEnergy5 = text {
+          fill: shared.color.pink,
+          contents: "no sector",
+          font-size: 10
+        }
       }
+    },
 
-      blocks1 = text {
-        fill: shared.color.textMuted,
-        contents: "sort: priority · due · created · title",
-        font-size: 11,
-        subrange: [{range: [0, 5], fill: shared.color.pink}]
-      }
+    colD = frame {
+      layout: {stack: {direction: .column, item-gap: 10px}},
+      children: [gEstimate, gFields, gOperators, gBlocks],
 
-      blocks2 = text {
-        fill: shared.color.textMuted,
-        contents: "limit: n + more: n",
-        font-size: 11,
-        subrange: [{range: [0, 6], fill: shared.color.pink}, {range: [11, 16], fill: shared.color.pink}]
-      }
+      gEstimate = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gEstimateTitle, gEstimate1, gEstimate2, gEstimate3],
 
-      blocks3 = text {
-        fill: shared.color.textMuted,
-        contents: "subtasks - inline subtasks",
-        font-size: 11,
-        subrange: [{range: [0, 8], fill: shared.color.pink}]
-      }
+        gEstimateTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "ESTIMATE & TRACKED",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
 
-      blocks4 = text {
-        fill: shared.color.textMuted,
-        contents: "sections - group by project",
-        font-size: 11,
-        subrange: [{range: [0, 8], fill: shared.color.pink}]
-      }
+        gEstimate1 = text {
+          fill: shared.color.textMuted,
+          contents: "estimate: 30 - minutes",
+          font-size: 10,
+          subrange: [{range: [0, 12], fill: shared.color.pink}]
+        }
 
-      blocks5 = text {
-        fill: shared.color.textMuted,
-        contents: "noinput - read-only view",
-        font-size: 11,
-        subrange: [{range: [0, 7], fill: shared.color.pink}]
+        gEstimate2 = text {
+          fill: shared.color.pink,
+          contents: "no estimate",
+          font-size: 10
+        }
+
+        gEstimate3 = text {
+          fill: shared.color.textMuted,
+          contents: "tracked > 1h - time tracked",
+          font-size: 10,
+          subrange: [{range: [0, 12], fill: shared.color.pink}]
+        }
+      },
+
+      gFields = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gFieldsTitle, gFields1, gFields2, gFields3, gFields4],
+
+        gFieldsTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "CUSTOM FIELDS",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
+
+        gFields1 = text {
+          fill: shared.color.textMuted,
+          contents: "cost > 100 - any project field",
+          font-size: 10,
+          subrange: [{range: [0, 10], fill: shared.color.pink}]
+        }
+
+        gFields2 = text {
+          fill: shared.color.pink,
+          contents: "paid = true",
+          font-size: 10
+        }
+
+        gFields3 = text {
+          fill: shared.color.pink,
+          contents: "\"Order date\" <= friday",
+          font-size: 10
+        }
+
+        gFields4 = text {
+          fill: shared.color.textMuted,
+          contents: "no client - field left empty",
+          font-size: 10,
+          subrange: [{range: [0, 9], fill: shared.color.pink}]
+        }
+      },
+
+      gOperators = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gOperatorsTitle, gOperators1, gOperators2, gOperators3, gOperators4, gOperators5],
+
+        gOperatorsTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "OPERATORS",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
+
+        gOperators1 = text {
+          fill: shared.color.pink,
+          contents: "and · or · not",
+          font-size: 10
+        }
+
+        gOperators2 = text {
+          fill: shared.color.pink,
+          contents: "& · | · !",
+          font-size: 10
+        }
+
+        gOperators3 = text {
+          fill: shared.color.textMuted,
+          contents: "( ) - grouping",
+          font-size: 10,
+          subrange: [{range: [0, 3], fill: shared.color.pink}]
+        }
+
+        gOperators4 = text {
+          fill: shared.color.textMuted,
+          contents: "= < <= > >= - compare",
+          font-size: 10,
+          subrange: [{range: [0, 11], fill: shared.color.pink}]
+        }
+
+        gOperators5 = text {
+          fill: shared.color.textMuted,
+          contents: "before · after - readable dates",
+          font-size: 10,
+          subrange: [{range: [0, 14], fill: shared.color.pink}]
+        }
+      },
+
+      gBlocks = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [gBlocksTitle, gBlocks1, gBlocks7, gBlocks2, gBlocks3, gBlocks4, gBlocks5, gBlocks6],
+
+        gBlocksTitle = text {
+          fill: shared.color.accentSoft,
+          contents: "BLOCK OPTIONS",
+          font-size: 9.5,
+          font-style: "Semibold",
+          letter-spacing: 12%
+        }
+
+        gBlocks1 = text {
+          fill: shared.color.textMuted,
+          contents: "sort: due - or priority",
+          font-size: 10,
+          subrange: [{range: [0, 9], fill: shared.color.pink}]
+        }
+
+        gBlocks2 = text {
+          fill: shared.color.textMuted,
+          contents: "sort: due desc - reverse",
+          font-size: 10,
+          subrange: [{range: [0, 14], fill: shared.color.pink}]
+        }
+
+        gBlocks3 = text {
+          fill: shared.color.pink,
+          contents: "limit: 5 · more: 10",
+          font-size: 10
+        }
+
+        gBlocks4 = text {
+          fill: shared.color.pink,
+          contents: "subtasks · sections",
+          font-size: 10
+        }
+
+        gBlocks5 = text {
+          fill: shared.color.pink,
+          contents: "show: completed",
+          font-size: 10
+        }
+
+        gBlocks6 = text {
+          fill: shared.color.pink,
+          contents: "noinput · nometa",
+          font-size: 10
+        }
+
+        gBlocks7 = text {
+          fill: shared.color.textMuted,
+          contents: "sort: title - or created",
+          font-size: 10,
+          subrange: [{range: [0, 11], fill: shared.color.pink}]
+        }
       }
     }
-  }
-
-  baseline = text {
-    left: 56px,
-    top: 552px,
-    width: .auto,
-    fill: shared.color.textFaint,
-    contents: "13 languages · your server, your data",
-    font-size: shared.size.caption
   }
 }
