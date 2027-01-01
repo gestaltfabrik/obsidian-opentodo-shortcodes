@@ -3,7 +3,7 @@
  * Promo visuals, drawn in Elyx: every assets/promo/<name>.elyx card becomes
  * assets/promo/<name>.png
  *
- *   npm run promo              # all three cards
+ *   npm run promo              # every card
  *   npm run promo -- filters   # only the cards named
  *
  * Needs the Elyx CLI (https://elyx.design): set ELYX=/path/to/elyx to use
@@ -36,13 +36,12 @@ const ELYX = process.env.ELYX ?? "elyx";
 
 /** Card file, and the name of the top-level frame inside it. */
 const CARDS = [
-  { name: "filters", ref: "filtersCard" },
   { name: "hero", ref: "heroCard" },
-  { name: "quickadd", ref: "quickAddCard" },
-  // version alternative, plus marketing (meme format, autre parti pris)
-  { name: "alt-hero", ref: "altHeroCard" },
-  { name: "alt-quickadd", ref: "altQuickAddCard" },
-  { name: "alt-filters", ref: "altFiltersCard" },
+  { name: "quickadd", ref: "quickAddCard" }, // proposition A : cinq cartes sous la ligne
+  { name: "quickadd-b", ref: "quickAddCardB" }, // proposition B : legendes sans cadre
+  { name: "quickadd-c", ref: "quickAddCardC" }, // proposition C : une ligne par jeton
+  { name: "filters", ref: "filtersCard" },
+  { name: "more", ref: "moreCard" },
 ];
 
 function fail(msg) {

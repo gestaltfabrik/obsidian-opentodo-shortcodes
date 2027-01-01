@@ -1,70 +1,36 @@
-// Shared palette and type scale for the plugin-page cards.
-// One source of truth: edit here, the cards follow.
+// Palette de la version alternative des visuels : plus sombre, plus
+// contrastee, un accent violet, et une echelle de titres beaucoup plus grande.
+// Jeu separe de tokens.elyx a dessein : les deux series ne se melangent pas.
 
 export color = tokens {
-  background: #1E1E2F,
-  surface: #181825,
-  border: #313244,
-  borderStrong: #45475A,
-  title: #FFFFFF,
-  text: #CDD6F4,
-  textSoft: #BAC2DE,
-  textMuted: #7F849C,
-  textFaint: #6C7086,
-  textGhost: #585B70,
-  accent: #89B4FA,
-  pink: #F5C2E7,
-  green: #A6E3A1,
-  orange: #FAB387,
-  cyan: #89DCEB,
-  silver: #A6ADC8
+  background: #12121F,
+  surface: #1B1B33,
+  border: #2A2A4A,
+  borderAccent: #3D3475,
+  text: #F2F2FF,
+  textMuted: #9A9AC0,
+  textFaint: #6C6C90,
+  accent: #7C6CFF,
+  accentSoft: #B3A8FF,
+  green: #34D399,
+  pink: #F472B6,
+  orange: #FB923C,
+  cyan: #38BDF8
 }
 
-// Plugin colours, read from styles.css (dark palette). The hero card draws
-// the block as it really renders, so the hues come from the plugin itself.
-export ui = tokens {
-  overdue: #F0716D,
-  today: #6B9EF0,
-  p1: #F87171,
-  p2: #FB923C,
-  p3: #60A5FA,
-  p4: #64748B,
-  ringTrack: #404255
-}
-
-export fontSize = tokens {
-  headline: 32,
-  subtitle: 15,
-  logo: 26,
-  input: 17,
+export size = tokens {
+  eyebrow: 11,
+  headline: 48,
+  sub: 16,
   body: 15,
   caption: 13,
-  small: 12,
-  micro: 11.5
+  task: 22,
+  meta: 14
 }
 
-// Sizes of the block the plugin renders, in px: task title, meta line,
-// section header, code fence. Matches styles.css (--font-text-size 16, meta 12).
-export plugin = tokens {
-  task: 16,
-  subtask: 15,
-  meta: 12,
-  section: 13,
-  code: 13
-}
-
-export radius = tokens {
-  card: 10,
-  input: 8,
-  pill: 3
-}
-
-// Card frame and the two header positions every slide shares, so the titles
-// sit on the same line when the carousel flips from one card to the next.
 export card = tokens {
   width: 900,
   height: 600,
-  margin: 52,
-  titleTop: 40,
-  subtitleTop: 88
+  margin: 56,
+  glowSize: 620
 }

@@ -4,468 +4,467 @@ use "fonts/SourceCodePro-Semibold.ttf"
 use "fonts/SourceCodePro-Bold.ttf"
 
 import "tokens.elyx" as shared
-import "icons/link-title.svg" as linkTitleSvg
-import "icons/link-label.svg" as linkLabelSvg
-import "icons/link-prio.svg" as linkPrioSvg
-import "icons/link-date.svg" as linkDateSvg
-import "icons/link-time.svg" as linkTimeSvg
+import "icons/link-a-title.svg" as linkATitleSvg
+import "icons/link-a-label.svg" as linkALabelSvg
+import "icons/link-a-prio.svg" as linkAPrioSvg
+import "icons/link-a-date.svg" as linkADateSvg
+import "icons/link-a-time.svg" as linkATimeSvg
 
-// Card 2 of 3 for the plugin page: one line typed in a note, and what the
-// plugin reads out of it. Each coloured token in the line is tied to the card
-// that explains it by a connector in the same colour, with an arrow head.
+
+// Proposition A : la ligne de saisie, cinq fleches de couleur, et cinq cartes qui expliquent chaque jeton.
 export quickAddCard = frame {
   left: 0px,
   top: 0px,
   width: shared.card.width,
   height: shared.card.height,
-  layout: {stack: {direction: .column}},
   fill: shared.color.background,
   overflow: .clip,
-  padding: [40px, shared.card.margin, 0px],
-  children: [header, body],
+  children: [glow, eyebrow, headline, subline, inputLine, links, explains],
 
-  header = frame {
-    layout: {stack: {direction: .column, item-gap: 8px}},
-    children: [headline, subline],
+  glow = shape {
+    left: -240px,
+    top: 250px,
+    width: shared.card.glowSize,
+    height: shared.card.glowSize,
+    type: .ellipse,
+    fill: {
+      radial-gradient: {
+        at: point(50%, 50%),
+        stops: [stop(0%, shared.color.accent), stop(42%, rgb(0%, 0%, 0%, 0%))]
+      }
+    },
+    opacity: 0.4
+  }
 
-    headline = text {
-      fill: shared.color.title,
-      subrange: {range: [18, 26], fill: shared.color.accent},
-      contents: "Type it the way you think it.",
-      font-size: shared.fontSize.headline,
-      font-style: "Bold",
-      line-height: 1.25
+  eyebrow = frame {
+    left: 56px,
+    top: 44px,
+    width: .auto,
+    layout: {stack: {direction: .row, align-items: .center, item-gap: 8px}},
+    border: {color: shared.color.borderAccent, width: 1px},
+    corner-radius: 999px,
+    padding: [6px, 12px],
+    children: [eyebrowDot, eyebrowText],
+
+    eyebrowDot = shape {
+      width: 6px,
+      height: 6px,
+      type: .ellipse,
+      fill: shared.color.accent
     }
 
-    subline = text {
-      fill: shared.color.textMuted,
-      contents: "One line in the note: label, priority, date, time - all understood. Created in place.",
-      font-size: shared.fontSize.subtitle
+    eyebrowText = text {
+      fill: shared.color.accentSoft,
+      contents: "QUICK ADD",
+      font-size: shared.size.eyebrow,
+      font-style: "Semibold",
+      letter-spacing: 12%
     }
   }
 
-  body = frame {
-    width: 100%,
-    height: 493px,
-    children: [inputLine, links, chips, strip],
+  headline = frame {
+    left: 56px,
+    top: 86px,
+    width: .auto,
+    layout: {stack: {direction: .column, item-gap: 0px}},
+    children: [headlineA, headlineB],
 
-    inputLine = frame {
-      left: 0px,
-      top: 43px,
-      width: 100%,
-      layout: {stack: {align-items: .start, item-gap: 10px}},
-      fill: shared.color.surface,
-      border: shared.color.borderStrong,
-      corner-radius: shared.radius.card,
-      padding: [14px, 18px],
-      children: [
-        plus,
-        partTitle,
-        partLabel,
-        partPrio,
-        partDate,
-        partTime,
-        caretWrap
-      ],
-
-      plus = text {
-        fill: shared.color.accent,
-        contents: "＋",
-        font-size: shared.fontSize.input,
-        font-style: "Bold"
-      }
-
-      partTitle = frame {
-        layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
-        children: [partTitleText, partTitleRule],
-
-        partTitleText = text {
-          fill: shared.color.text,
-          contents: "Call the dentist",
-          font-size: shared.fontSize.input
-        }
-
-        partTitleRule = shape {
-          height: 2px,
-          type: .rect,
-          fill: shared.color.text
-        }
-      }
-
-      partLabel = frame {
-        layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
-        children: [partLabelText, partLabelRule],
-
-        partLabelText = text {
-          fill: shared.color.pink,
-          contents: "@health",
-          font-size: shared.fontSize.input
-        }
-
-        partLabelRule = shape {
-          height: 2px,
-          type: .rect,
-          fill: shared.color.pink
-        }
-      }
-
-      partPrio = frame {
-        layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
-        children: [partPrioText, partPrioRule],
-
-        partPrioText = text {
-          fill: shared.color.orange,
-          contents: "p1",
-          font-size: shared.fontSize.input
-        }
-
-        partPrioRule = shape {
-          height: 2px,
-          type: .rect,
-          fill: shared.color.orange
-        }
-      }
-
-      partDate = frame {
-        layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
-        children: [partDateText, partDateRule],
-
-        partDateText = text {
-          fill: shared.color.green,
-          contents: "tomorrow",
-          font-size: shared.fontSize.input
-        }
-
-        partDateRule = shape {
-          height: 2px,
-          type: .rect,
-          fill: shared.color.green
-        }
-      }
-
-      partTime = frame {
-        layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
-        children: [partTimeText, partTimeRule],
-
-        partTimeText = text {
-          fill: shared.color.cyan,
-          contents: "9h30",
-          font-size: shared.fontSize.input
-        }
-
-        partTimeRule = shape {
-          height: 2px,
-          type: .rect,
-          fill: shared.color.cyan
-        }
-      }
-
-      caretWrap = frame {
-        width: .auto,
-        padding: [3px, 0px, 0px],
-        children: [caret],
-
-        caret = shape {
-          width: 9px,
-          height: 20px,
-          type: .rect,
-          fill: shared.color.accent
-        }
-      }
+    headlineA = text {
+      fill: shared.color.text,
+      contents: "Type it.",
+      font-size: shared.size.headline,
+      font-style: "Bold",
+      line-height: 1.15
     }
 
-    links = frame {
-      left: 0px,
-      top: 95px,
-      width: 100%,
-      height: 162px,
-      children: [linkTitle, linkLabel, linkPrio, linkDate, linkTime],
+    headlineB = text {
+      fill: shared.color.accent,
+      contents: "It's a task.",
+      font-size: shared.size.headline,
+      font-style: "Bold",
+      line-height: 1.15
+    }
+  }
 
-      linkTitle = asset {
-        left: 66.2px,
-        top: 0px,
-        width: 67.8px,
-        height: 164px,
-        contents: linkTitleSvg,
+  subline = text {
+    left: 56px,
+    top: 216px,
+    width: .auto,
+    fill: shared.color.textMuted,
+    contents: "Label, priority, date, time - one line, understood as you type it.",
+    font-size: shared.size.sub
+  }
+
+  inputLine = frame {
+    left: 56px,
+    top: 262px,
+    width: 788px,
+    layout: {stack: {direction: .row, align-items: .start, item-gap: 12px}},
+    fill: shared.color.surface,
+    corner-radius: 14px,
+    padding: [16px, 20px],
+    children: [plus, partTitle, partLabel, partPrio, partDate, partTime, caretWrap],
+
+    plus = text {
+      fill: shared.color.accent,
+      contents: "＋",
+      font-size: 22,
+      font-style: "Bold"
+    }
+
+    partTitle = frame {
+      layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
+      children: [partTitleText, partTitleRule],
+
+      partTitleText = text {
         fill: shared.color.text,
-        sizing: .fit
+        contents: "Call the dentist",
+        font-size: 22
       }
 
-      linkLabel = asset {
-        left: 228.6px,
-        top: 0px,
-        width: 33.4px,
-        height: 164px,
-        contents: linkLabelSvg,
+      partTitleRule = shape {
+        height: 2px,
+        type: .rect,
+        fill: shared.color.textFaint
+      }
+    }
+
+    partLabel = frame {
+      layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
+      children: [partLabelText, partLabelRule],
+
+      partLabelText = text {
         fill: shared.color.pink,
-        sizing: .fit
+        contents: "@health",
+        font-size: 22
       }
 
-      linkPrio = asset {
-        left: 304.5px,
-        top: 0px,
-        width: 100.5px,
-        height: 164px,
-        contents: linkPrioSvg,
+      partLabelRule = shape {
+        height: 2px,
+        type: .rect,
+        fill: shared.color.pink
+      }
+    }
+
+    partPrio = frame {
+      layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
+      children: [partPrioText, partPrioRule],
+
+      partPrioText = text {
         fill: shared.color.orange,
-        sizing: .fit
+        contents: "p1",
+        font-size: 22
       }
 
-      linkDate = asset {
-        left: 366px,
-        top: 0px,
-        width: 201.4px,
-        height: 164px,
-        contents: linkDateSvg,
-        fill: shared.color.green,
-        sizing: .fit
+      partPrioRule = shape {
+        height: 2px,
+        type: .rect,
+        fill: shared.color.orange
       }
+    }
 
-      linkTime = asset {
-        left: 437.5px,
-        top: 0px,
-        width: 292.3px,
-        height: 164px,
-        contents: linkTimeSvg,
+    partDate = frame {
+      layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
+      children: [partDateText, partDateRule],
+
+      partDateText = text {
         fill: shared.color.cyan,
-        sizing: .fit
+        contents: "tomorrow",
+        font-size: 22
+      }
+
+      partDateRule = shape {
+        height: 2px,
+        type: .rect,
+        fill: shared.color.cyan
       }
     }
 
-    chips = frame {
-      left: 0px,
-      top: 259px,
-      width: 100%,
-      layout: {stack: {align-items: .stretch, item-gap: 16px}},
-      children: [chipTitle, chipLabel, chipPrio, chipDate, chipTime],
+    partTime = frame {
+      layout: {stack: {direction: .column, align-items: .stretch, item-gap: 5px}},
+      children: [partTimeText, partTimeRule],
 
-      chipTitle = frame {
-        width: 146.4px,
-        layout: {stack: {direction: .column, item-gap: 4px}},
-        fill: shared.color.surface,
-        border: [
-          shared.color.border,
-          {color: shared.color.text, width: 2px, sides: .top}
-        ],
-        corner-radius: shared.radius.card,
-        padding: [14px, 16px, 12px],
-        children: [whatTitle, tokenTitle, meaningTitle],
-
-        whatTitle = text {
-          fill: shared.color.textFaint,
-          contents: "TITLE",
-          font-size: shared.fontSize.micro,
-          font-style: "Semibold",
-          letter-spacing: 10%
-        }
-
-        tokenTitle = text {
-          width: 100%,
-          fill: shared.color.text,
-          contents: "Call the dentist",
-          font-size: shared.fontSize.body,
-          font-style: "Semibold",
-          line-height: 1.3
-        }
-
-        meaningTitle = text {
-          width: 100%,
-          fill: shared.color.textMuted,
-          contents: "the task itself",
-          font-size: shared.fontSize.caption,
-          line-height: 1.4
-        }
+      partTimeText = text {
+        fill: shared.color.green,
+        contents: "9h30",
+        font-size: 22
       }
 
-      chipLabel = frame {
-        width: 146.4px,
-        layout: {stack: {direction: .column, item-gap: 4px}},
-        fill: shared.color.surface,
-        border: [
-          shared.color.border,
-          {color: shared.color.pink, width: 2px, sides: .top}
-        ],
-        corner-radius: shared.radius.card,
-        padding: [14px, 16px, 12px],
-        children: [whatLabel, tokenLabel, meaningLabel],
-
-        whatLabel = text {
-          fill: shared.color.textFaint,
-          contents: "LABEL",
-          font-size: shared.fontSize.micro,
-          font-style: "Semibold",
-          letter-spacing: 10%
-        }
-
-        tokenLabel = text {
-          width: 100%,
-          fill: shared.color.pink,
-          contents: "@health",
-          font-size: shared.fontSize.body,
-          font-style: "Semibold",
-          line-height: 1.3
-        }
-
-        meaningLabel = text {
-          width: 100%,
-          fill: shared.color.textMuted,
-          contents: "existing label",
-          font-size: shared.fontSize.caption,
-          line-height: 1.4
-        }
-      }
-
-      chipPrio = frame {
-        width: 146.4px,
-        layout: {stack: {direction: .column, item-gap: 4px}},
-        fill: shared.color.surface,
-        border: [
-          shared.color.border,
-          {color: shared.color.orange, width: 2px, sides: .top}
-        ],
-        corner-radius: shared.radius.card,
-        padding: [14px, 16px, 12px],
-        children: [whatPrio, tokenPrio, meaningPrio],
-
-        whatPrio = text {
-          fill: shared.color.textFaint,
-          contents: "PRIORITY",
-          font-size: shared.fontSize.micro,
-          font-style: "Semibold",
-          letter-spacing: 10%
-        }
-
-        tokenPrio = text {
-          width: 100%,
-          fill: shared.color.orange,
-          contents: "p1",
-          font-size: shared.fontSize.body,
-          font-style: "Semibold",
-          line-height: 1.3
-        }
-
-        meaningPrio = text {
-          width: 100%,
-          fill: shared.color.textMuted,
-          contents: "p1 to p4, colored",
-          font-size: shared.fontSize.caption,
-          line-height: 1.4
-        }
-      }
-
-      chipDate = frame {
-        width: 146.4px,
-        layout: {stack: {direction: .column, item-gap: 4px}},
-        fill: shared.color.surface,
-        border: [
-          shared.color.border,
-          {color: shared.color.green, width: 2px, sides: .top}
-        ],
-        corner-radius: shared.radius.card,
-        padding: [14px, 16px, 12px],
-        children: [whatDate, tokenDate, meaningDate],
-
-        whatDate = text {
-          fill: shared.color.textFaint,
-          contents: "DUE DATE",
-          font-size: shared.fontSize.micro,
-          font-style: "Semibold",
-          letter-spacing: 10%
-        }
-
-        tokenDate = text {
-          width: 100%,
-          fill: shared.color.green,
-          contents: "tomorrow",
-          font-size: shared.fontSize.body,
-          font-style: "Semibold",
-          line-height: 1.3
-        }
-
-        meaningDate = text {
-          width: 100%,
-          fill: shared.color.textMuted,
-          contents: "or fri, 24/12, in 3 days…",
-          font-size: shared.fontSize.caption,
-          line-height: 1.4
-        }
-      }
-
-      chipTime = frame {
-        width: 146.4px,
-        layout: {stack: {direction: .column, item-gap: 4px}},
-        fill: shared.color.surface,
-        border: [
-          shared.color.border,
-          {color: shared.color.cyan, width: 2px, sides: .top}
-        ],
-        corner-radius: shared.radius.card,
-        padding: [14px, 16px, 12px],
-        children: [whatTime, tokenTime, meaningTime],
-
-        whatTime = text {
-          fill: shared.color.textFaint,
-          contents: "TIME",
-          font-size: shared.fontSize.micro,
-          font-style: "Semibold",
-          letter-spacing: 10%
-        }
-
-        tokenTime = text {
-          width: 100%,
-          fill: shared.color.cyan,
-          contents: "9h30",
-          font-size: shared.fontSize.body,
-          font-style: "Semibold",
-          line-height: 1.3
-        }
-
-        meaningTime = text {
-          width: 100%,
-          fill: shared.color.textMuted,
-          contents: "or 14:00",
-          font-size: shared.fontSize.caption,
-          line-height: 1.4
-        }
+      partTimeRule = shape {
+        height: 2px,
+        type: .rect,
+        fill: shared.color.green
       }
     }
 
-    strip = frame {
-      left: 0px,
-      top: 423px,
-      width: 100%,
-      layout: {stack: {align-items: .center, item-gap: 30px}},
-      children: [itemInstant, dot1, itemEdit, dot2, itemDates],
+    caretWrap = frame {
+      width: .auto,
+      padding: [4px, 0px, 0px],
+      children: [caret],
 
-      itemInstant = text {
-        fill: shared.color.textMuted,
-        contents: "↵ created instantly",
-        font-size: shared.fontSize.caption
-      }
-
-      dot1 = text {
-        fill: shared.color.textGhost,
-        contents: "·",
-        font-size: shared.fontSize.caption
-      }
-
-      itemEdit = text {
-        fill: shared.color.textMuted,
-        contents: "click a title to edit it inline",
-        font-size: shared.fontSize.caption
-      }
-
-      dot2 = text {
-        fill: shared.color.textGhost,
-        contents: "·",
-        font-size: shared.fontSize.caption
-      }
-
-      itemDates = text {
-        fill: shared.color.textMuted,
-        contents: "fr & en date words understood",
-        font-size: shared.fontSize.caption
+      caret = shape {
+        width: 10px,
+        height: 24px,
+        type: .rect,
+        fill: shared.color.accent
       }
     }
+  }
+
+  links = frame {
+    left: 56px,
+    top: 329px,
+    width: 788px,
+    height: 77px,
+    children: [linkATitle, linkALabel, linkAPrio, linkADate, linkATime],
+
+    linkATitle = asset {
+      left: 66.2px,
+      top: 0.0px,
+      width: 100.8px,
+      height: 77.0px,
+      contents: linkATitleSvg,
+      fill: shared.color.text,
+      sizing: .fit
+    },
+
+    linkALabel = asset {
+      left: 228.6px,
+      top: 0.0px,
+      width: 102.9px,
+      height: 77.0px,
+      contents: linkALabelSvg,
+      fill: shared.color.pink,
+      sizing: .fit
+    },
+
+    linkAPrio = asset {
+      left: 389.5px,
+      top: 0.0px,
+      width: 15.5px,
+      height: 77.0px,
+      contents: linkAPrioSvg,
+      fill: shared.color.orange,
+      sizing: .fit
+    },
+
+    linkADate = asset {
+      left: 468.0px,
+      top: 0.0px,
+      width: 99.4px,
+      height: 77.0px,
+      contents: linkADateSvg,
+      fill: shared.color.cyan,
+      sizing: .fit
+    },
+
+    linkATime = asset {
+      left: 559.5px,
+      top: 0.0px,
+      width: 170.3px,
+      height: 77.0px,
+      contents: linkATimeSvg,
+      fill: shared.color.green,
+      sizing: .fit
+    }
+  }
+
+  explains = frame {
+    left: 56px,
+    top: 410px,
+    width: 788px,
+    layout: {stack: {direction: .row, align-items: .stretch, item-gap: 16px}},
+    children: [explTitle, explLabel, explPrio, explDate, explTime],
+
+    explTitle = frame {
+      width: 146.4px,
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      fill: shared.color.surface,
+      border: [
+        shared.color.border,
+        {color: shared.color.accentSoft, width: 2px, sides: .top}
+      ],
+      corner-radius: 12px,
+      padding: [16px, 16px, 14px],
+      children: [explTitleWhat, explTitleToken, explTitleMeaning],
+
+      explTitleWhat = text {
+        fill: shared.color.textFaint,
+        contents: "TITLE",
+        font-size: 11,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      explTitleToken = text {
+        width: 100%,
+        fill: shared.color.accentSoft,
+        contents: "Call the dentist",
+        font-size: 15,
+        font-style: "Semibold",
+        line-height: 1.3
+      }
+
+      explTitleMeaning = text {
+        width: 100%,
+        fill: shared.color.textMuted,
+        contents: "the task itself",
+        font-size: 12.5,
+        line-height: 1.4
+      }
+    }
+
+    explLabel = frame {
+      width: 146.4px,
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      fill: shared.color.surface,
+      border: [
+        shared.color.border,
+        {color: shared.color.pink, width: 2px, sides: .top}
+      ],
+      corner-radius: 12px,
+      padding: [16px, 16px, 14px],
+      children: [explLabelWhat, explLabelToken, explLabelMeaning],
+
+      explLabelWhat = text {
+        fill: shared.color.textFaint,
+        contents: "LABEL",
+        font-size: 11,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      explLabelToken = text {
+        width: 100%,
+        fill: shared.color.pink,
+        contents: "@health",
+        font-size: 15,
+        font-style: "Semibold",
+        line-height: 1.3
+      }
+
+      explLabelMeaning = text {
+        width: 100%,
+        fill: shared.color.textMuted,
+        contents: "existing label",
+        font-size: 12.5,
+        line-height: 1.4
+      }
+    }
+
+    explPrio = frame {
+      width: 146.4px,
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      fill: shared.color.surface,
+      border: [
+        shared.color.border,
+        {color: shared.color.orange, width: 2px, sides: .top}
+      ],
+      corner-radius: 12px,
+      padding: [16px, 16px, 14px],
+      children: [explPrioWhat, explPrioToken, explPrioMeaning],
+
+      explPrioWhat = text {
+        fill: shared.color.textFaint,
+        contents: "PRIORITY",
+        font-size: 11,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      explPrioToken = text {
+        width: 100%,
+        fill: shared.color.orange,
+        contents: "p1",
+        font-size: 15,
+        font-style: "Semibold",
+        line-height: 1.3
+      }
+
+      explPrioMeaning = text {
+        width: 100%,
+        fill: shared.color.textMuted,
+        contents: "p1 to p4, colored",
+        font-size: 12.5,
+        line-height: 1.4
+      }
+    }
+
+    explDate = frame {
+      width: 146.4px,
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      fill: shared.color.surface,
+      border: [
+        shared.color.border,
+        {color: shared.color.cyan, width: 2px, sides: .top}
+      ],
+      corner-radius: 12px,
+      padding: [16px, 16px, 14px],
+      children: [explDateWhat, explDateToken, explDateMeaning],
+
+      explDateWhat = text {
+        fill: shared.color.textFaint,
+        contents: "DUE DATE",
+        font-size: 11,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      explDateToken = text {
+        width: 100%,
+        fill: shared.color.cyan,
+        contents: "tomorrow",
+        font-size: 15,
+        font-style: "Semibold",
+        line-height: 1.3
+      }
+
+      explDateMeaning = text {
+        width: 100%,
+        fill: shared.color.textMuted,
+        contents: "or fri, 24/12, in 3 days",
+        font-size: 12.5,
+        line-height: 1.4
+      }
+    }
+
+    explTime = frame {
+      width: 146.4px,
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      fill: shared.color.surface,
+      border: [
+        shared.color.border,
+        {color: shared.color.green, width: 2px, sides: .top}
+      ],
+      corner-radius: 12px,
+      padding: [16px, 16px, 14px],
+      children: [explTimeWhat, explTimeToken, explTimeMeaning],
+
+      explTimeWhat = text {
+        fill: shared.color.textFaint,
+        contents: "TIME",
+        font-size: 11,
+        font-style: "Semibold",
+        letter-spacing: 10%
+      }
+
+      explTimeToken = text {
+        width: 100%,
+        fill: shared.color.green,
+        contents: "9h30",
+        font-size: 15,
+        font-style: "Semibold",
+        line-height: 1.3
+      }
+
+      explTimeMeaning = text {
+        width: 100%,
+        fill: shared.color.textMuted,
+        contents: "or 14:00",
+        font-size: 12.5,
+        line-height: 1.4
+      }
+    }
+
   }
 }
