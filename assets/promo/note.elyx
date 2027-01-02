@@ -21,10 +21,10 @@ export noteCard = frame {
 
   column = frame {
     left: 150px,
-    top: 52px,
+    top: 104px,
     width: 900px,
     layout: {stack: {direction: .column, item-gap: 0px}},
-    children: [heading, headingGap, codeBlock, counter, input, rows],
+    children: [heading, headingGap, counter, input, rows],
 
     heading = text {
       width: .auto,
@@ -37,50 +37,10 @@ export noteCard = frame {
 
     headingGap = frame {
       width: .auto,
-      height: 14px
+      height: 34px
     },
 
-    codeBlock = frame {
-      width: 100%,
-      corner-radius: 10px,
-      fill: #11111a,
-      padding: [14px, 18px],
-      layout: {stack: {direction: .column}},
-      children: [codeBlockL0, codeBlockL1, codeBlockL2, codeBlockL3]
 
-      codeBlockL0 = text {
-        width: .auto,
-        fill: #c8d0f2,
-        contents: "```opentodo",
-        font-size: 19,
-        line-height: 1.5,
-        subrange: {range: [0, 3], fill: #585c78}
-      }
-
-      codeBlockL1 = text {
-        width: .auto,
-        fill: #c8d0f2,
-        contents: "due = 06/12/2026",
-        font-size: 19,
-        line-height: 1.5
-      }
-
-      codeBlockL2 = text {
-        width: .auto,
-        fill: #c8d0f2,
-        contents: "show: completed",
-        font-size: 19,
-        line-height: 1.5
-      }
-
-      codeBlockL3 = text {
-        width: .auto,
-        fill: #585c78,
-        contents: "```",
-        font-size: 19,
-        line-height: 1.5
-      }
-    },
 
     counter = frame {
       width: .auto,
@@ -130,7 +90,7 @@ export noteCard = frame {
 
     rows = frame {
       width: 100%,
-      padding: [14px, 0px, 0px],
+      padding: [18px, 0px, 0px],
       layout: {stack: {direction: .column}},
       children: [row1, row2, row3, row4, row5]
     },
