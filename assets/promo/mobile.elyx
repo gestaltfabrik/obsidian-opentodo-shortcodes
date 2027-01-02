@@ -58,22 +58,22 @@ export mobileCard = frame {
 
   column = frame {
     left: 56px,
-    top: 104px,
+    top: 127px,
     width: 788px,
     layout: {stack: {direction: .column, item-gap: 0px}},
     children: [eyebrow, eyebrowGap, headline, headlineGap, subline, subGap, panel, panelGap, cards],
 
     eyebrow = frame {
       width: .auto,
-      layout: {stack: {align-items: .center, item-gap: 9px}},
+      layout: {stack: {align-items: .center, item-gap: 10px}},
       border: shared.color.borderAccent,
       corner-radius: 999px,
-      padding: [9px, 15px],
+      padding: [11px, 18px],
       children: [eyebrowDot, eyebrowText],
 
       eyebrowDot = shape {
-        width: 7px,
-        height: 7px,
+        width: 8px,
+        height: 8px,
         fill: shared.color.accent,
         type: .ellipse
       }
@@ -81,7 +81,7 @@ export mobileCard = frame {
       eyebrowText = text {
         fill: shared.color.accentSoft,
         contents: "OPENTODO SHORTCODES",
-        font-size: 12,
+        font-size: 14,
         font-style: "Semibold",
         letter-spacing: 12%
       }
@@ -89,7 +89,7 @@ export mobileCard = frame {
 
     eyebrowGap = frame {
       width: .auto,
-      height: 26px
+      height: 28px
     },
 
     headline = frame {
@@ -116,20 +116,20 @@ export mobileCard = frame {
 
     headlineGap = frame {
       width: .auto,
-      height: 22px
+      height: 26px
     },
 
     subline = text {
       width: 788px,
       fill: shared.color.textMuted,
       contents: "Display and manage OpenTodo tasks inline using filter queries in code blocks",
-      font-size: 17,
-      line-height: 1.35
+      font-size: 21,
+      line-height: 1.45
     },
 
     subGap = frame {
       width: .auto,
-      height: 54px
+      height: 56px
     },
 
     panel = frame {
@@ -166,23 +166,23 @@ export mobileCard = frame {
 
     panelGap = frame {
       width: .auto,
-      height: 48px
+      height: 56px
     },
 
     cards = frame {
       width: 100%,
-      layout: {stack: {direction: .row, align-items: .start, item-gap: 18px}},
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 20px}},
       children: [cardColA, cardColB],
 
       cardColA = frame {
         width: 384px,
-        layout: {stack: {direction: .column, item-gap: 18px}},
+        layout: {stack: {direction: .column, item-gap: 20px}},
         children: [jobFilter, jobOffline]
       },
 
       cardColB = frame {
         width: 384px,
-        layout: {stack: {direction: .column, item-gap: 18px}},
+        layout: {stack: {direction: .column, item-gap: 20px}},
         children: [jobAdd, jobServer]
       }
     }
@@ -440,18 +440,16 @@ export mobileCard = frame {
     }
 
     jobFilter = frame {
-      width: 384px,
-      height: 104px,
-      corner-radius: 14px,
-      fill: shared.color.surface,
+      width: .auto,
+      corner-radius: 999px,
       border: {color: shared.color.border, width: 1px},
-      padding: [20px, 20px],
-      layout: {stack: {direction: .column, item-gap: 12px}},
+      padding: [16px, 22px],
+      layout: {stack: {align-items: .center, item-gap: 12px}},
       children: [jobFilterIcon, jobFilterText],
 
       jobFilterIcon = asset {
-        width: 26px,
-        height: 26px,
+        width: 22px,
+        height: 22px,
         fill: shared.color.accent,
         contents: listIcon,
         sizing: .fit
@@ -461,24 +459,22 @@ export mobileCard = frame {
         width: .auto,
         fill: shared.color.textMuted,
         contents: "one line, any list",
-        font-size: 17,
+        font-size: 18,
         line-height: 1.25
       }
     }
 
     jobAdd = frame {
-      width: 384px,
-      height: 104px,
-      corner-radius: 14px,
-      fill: shared.color.surface,
+      width: .auto,
+      corner-radius: 999px,
       border: {color: shared.color.border, width: 1px},
-      padding: [20px, 20px],
-      layout: {stack: {direction: .column, item-gap: 12px}},
+      padding: [16px, 22px],
+      layout: {stack: {align-items: .center, item-gap: 12px}},
       children: [jobAddIcon, jobAddText],
 
       jobAddIcon = asset {
-        width: 26px,
-        height: 26px,
+        width: 22px,
+        height: 22px,
         fill: shared.color.accent,
         contents: plusCircleIcon,
         sizing: .fit
@@ -488,24 +484,22 @@ export mobileCard = frame {
         width: .auto,
         fill: shared.color.textMuted,
         contents: "add tasks in place",
-        font-size: 17,
+        font-size: 18,
         line-height: 1.25
       }
     }
 
     jobOffline = frame {
-      width: 384px,
-      height: 104px,
-      corner-radius: 14px,
-      fill: shared.color.surface,
+      width: .auto,
+      corner-radius: 999px,
       border: {color: shared.color.border, width: 1px},
-      padding: [20px, 20px],
-      layout: {stack: {direction: .column, item-gap: 12px}},
+      padding: [16px, 22px],
+      layout: {stack: {align-items: .center, item-gap: 12px}},
       children: [jobOfflineIcon, jobOfflineText],
 
       jobOfflineIcon = asset {
-        width: 26px,
-        height: 26px,
+        width: 22px,
+        height: 22px,
         fill: shared.color.accent,
         contents: cloudOffIcon,
         sizing: .fit
@@ -515,24 +509,22 @@ export mobileCard = frame {
         width: .auto,
         fill: shared.color.textMuted,
         contents: "works offline",
-        font-size: 17,
+        font-size: 18,
         line-height: 1.25
       }
     }
 
     jobServer = frame {
-      width: 384px,
-      height: 104px,
-      corner-radius: 14px,
-      fill: shared.color.surface,
+      width: .auto,
+      corner-radius: 999px,
       border: {color: shared.color.border, width: 1px},
-      padding: [20px, 20px],
-      layout: {stack: {direction: .column, item-gap: 12px}},
+      padding: [16px, 22px],
+      layout: {stack: {align-items: .center, item-gap: 12px}},
       children: [jobServerIcon, jobServerText],
 
       jobServerIcon = asset {
-        width: 26px,
-        height: 26px,
+        width: 22px,
+        height: 22px,
         fill: shared.color.accent,
         contents: serverIcon,
         sizing: .fit
@@ -542,7 +534,7 @@ export mobileCard = frame {
         width: .auto,
         fill: shared.color.textMuted,
         contents: "your own server",
-        font-size: 17,
+        font-size: 18,
         line-height: 1.25
       }
     }

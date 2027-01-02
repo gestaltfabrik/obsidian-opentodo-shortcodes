@@ -19,7 +19,7 @@ export quickAddCard = frame {
   height: shared.card.height,
   fill: shared.color.background,
   overflow: .clip,
-  children: [glow, eyebrow, headline, subline, inputLine, links, explains],
+  children: [glow, glowLow, eyebrow, headline, subline, inputLine, links, explains],
 
   glow = shape {
     left: -240px,
@@ -34,6 +34,21 @@ export quickAddCard = frame {
       }
     },
     opacity: 0.4
+  }
+
+  glowLow = shape {
+    left: 540px,
+    top: 260px,
+    width: 620px,
+    height: 620px,
+    opacity: 0.2,
+    fill: {
+      radial-gradient: {
+        from: point(50%, 50%),
+        stops: [stop(0%, shared.color.pink), stop(42%, rgb(0%, 0%, 0%, 0%))]
+      }
+    },
+    type: .ellipse
   }
 
   eyebrow = frame {

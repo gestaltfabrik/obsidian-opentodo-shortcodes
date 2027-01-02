@@ -21,7 +21,7 @@ export heroCard = frame {
   height: shared.card.height,
   fill: shared.color.background,
   overflow: .clip,
-  children: [glow, eyebrow, headline, subline, rows, jobs],
+  children: [glow, glowLow, eyebrow, headline, subline, rows, jobs],
 
   glow = shape {
     left: 430px,
@@ -33,6 +33,21 @@ export heroCard = frame {
       radial-gradient: {
         from: point(50%, 50%),
         stops: [stop(0%, shared.color.accent), stop(42%, .transparent)]
+      }
+    },
+    type: .ellipse
+  }
+
+  glowLow = shape {
+    left: -260px,
+    top: 280px,
+    width: 620px,
+    height: 620px,
+    opacity: 0.22,
+    fill: {
+      radial-gradient: {
+        from: point(50%, 50%),
+        stops: [stop(0%, shared.color.pink), stop(42%, rgb(0%, 0%, 0%, 0%))]
       }
     },
     type: .ellipse

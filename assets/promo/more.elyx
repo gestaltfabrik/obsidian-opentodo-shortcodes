@@ -15,7 +15,7 @@ export moreCard = frame {
   height: shared.card.height,
   fill: shared.color.background,
   overflow: .clip,
-  children: [glow, eyebrow, headline, table, fade],
+  children: [glow, glowLow, eyebrow, headline, table, fade],
 
   glow = shape {
     left: -240px,
@@ -30,6 +30,21 @@ export moreCard = frame {
       }
     },
     opacity: 0.4
+  }
+
+  glowLow = shape {
+    left: -280px,
+    top: 260px,
+    width: 640px,
+    height: 640px,
+    opacity: 0.2,
+    fill: {
+      radial-gradient: {
+        from: point(50%, 50%),
+        stops: [stop(0%, shared.color.pink), stop(42%, rgb(0%, 0%, 0%, 0%))]
+      }
+    },
+    type: .ellipse
   }
 
   eyebrow = frame {

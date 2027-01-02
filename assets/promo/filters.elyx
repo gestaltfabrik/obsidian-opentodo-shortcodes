@@ -14,7 +14,7 @@ export filtersCard = frame {
   height: shared.card.height,
   fill: shared.color.background,
   overflow: .clip,
-  children: [glow, eyebrow, headline, subline, codeBlock, queries],
+  children: [glow, glowLow, eyebrow, headline, subline, codeBlock, queries],
 
   glow = shape {
     left: 560px,
@@ -29,6 +29,21 @@ export filtersCard = frame {
       }
     },
     opacity: 0.32
+  }
+
+  glowLow = shape {
+    left: -260px,
+    top: 280px,
+    width: 620px,
+    height: 620px,
+    opacity: 0.22,
+    fill: {
+      radial-gradient: {
+        from: point(50%, 50%),
+        stops: [stop(0%, shared.color.pink), stop(42%, rgb(0%, 0%, 0%, 0%))]
+      }
+    },
+    type: .ellipse
   }
 
   eyebrow = frame {
