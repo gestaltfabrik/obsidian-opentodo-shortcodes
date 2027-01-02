@@ -177,13 +177,13 @@ export mobileCard = frame {
       cardColA = frame {
         width: 384px,
         layout: {stack: {direction: .column, item-gap: 20px}},
-        children: [jobFilter, jobOffline]
+        children: [jobServer, jobAdd]
       },
 
       cardColB = frame {
         width: 384px,
         layout: {stack: {direction: .column, item-gap: 20px}},
-        children: [jobAdd, jobServer]
+        children: [jobFilter, jobOffline]
       }
     }
   }
