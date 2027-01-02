@@ -8,11 +8,12 @@ logs/
 # Local-only reference (external API docs)
 docs/
 
-# Local mockup (not shipped). The promo visuals are tracked on purpose:
-# assets/promo/<name>.elyx is the source of assets/promo/<name>.png, and
-# `npm run promo` renders them (scripts/promo-elyx.mjs).
+# Local mockup (not shipped)
 assets/prototype-block-builder.html
 
-# Copy of the macOS Menlo font the Elyx app drops next to the cards when the
-# project is open: a system font, not something to publish.
-assets/promo/Menlo.ttc
+# Promo visuals: kept out of the repository (2 janvier 2027). assets/promo holds
+# the Elyx project (cards, fonts, icons) and scripts/promo-elyx.mjs renders it
+# into assets/promo/<name>.png - the images are published by hand, only
+# assets/opentodo-shortcodes.png (the README one) is tracked.
+assets/promo/
+scripts/promo-elyx.mjs
