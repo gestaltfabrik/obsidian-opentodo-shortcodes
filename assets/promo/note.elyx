@@ -1,0 +1,540 @@
+use "fonts/SourceCodePro-Regular.ttf"
+use "fonts/SourceCodePro-Semibold.ttf"
+use "fonts/SourceCodePro-Bold.ttf"
+
+import "icons/calendar.svg" as calendarIcon
+import "icons/prio.svg" as prioIcon
+import "icons/folder.svg" as folderIcon
+import "icons/check.svg" as checkIcon
+import "icons/plus.svg" as plusIcon
+import "icons/refresh.svg" as refreshIcon
+// Visuel du README : un extrait de note Obsidian, theme sombre, avec un bloc
+// opentodo et ses taches. Meme palette que le plugin (styles.css).
+export noteCard = frame {
+  left: 0px,
+  top: 0px,
+  width: 1200px,
+  height: 760px,
+  fill: #1e1e2d,
+  overflow: .clip,
+  children: [column],
+
+  column = frame {
+    left: 150px,
+    top: 52px,
+    width: 900px,
+    layout: {stack: {direction: .column, item-gap: 0px}},
+    children: [heading, headingGap, codeBlock, counter, input, rows],
+
+    heading = text {
+      width: .auto,
+      fill: #c8d0f2,
+      contents: "Focus",
+      font-size: 32,
+      font-style: "Bold",
+      line-height: 1.2
+    },
+
+    headingGap = frame {
+      width: .auto,
+      height: 14px
+    },
+
+    codeBlock = frame {
+      width: 100%,
+      corner-radius: 10px,
+      fill: #11111a,
+      padding: [14px, 18px],
+      layout: {stack: {direction: .column}},
+      children: [codeBlockL0, codeBlockL1, codeBlockL2, codeBlockL3]
+
+      codeBlockL0 = text {
+        width: .auto,
+        fill: #c8d0f2,
+        contents: "```opentodo",
+        font-size: 19,
+        line-height: 1.5,
+        subrange: {range: [0, 3], fill: #585c78}
+      }
+
+      codeBlockL1 = text {
+        width: .auto,
+        fill: #c8d0f2,
+        contents: "due = 06/12/2026",
+        font-size: 19,
+        line-height: 1.5
+      }
+
+      codeBlockL2 = text {
+        width: .auto,
+        fill: #c8d0f2,
+        contents: "show: completed",
+        font-size: 19,
+        line-height: 1.5
+      }
+
+      codeBlockL3 = text {
+        width: .auto,
+        fill: #585c78,
+        contents: "```",
+        font-size: 19,
+        line-height: 1.5
+      }
+    },
+
+    counter = frame {
+      width: .auto,
+      layout: {stack: {align-items: .center, item-gap: 8px}},
+      padding: [14px, 0px, 12px],
+      children: [counterText, counterIcon],
+
+      counterText = text {
+        width: .auto,
+        fill: #9095b1,
+        contents: "4 tasks · 1 done ·",
+        font-size: 16
+      }
+
+      counterIcon = asset {
+        width: 14px,
+        height: 14px,
+        fill: #c8d0f2,
+        contents: refreshIcon,
+        sizing: .fit
+      }
+    },
+
+    input = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      border: {color: #313243, width: 1px},
+      corner-radius: 10px,
+      padding: [11px, 16px],
+      children: [inputIcon, inputText],
+
+      inputIcon = asset {
+        width: 14px,
+        height: 14px,
+        fill: #6c7190,
+        contents: plusIcon,
+        sizing: .fit
+      }
+
+      inputText = text {
+        width: .auto,
+        fill: #a3a8c6,
+        contents: "Add a task…",
+        font-size: 16
+      }
+    },
+
+    rows = frame {
+      width: 100%,
+      padding: [14px, 0px, 0px],
+      layout: {stack: {direction: .column}},
+      children: [row1, row2, row3, row4, row5]
+    },
+
+    row1 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 13px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [13px, 0px],
+      children: [check1Wrap, body1],
+
+      check1Wrap = frame {
+        width: 28px,
+        height: 28px,
+        padding: [1px, 0px, 0px],
+        children: [check1Ring],
+
+        check1Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 28px,
+          height: 28px,
+          border: {color: #ed974f, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body1 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 5px}},
+        children: [title1, meta1],
+
+        title1 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Faire les courses",
+          font-size: 22,
+          line-height: 1.15
+        }
+
+        meta1 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m1Due, m1Prio, m1Proj, m1Chip],
+
+          m1Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m1DueIcon, m1DueText],
+
+            m1DueIcon = asset {
+              width: 14px,
+              height: 14px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m1DueText = text {
+              fill: #9095b1,
+              contents: "aujourd'hui",
+              font-size: 14
+            }
+          }
+          m1Prio = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m1PrioIcon, m1PrioText],
+
+            m1PrioIcon = asset {
+              width: 14px,
+              height: 14px,
+              fill: #ed974f,
+              contents: prioIcon,
+              sizing: .fit
+            }
+
+            m1PrioText = text {
+              fill: #ed974f,
+              contents: "P2",
+              font-size: 14
+            }
+          }
+          m1Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m1ProjIcon, m1ProjText],
+
+            m1ProjIcon = asset {
+              width: 14px,
+              height: 14px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m1ProjText = text {
+              fill: #9095b1,
+              contents: "Vie perso",
+              font-size: 14
+            }
+          }
+          m1Chip = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: #2b2b3c,
+            corner-radius: 4px,
+            padding: [1px, 6px],
+            children: [m1ChipText],
+
+            m1ChipText = text {
+              fill: #9095b1,
+              contents: "urgent",
+              font-size: 13
+            }
+          }
+        }
+      }
+    }
+
+    row2 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 13px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [13px, 0px],
+      children: [check2Wrap, body2],
+
+      check2Wrap = frame {
+        width: 28px,
+        height: 28px,
+        padding: [1px, 0px, 0px],
+        children: [check2Ring],
+
+        check2Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 28px,
+          height: 28px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body2 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 5px}},
+        children: [title2, meta2],
+
+        title2 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Antibiotique Gunta",
+          font-size: 22,
+          line-height: 1.15
+        }
+
+        meta2 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m2Due],
+
+          m2Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m2DueIcon, m2DueText],
+
+            m2DueIcon = asset {
+              width: 14px,
+              height: 14px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m2DueText = text {
+              fill: #9095b1,
+              contents: "aujourd'hui",
+              font-size: 14
+            }
+          }
+        }
+      }
+    }
+
+    row3 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 13px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [13px, 0px],
+      children: [check3Wrap, body3],
+
+      check3Wrap = frame {
+        width: 28px,
+        height: 28px,
+        padding: [1px, 0px, 0px],
+        children: [check3Ring],
+
+        check3Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 28px,
+          height: 28px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body3 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 5px}},
+        children: [title3, meta3],
+
+        title3 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Faire le point avec le client",
+          font-size: 22,
+          line-height: 1.15
+        }
+
+        meta3 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m3Due, m3Proj],
+
+          m3Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m3DueIcon, m3DueText],
+
+            m3DueIcon = asset {
+              width: 14px,
+              height: 14px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m3DueText = text {
+              fill: #9095b1,
+              contents: "aujourd'hui",
+              font-size: 14
+            }
+          }
+          m3Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m3ProjIcon, m3ProjText],
+
+            m3ProjIcon = asset {
+              width: 14px,
+              height: 14px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m3ProjText = text {
+              fill: #9095b1,
+              contents: "Sans titre",
+              font-size: 14
+            }
+          }
+        }
+      }
+    }
+
+    row4 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 13px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [13px, 0px],
+      children: [check4Wrap, body4],
+
+      check4Wrap = frame {
+        width: 28px,
+        height: 28px,
+        padding: [1px, 0px, 0px],
+        children: [check4Ring],
+
+        check4Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 28px,
+          height: 28px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body4 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 5px}},
+        children: [title4, meta4],
+
+        title4 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Démarrage du projet X",
+          font-size: 22,
+          line-height: 1.15
+        }
+
+        meta4 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m4Due],
+
+          m4Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m4DueIcon, m4DueText],
+
+            m4DueIcon = asset {
+              width: 14px,
+              height: 14px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m4DueText = text {
+              fill: #9095b1,
+              contents: "aujourd'hui 14:00",
+              font-size: 14
+            }
+          }
+        }
+      }
+    }
+
+    row5 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 13px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [13px, 0px],
+      children: [check5Wrap, body5],
+
+      check5Wrap = frame {
+        width: 28px,
+        height: 28px,
+        padding: [1px, 0px, 0px],
+        children: [check5Ring, check5Mark],
+
+        check5Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 28px,
+          height: 28px,
+          fill: #9095b1,
+          type: .ellipse
+        }
+
+        check5Mark = asset {
+          left: 5px,
+          top: 5px,
+          width: 17px,
+          height: 17px,
+          fill: #1e1e2d,
+          contents: checkIcon,
+          sizing: .fit
+        }
+      }
+
+      body5 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 5px}},
+        children: [title5, meta5],
+
+        title5 = text {
+          width: .auto,
+          fill: #7d82a0,
+          contents: "Test",
+          font-size: 22,
+          line-height: 1.15,
+          strikethrough: .single
+        }
+
+        meta5 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m5Due],
+
+          m5Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m5DueIcon, m5DueText],
+
+            m5DueIcon = asset {
+              width: 14px,
+              height: 14px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m5DueText = text {
+              fill: #9095b1,
+              contents: "aujourd'hui",
+              font-size: 14
+            }
+          }
+        }
+      }
+    }
+  }
+}

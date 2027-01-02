@@ -1,6 +1,5 @@
-// Palette de la version alternative des visuels : plus sombre, plus
-// contrastee, un accent violet, et une echelle de titres beaucoup plus grande.
-// Jeu separe de tokens.elyx a dessein : les deux series ne se melangent pas.
+// Palette des visuels de la page du plugin : fond sombre, un accent violet, et
+// une echelle de titres beaucoup plus grande que celle de l'interface.
 
 export color = tokens {
   background: #12121F,

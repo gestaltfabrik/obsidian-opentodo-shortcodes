@@ -1,0 +1,860 @@
+use "fonts/SourceCodePro-Regular.ttf"
+use "fonts/SourceCodePro-Semibold.ttf"
+use "fonts/SourceCodePro-Bold.ttf"
+
+import "icons/calendar.svg" as calendarIcon
+import "icons/prio.svg" as prioIcon
+import "icons/folder.svg" as folderIcon
+import "icons/check.svg" as checkIcon
+import "icons/plus.svg" as plusIcon
+import "icons/refresh.svg" as refreshIcon
+// Visuel portrait pour la page communaute consultee sur mobile : le meme
+// extrait de note, en colonne etroite et en plus grand.
+export mobileCard = frame {
+  left: 0px,
+  top: 0px,
+  width: 900px,
+  height: 1200px,
+  fill: #1e1e2d,
+  overflow: .clip,
+  children: [column],
+
+  column = frame {
+    left: 70px,
+    top: 48px,
+    width: 760px,
+    layout: {stack: {direction: .column, item-gap: 0px}},
+    children: [heading, headingGap, codeBlock, counter, input, rows],
+
+    heading = text {
+      width: .auto,
+      fill: #c8d0f2,
+      contents: "Today",
+      font-size: 36,
+      font-style: "Bold",
+      line-height: 1.2
+    },
+
+    headingGap = frame {
+      width: .auto,
+      height: 16px
+    },
+
+    codeBlock = frame {
+      width: 100%,
+      corner-radius: 12px,
+      fill: #11111a,
+      padding: [17px, 20px],
+      layout: {stack: {direction: .column}},
+      children: [codeBlockL0, codeBlockL1, codeBlockL2, codeBlockL3]
+
+      codeBlockL0 = text {
+        width: .auto,
+        fill: #c8d0f2,
+        contents: "```opentodo",
+        font-size: 21,
+        line-height: 1.5,
+        subrange: {range: [0, 3], fill: #585c78}
+      }
+
+      codeBlockL1 = text {
+        width: .auto,
+        fill: #c8d0f2,
+        contents: "overdue | due = today",
+        font-size: 21,
+        line-height: 1.5
+      }
+
+      codeBlockL2 = text {
+        width: .auto,
+        fill: #c8d0f2,
+        contents: "sort: priority",
+        font-size: 21,
+        line-height: 1.5
+      }
+
+      codeBlockL3 = text {
+        width: .auto,
+        fill: #585c78,
+        contents: "```",
+        font-size: 21,
+        line-height: 1.5
+      }
+    },
+
+    counter = frame {
+      width: .auto,
+      layout: {stack: {align-items: .center, item-gap: 8px}},
+      padding: [16px, 0px, 14px],
+      children: [counterText, counterIcon],
+
+      counterText = text {
+        width: .auto,
+        fill: #9095b1,
+        contents: "7 tasks · 1 done ·",
+        font-size: 17
+      }
+
+      counterIcon = asset {
+        width: 15px,
+        height: 15px,
+        fill: #c8d0f2,
+        contents: refreshIcon,
+        sizing: .fit
+      }
+    },
+
+    input = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      border: {color: #313243, width: 1px},
+      corner-radius: 12px,
+      padding: [13px, 16px],
+      children: [inputIcon, inputText],
+
+      inputIcon = asset {
+        width: 15px,
+        height: 15px,
+        fill: #6c7190,
+        contents: plusIcon,
+        sizing: .fit
+      }
+
+      inputText = text {
+        width: .auto,
+        fill: #a3a8c6,
+        contents: "Add a task…",
+        font-size: 17
+      }
+    },
+
+    rows = frame {
+      width: 100%,
+      padding: [18px, 0px, 0px],
+      layout: {stack: {direction: .column}},
+      children: [row1, row2, row3, row4, row5, row6, row7, row8]
+    },
+
+    row1 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 16px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [20px, 0px],
+      children: [check1Wrap, body1],
+
+      check1Wrap = frame {
+        width: 32px,
+        height: 32px,
+        padding: [2px, 0px, 0px],
+        children: [check1Ring],
+
+        check1Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 32px,
+          height: 32px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body1 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [title1, meta1],
+
+        title1 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Review the Q1 roadmap",
+          font-size: 25,
+          line-height: 1.15
+        }
+
+        meta1 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m1Due, m1Prio, m1Proj],
+
+          m1Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m1DueIcon, m1DueText],
+
+            m1DueIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m1DueText = text {
+              fill: #9095b1,
+              contents: "today",
+              font-size: 16
+            }
+          }
+          m1Prio = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m1PrioIcon, m1PrioText],
+
+            m1PrioIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #ed974f,
+              contents: prioIcon,
+              sizing: .fit
+            }
+
+            m1PrioText = text {
+              fill: #ed974f,
+              contents: "P1",
+              font-size: 16
+            }
+          }
+          m1Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m1ProjIcon, m1ProjText],
+
+            m1ProjIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m1ProjText = text {
+              fill: #9095b1,
+              contents: "Work",
+              font-size: 16
+            }
+          }
+        }
+      }
+    }
+
+    row2 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 16px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [20px, 0px],
+      children: [check2Wrap, body2],
+
+      check2Wrap = frame {
+        width: 32px,
+        height: 32px,
+        padding: [2px, 0px, 0px],
+        children: [check2Ring],
+
+        check2Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 32px,
+          height: 32px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body2 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [title2, meta2],
+
+        title2 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Call the dentist",
+          font-size: 25,
+          line-height: 1.15
+        }
+
+        meta2 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m2Due, m2Proj],
+
+          m2Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m2DueIcon, m2DueText],
+
+            m2DueIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m2DueText = text {
+              fill: #9095b1,
+              contents: "today",
+              font-size: 16
+            }
+          }
+          m2Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m2ProjIcon, m2ProjText],
+
+            m2ProjIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m2ProjText = text {
+              fill: #9095b1,
+              contents: "Personal",
+              font-size: 16
+            }
+          }
+        }
+      }
+    }
+
+    row3 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 16px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [20px, 0px],
+      children: [check3Wrap, body3],
+
+      check3Wrap = frame {
+        width: 32px,
+        height: 32px,
+        padding: [2px, 0px, 0px],
+        children: [check3Ring],
+
+        check3Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 32px,
+          height: 32px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body3 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [title3, meta3],
+
+        title3 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Book the flight to Lisbon",
+          font-size: 25,
+          line-height: 1.15
+        }
+
+        meta3 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m3Due, m3Proj],
+
+          m3Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m3DueIcon, m3DueText],
+
+            m3DueIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m3DueText = text {
+              fill: #9095b1,
+              contents: "tomorrow",
+              font-size: 16
+            }
+          }
+          m3Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m3ProjIcon, m3ProjText],
+
+            m3ProjIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m3ProjText = text {
+              fill: #9095b1,
+              contents: "Personal",
+              font-size: 16
+            }
+          }
+        }
+      }
+    }
+
+    row4 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 16px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [20px, 0px],
+      children: [check4Wrap, body4],
+
+      check4Wrap = frame {
+        width: 32px,
+        height: 32px,
+        padding: [2px, 0px, 0px],
+        children: [check4Ring],
+
+        check4Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 32px,
+          height: 32px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body4 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [title4, meta4],
+
+        title4 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Sign the lease",
+          font-size: 25,
+          line-height: 1.15
+        }
+
+        meta4 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m4Due, m4Proj, m4Chip],
+
+          m4Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m4DueIcon, m4DueText],
+
+            m4DueIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m4DueText = text {
+              fill: #9095b1,
+              contents: "today",
+              font-size: 16
+            }
+          }
+          m4Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m4ProjIcon, m4ProjText],
+
+            m4ProjIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m4ProjText = text {
+              fill: #9095b1,
+              contents: "Work",
+              font-size: 16
+            }
+          }
+          m4Chip = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: #2b2b3c,
+            corner-radius: 4px,
+            padding: [1px, 6px],
+            children: [m4ChipText],
+
+            m4ChipText = text {
+              fill: #9095b1,
+              contents: "admin",
+              font-size: 15
+            }
+          }
+        }
+      }
+    }
+
+    row5 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 16px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [20px, 0px],
+      children: [check5Wrap, body5],
+
+      check5Wrap = frame {
+        width: 32px,
+        height: 32px,
+        padding: [2px, 0px, 0px],
+        children: [check5Ring],
+
+        check5Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 32px,
+          height: 32px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body5 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [title5, meta5],
+
+        title5 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Write the weekly review",
+          font-size: 25,
+          line-height: 1.15
+        }
+
+        meta5 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m5Due, m5Proj, m5Chip],
+
+          m5Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m5DueIcon, m5DueText],
+
+            m5DueIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m5DueText = text {
+              fill: #9095b1,
+              contents: "friday",
+              font-size: 16
+            }
+          }
+          m5Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m5ProjIcon, m5ProjText],
+
+            m5ProjIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m5ProjText = text {
+              fill: #9095b1,
+              contents: "Personal",
+              font-size: 16
+            }
+          }
+          m5Chip = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center}},
+            fill: #2b2b3c,
+            corner-radius: 4px,
+            padding: [1px, 6px],
+            children: [m5ChipText],
+
+            m5ChipText = text {
+              fill: #9095b1,
+              contents: "writing",
+              font-size: 15
+            }
+          }
+        }
+      }
+    }
+
+    row6 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 16px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [20px, 0px],
+      children: [check6Wrap, body6],
+
+      check6Wrap = frame {
+        width: 32px,
+        height: 32px,
+        padding: [2px, 0px, 0px],
+        children: [check6Ring],
+
+        check6Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 32px,
+          height: 32px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body6 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [title6, meta6],
+
+        title6 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Renew the passport",
+          font-size: 25,
+          line-height: 1.15
+        }
+
+        meta6 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m6Due, m6Proj],
+
+          m6Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m6DueIcon, m6DueText],
+
+            m6DueIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m6DueText = text {
+              fill: #9095b1,
+              contents: "next month",
+              font-size: 16
+            }
+          }
+          m6Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m6ProjIcon, m6ProjText],
+
+            m6ProjIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m6ProjText = text {
+              fill: #9095b1,
+              contents: "Personal",
+              font-size: 16
+            }
+          }
+        }
+      }
+    }
+
+    row7 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 16px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [20px, 0px],
+      children: [check7Wrap, body7],
+
+      check7Wrap = frame {
+        width: 32px,
+        height: 32px,
+        padding: [2px, 0px, 0px],
+        children: [check7Ring],
+
+        check7Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 32px,
+          height: 32px,
+          border: {color: #677489, width: 2px},
+          type: .ellipse
+        }
+      }
+
+      body7 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [title7, meta7],
+
+        title7 = text {
+          width: .auto,
+          fill: #c8d0f2,
+          contents: "Fix the kitchen light",
+          font-size: 25,
+          line-height: 1.15
+        }
+
+        meta7 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m7Due, m7Proj],
+
+          m7Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m7DueIcon, m7DueText],
+
+            m7DueIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m7DueText = text {
+              fill: #9095b1,
+              contents: "saturday",
+              font-size: 16
+            }
+          }
+          m7Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m7ProjIcon, m7ProjText],
+
+            m7ProjIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m7ProjText = text {
+              fill: #9095b1,
+              contents: "Home",
+              font-size: 16
+            }
+          }
+        }
+      }
+    }
+
+    row8 = frame {
+      width: 100%,
+      layout: {stack: {direction: .row, align-items: .start, item-gap: 16px}},
+      border: {color: #313243, sides: .bottom},
+      padding: [20px, 0px],
+      children: [check8Wrap, body8],
+
+      check8Wrap = frame {
+        width: 32px,
+        height: 32px,
+        padding: [2px, 0px, 0px],
+        children: [check8Ring, check8Mark],
+
+        check8Ring = shape {
+          left: 0px,
+          top: 0px,
+          width: 32px,
+          height: 32px,
+          fill: #9095b1,
+          type: .ellipse
+        }
+
+        check8Mark = asset {
+          left: 7px,
+          top: 7px,
+          width: 19px,
+          height: 19px,
+          fill: #1e1e2d,
+          contents: checkIcon,
+          sizing: .fit
+        }
+      }
+
+      body8 = frame {
+        width: .auto,
+        layout: {stack: {direction: .column, item-gap: 7px}},
+        children: [title8, meta8],
+
+        title8 = text {
+          width: .auto,
+          fill: #7d82a0,
+          contents: "Ship the 0.9.15 release",
+          font-size: 25,
+          line-height: 1.15,
+          strikethrough: .single
+        }
+
+        meta8 = frame {
+          width: .auto,
+          layout: {stack: {align-items: .center, item-gap: 12px}},
+          children: [m8Due, m8Proj],
+
+          m8Due = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m8DueIcon, m8DueText],
+
+            m8DueIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: calendarIcon,
+              sizing: .fit
+            }
+
+            m8DueText = text {
+              fill: #9095b1,
+              contents: "yesterday",
+              font-size: 16
+            }
+          }
+          m8Proj = frame {
+            width: .auto,
+            layout: {stack: {align-items: .center, item-gap: 4px}},
+            children: [m8ProjIcon, m8ProjText],
+
+            m8ProjIcon = asset {
+              width: 15px,
+              height: 15px,
+              fill: #9095b1,
+              contents: folderIcon,
+              sizing: .fit
+            }
+
+            m8ProjText = text {
+              fill: #9095b1,
+              contents: "Work",
+              font-size: 16
+            }
+          }
+        }
+      }
+    }
+  }
+}
